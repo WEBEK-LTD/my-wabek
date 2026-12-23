@@ -9,6 +9,7 @@ import { resumeAutomationFlow } from './automation-engine'
 import { resumeChatbotSession } from './chatbot-engine'
 import { processAIReply } from './ai-engine'
 import { withTimeout } from './raw-body'
+import { logSendFailure } from './message-logs/record'
 
 const MAX_ATTEMPTS = 3
 /** A job still 'running' this long after it was claimed is considered dead (function killed mid-run). */
@@ -77,48 +78,55 @@ async function runJob(job: JobRow, deadline: number): Promise<string> {
   return 'skipped:unknown_kind'
 }
 
+const LANES = 25
+/** Less time than this is too little to begin a job. */
+const MIN_JOB_MS = 3000
+
+/** A step dropped for being late: the message logs show it with the flow it belongs to. */
+async function logDropped(job: JobRow): Promise<void> {
+  const payload = job.payload || {}
+  const session = job.kind === 'chatbot_resume' && payload.session_id
+    ? (await supabaseAdmin().from('chatbot_sessions').select('contact_phone').eq('id', String(payload.session_id)).maybeSingle()).data : null
+  await logSendFailure({
+    userId: job.user_id, source: job.kind === 'automation_resume' ? 'automation' : job.kind === 'chatbot_resume' ? 'chatbot' : 'ai_assistant',
+    to: String(payload.from || session?.contact_phone || '') || null, instanceId: job.instance_id,
+    errorCode: 'too_late', errorMessage: 'The step was more than 30 minutes late and was not sent',
+    meta: payload.flow_id ? { flow_id: payload.flow_id } : null,
+  })
+}
+
+type RunResult = { due: number; ran: number; failed: number; skipped: number }
+
 /**
- * Claim and run due jobs. Each job is claimed with a conditional update
- * (status pending → running), so overlapping cron runs never run one twice.
+ * Claim and run the jobs that are due, and those that come due before the
+ * time is up: accounts take turns (bot_jobs_due, migration 552), and nobody
+ * waits for somebody else's slow job. Each job is claimed with a conditional
+ * update (status pending → running), so overlapping runs never run one twice.
  */
-export async function processDueBotJobs(opts: { limit?: number; budgetMs?: number } = {}): Promise<{ due: number; ran: number; failed: number; skipped: number } | { missing: true }> {
+export async function processDueBotJobs(opts: { budgetMs?: number } = {}): Promise<RunResult | { missing: true }> {
   const db = supabaseAdmin()
-  const limit = opts.limit ?? 25
-  const startedAt = Date.now()
-  const budgetMs = opts.budgetMs ?? 20_000
-  const now = new Date()
+  const end = Date.now() + (opts.budgetMs ?? 20_000)
+  const now = new Date().toISOString()
+  const out: RunResult = { due: 0, ran: 0, failed: 0, skipped: 0 }
 
   // A job whose runner died mid-run may already have sent its message:
   // mark it failed instead of running it again (no duplicate messages).
   await db.from('bot_scheduled_jobs')
-    .update({ status: 'failed', last_error: 'Runner stopped while running the job', updated_at: now.toISOString() })
-    .eq('status', 'running').lt('locked_until', now.toISOString())
+    .update({ status: 'failed', last_error: 'Runner stopped while running the job', updated_at: now })
+    .eq('status', 'running').lt('locked_until', now)
     .then(() => {}, () => {})
 
-  const { data: due, error } = await db.from('bot_scheduled_jobs')
-    .select('id, user_id, instance_id, kind, payload, run_at, attempts')
-    .eq('status', 'pending')
-    .lte('run_at', new Date(Date.now() + 5000).toISOString())
-    .order('run_at', { ascending: true })
-    .limit(limit)
-  if (error) {
-    if (isMissingDbObject(error)) { warnMissingOnce('bot_scheduled_jobs', error); return { missing: true } }
-    console.error('[bot-jobs] query failed:', error.message)
-    return { due: 0, ran: 0, failed: 0, skipped: 0 }
-  }
-  if (!due?.length) return { due: 0, ran: 0, failed: 0, skipped: 0 }
-
-  let ran = 0, failed = 0, skipped = 0
-  await Promise.all((due as JobRow[]).map(async job => {
+  const runOne = async (job: JobRow) => {
     const attempts = (job.attempts || 0) + 1
     const { data: claimed } = await db.from('bot_scheduled_jobs')
       .update({ status: 'running', attempts, locked_until: new Date(Date.now() + LOCK_MS).toISOString(), updated_at: new Date().toISOString() })
       .eq('id', job.id).eq('status', 'pending')
       .select('id')
     if (!claimed?.length) return // another run took it
+    out.due++
 
     // Each job gets what is left of the runner's budget.
-    const deadline = Math.max(startedAt + budgetMs, Date.now() + 3000)
+    const deadline = Math.max(end, Date.now() + MIN_JOB_MS)
     let outcome = 'done'
     let errorText: string | null = null
     try {
@@ -131,7 +139,7 @@ export async function processDueBotJobs(opts: { limit?: number; budgetMs?: numbe
     }
 
     if (outcome === 'error' || outcome === 'timeout') {
-      failed++
+      out.failed++
       // A timed-out job may still be sending in the background: never retry
       // it (a duplicate message is worse than a missing one).
       await db.from('bot_scheduled_jobs').update({
@@ -142,11 +150,48 @@ export async function processDueBotJobs(opts: { limit?: number; budgetMs?: numbe
       }).eq('id', job.id)
       return
     }
-    if (outcome.startsWith('skipped')) skipped++
-    else ran++
+    if (outcome.startsWith('skipped')) out.skipped++
+    else out.ran++
+    if (outcome === 'skipped:too_late') await logDropped(job)
     await db.from('bot_scheduled_jobs').update({
       status: 'done', last_error: outcome.startsWith('skipped') ? outcome : null, updated_at: new Date().toISOString(),
     }).eq('id', job.id)
+  }
+
+  const known = new Set<string>()
+  const queue: JobRow[] = []
+  let loadedAt = 0
+  /** How many the last look brought that were not known: some, then there may be more. */
+  let fresh = 0
+  let loading: Promise<void> | null = null
+  let failure: { message?: string } | null = null
+  const load = () => (loading = loading || (async () => {
+    const { data, error } = await db.rpc('bot_jobs_due', { p_until: new Date(end - MIN_JOB_MS).toISOString(), p_limit: 100 })
+    if (error) failure = error
+    const more = ((data || []) as JobRow[]).filter(j => !known.has(j.id))
+    for (const j of more) { known.add(j.id); queue.push(j) }
+    fresh = more.length
+    loadedAt = Date.now()
+    loading = null
+  })())
+  await load()
+  const failed = failure as { message?: string } | null
+  if (failed) {
+    if (isMissingDbObject(failed)) { warnMissingOnce('bot_scheduled_jobs', failed); return { missing: true } }
+    console.error('[bot-jobs] query failed:', failed.message)
+    return out
+  }
+
+  await Promise.all(Array.from({ length: LANES }, async () => {
+    while (Date.now() < end - MIN_JOB_MS) {
+      const i = queue.findIndex(j => Date.parse(j.run_at) <= Date.now())
+      if (i >= 0) { await runOne(queue.splice(i, 1)[0]); continue }
+      // Nothing is due right now: look for new ones every second while something is still to come.
+      if (Date.now() - loadedAt >= 1000 || (!queue.length && fresh)) { await load(); if (queue.some(j => Date.parse(j.run_at) <= Date.now())) continue }
+      if (!queue.length) return
+      const next = Math.min(...queue.map(j => Date.parse(j.run_at))) - Date.now()
+      await new Promise(done => setTimeout(done, Math.min(Math.max(next, 20), 1000)))
+    }
   }))
 
   // Housekeeping: finished jobs are kept a week for debugging.
@@ -155,6 +200,5 @@ export async function processDueBotJobs(opts: { limit?: number; budgetMs?: numbe
       .in('status', ['done', 'failed']).lt('updated_at', new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString())
       .then(() => {}, () => {})
   }
-
-  return { due: due.length, ran, failed, skipped }
+  return out
 }

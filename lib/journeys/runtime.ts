@@ -16,6 +16,9 @@ import { accountTz } from '@/lib/reports/server'
 import { advance, eventKey, newEnrolmentState, phoneNumber, type AdvanceResult, type EnrolmentState, type JourneyEvent, type RunEnv, type StepInput } from './interpreter'
 import { liveEffects, type EventNotes } from './effects'
 import { journeyAccess } from './plan'
+import { insertCodedNotification } from '@/lib/notification-codes'
+import { notificationText } from '@/lib/notification-text'
+import { teamAudience } from '@/lib/team-recipients'
 import { check, loadAccountSettings, normalizeJourneySettings, NotMigrated, type DB } from './server'
 import { FINISHED_STATUSES, type ContactSnap, type JGraph } from './types'
 import type { TriggerState } from './entry'
@@ -90,6 +93,32 @@ export async function versionGraph(db: DB, journeyId: string, version: number): 
   return g
 }
 
+// ── Plan ──────────────────────────────────────────────────────────────────────
+
+const allowed = new Map<string, number>()
+/** Does the account's plan have journeys? A yes is remembered for half a minute. */
+async function planHasJourneys(userId: string): Promise<boolean> {
+  if ((allowed.get(userId) || 0) > Date.now()) return true
+  if (!(await journeyAccess(userId)).journeys) { allowed.delete(userId); return false }
+  if (allowed.size > 5000) allowed.clear()
+  allowed.set(userId, Date.now() + 30_000)
+  return true
+}
+
+/** The plan no longer has journeys: the live ones stand still, and their people are told once. Somebody presses Resume later. */
+export async function pauseForPlan(db: DB, userId: string): Promise<void> {
+  const paused = check(await db.from('journeys').update({ status: 'paused', paused_reason: 'plan', updated_at: iso(Date.now()) })
+    .eq('user_id', userId).eq('status', 'active').select('id'))
+  if (!paused?.length) return
+  console.log(`[journeys] plan has no journeys — paused ${paused.length} user=${userId}`)
+  try {
+    const notice = { type: 'warning' as const, code: 'journeys_plan_paused' as const, params: { n: paused.length }, link: '/dashboard/journeys' }
+    const text = notificationText(notice, 'en')
+    const audience = await teamAudience(userId, 'journeys')
+    for (const id of [userId, ...Array.from(audience?.allowed || [])]) await insertCodedNotification({ userId: id, ...notice, ...text })
+  } catch (e) { console.error('[journeys] plan notice failed:', (e as Error)?.message) }
+}
+
 // ── Persisting a step ────────────────────────────────────────────────────────
 
 function stateOf(row: EnrolmentRow): EnrolmentState {
@@ -132,6 +161,7 @@ export async function processEnrolment(db: DB, enrolmentId: string, input: StepI
     // Paused journeys hold their enrolments where they are.
     if (!journey || journey.status === 'paused') { await unlock(); return null }
     if (journey.status === 'archived') return await end('cancelled', 'journey_archived')
+    if (!(await planHasJourneys(row.user_id))) { await unlock(); await pauseForPlan(db, row.user_id); return null }
     const graph = await versionGraph(db, row.journey_id, row.version)
     if (!graph) return await end('failed', 'version_missing')
     contact = await loadContact(db, row.user_id, { contactId: row.contact_id, phone: row.phone })
@@ -206,7 +236,7 @@ export async function enrolMany(db: DB, journey: JourneyRow, rows: EnrolRow[], o
   if (!rows.length) return []
   if (journey.status !== 'active' || !journey.published_version) return all('inactive')
   const access = await journeyAccess(journey.user_id)
-  if (!access.journeys) return all('plan')
+  if (!access.journeys) { await pauseForPlan(db, journey.user_id); return all('plan') }
   const graph = await versionGraph(db, journey.id, journey.published_version)
   if (!graph) return all('no_version')
   const done = check(await db.rpc('journey_enrol', {

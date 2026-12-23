@@ -19,6 +19,8 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/chatbot'
 import common from '@/locales/dashboard/common-a'
 import type { ChatbotT } from '@/components/automation/chatbotNodes'
+import { usePermissions } from '@/components/layout/usePermissions'
+import { Notice } from '@/components/settings/Shared'
 
 /** The tester (/api/chatbot/test) answers in English: translate its known lines, keep the rest. */
 function testerLine(line: string, t: ChatbotT): string {
@@ -73,11 +75,16 @@ export default function ChatbotPage() {
 
   const { data: flowsData, isLoading, isError, refetch } = useQuery<{ flows: Flow[] }>('chatbot-flows', () => axios.get('/api/chatbot').then(r => r.data))
   const { data: instData } = useQuery<{ instances: Array<{ id: string; status: string; display_name?: string; phone_number?: string }> }>('instances', () => axios.get('/api/whatsapp/instances').then(r => r.data))
-  const { data: teamData } = useQuery<{ members: Array<{ id: string; user_id: string; name: string }> }>('team', () => axios.get('/api/team').then(r => r.data))
+  const { data: teamData } = useQuery<{ members: Array<{ id: string; user_id: string | null; name: string; status: string }>; owner?: { id: string; name: string } | null }>('team', () => axios.get('/api/team').then(r => r.data))
+  const canEdit = usePermissions().can('automation', 'edit')
 
   const flows = flowsData?.flows || []
   const allInstances = instData?.instances || []
-  const teamMembers = teamData?.members || []
+  // Whoever can be given a conversation: the owner, and members who have joined and are active.
+  const teamMembers = [
+    ...(teamData?.owner ? [{ id: teamData.owner.id, user_id: teamData.owner.id, name: teamData.owner.name }] : []),
+    ...(teamData?.members || []).flatMap(m => (m.user_id && m.status === 'active' ? [{ id: m.id, user_id: m.user_id, name: m.name }] : [])),
+  ]
   const activeCount = flows.filter(f => f.is_active).length
   const totalTriggers = flows.reduce((s, f) => s + (f.trigger_count || 0), 0)
 
@@ -180,8 +187,9 @@ export default function ChatbotPage() {
             eyebrow={t('eyebrow')}
             title={t('title')}
             description={t('description')}
-            actions={<Button icon={PlusIcon} onClick={() => openBuilder()}>{t('new_flow')}</Button>}
+            actions={canEdit ? <Button icon={PlusIcon} onClick={() => openBuilder()}>{t('new_flow')}</Button> : undefined}
           />
+          {!canEdit && <Notice>{t('view_only')}</Notice>}
 
           <div className="grid gap-3.5 [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]">
             <StatCard loading={isLoading} label={t('stat_flows')} value={formatNumber(flows.length)} icon={Squares2X2Icon} />
@@ -196,7 +204,7 @@ export default function ChatbotPage() {
           ) : flows.length === 0 ? (
             <EmptyState variant="card" icon={CpuChipIcon} title={t('empty_title')}
               description={t('empty_desc')}
-              action={<Button icon={PlusIcon} onClick={() => openBuilder()}>{t('empty_action')}</Button>} />
+              action={canEdit ? <Button icon={PlusIcon} onClick={() => openBuilder()}>{t('empty_action')}</Button> : undefined} />
           ) : (
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {flows.map(flow => {
@@ -214,7 +222,7 @@ export default function ChatbotPage() {
                           </div>
                         </div>
                         <Switch size="sm" checked={flow.is_active} aria-label={flow.is_active ? t('pause_x', { name: flow.name }) : t('activate_x', { name: flow.name })}
-                          disabled={toggleMut.isLoading && toggleMut.variables?.id === flow.id}
+                          disabled={!canEdit || (toggleMut.isLoading && toggleMut.variables?.id === flow.id)}
                           onChange={v => toggleMut.mutate({ id: flow.id, is_active: v })} />
                       </div>
 
@@ -235,11 +243,11 @@ export default function ChatbotPage() {
                       <p className="text-xs text-muted">{instanceName(flow)} · {t('created_on', { date: fmtDate(flow.created_at) })}</p>
 
                       <div className="mt-auto flex items-center gap-2">
-                        <Button size="sm" variant="secondary" icon={PencilSquareIcon} className="flex-1" onClick={() => openBuilder(flow)}>{tc('edit')}</Button>
+                        {canEdit && <Button size="sm" variant="secondary" icon={PencilSquareIcon} className="flex-1" onClick={() => openBuilder(flow)}>{tc('edit')}</Button>}
                         <Button size="sm" variant="ghost" icon={BeakerIcon} onClick={() => openTest({ id: flow.id, name: flow.name })}>{t('e_test')}</Button>
-                        <Dropdown label={t('options_for', { name: flow.name })} triggerClassName="h-9 w-9 justify-center text-muted hover:bg-surface-3 hover:text-ink"
+                        {canEdit && <Dropdown label={t('options_for', { name: flow.name })} triggerClassName="h-9 w-9 justify-center text-muted hover:bg-surface-3 hover:text-ink"
                           trigger={<EllipsisHorizontalIcon className="h-5 w-5" />}
-                          items={[{ label: tc('delete'), icon: TrashIcon, danger: true, onClick: () => setToDelete(flow) }]} />
+                          items={[{ label: tc('delete'), icon: TrashIcon, danger: true, onClick: () => setToDelete(flow) }]} />}
                       </div>
                     </div>
                   </Card>

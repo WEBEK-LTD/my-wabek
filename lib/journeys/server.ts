@@ -35,14 +35,18 @@ export function sendError(res: NextApiResponse, e: unknown) {
 export type JourneyFeature = 'journeys' | 'sandbox' | 'landing'
 const FEATURE_FLAG: Record<JourneyFeature, string> = { journeys: 'allow_journeys', sandbox: 'allow_flow_sandbox', landing: 'allow_landing_pages' }
 
+export const refusePlan = (res: NextApiResponse, feature: JourneyFeature) =>
+  res.status(403).json({ error: 'Your plan does not include this feature', code: 'plan_feature', feature: FEATURE_FLAG[feature], upgrade_required: true })
+
 export interface Ctx { user: JWTPayload; db: DB; access: JourneyAccess; userId: string; actorId: string }
 
 /**
  * requireMemberAccess('journeys') + the plan flag for `feature` (any of
  * `features` when several screens share an endpoint). Writes the 401/403
- * response itself and returns null when refused.
+ * response itself and returns null when refused. `lapsed`: also without the plan —
+ * what is there can still be looked at, paused and stopped.
  */
-export async function requireJourneys(req: NextApiRequest, res: NextApiResponse, features: JourneyFeature | JourneyFeature[], opts: { write?: boolean } = {}): Promise<Ctx | null> {
+export async function requireJourneys(req: NextApiRequest, res: NextApiResponse, features: JourneyFeature | JourneyFeature[], opts: { write?: boolean; lapsed?: boolean } = {}): Promise<Ctx | null> {
   const user = await requireMemberAccess(req, res, 'journeys', opts)
   if (!user) return null
   let access: JourneyAccess
@@ -54,8 +58,8 @@ export async function requireJourneys(req: NextApiRequest, res: NextApiResponse,
     return null
   }
   const list = Array.isArray(features) ? features : [features]
-  if (!list.some(f => access[f])) {
-    res.status(403).json({ error: 'Your plan does not include this feature', code: 'plan_feature', feature: FEATURE_FLAG[list[0]], upgrade_required: true })
+  if (!opts.lapsed && !list.some(f => access[f])) {
+    refusePlan(res, list[0])
     return null
   }
   return { user, db: supabaseAdmin(), access, userId: user.userId, actorId: user.actualUserId || user.userId }

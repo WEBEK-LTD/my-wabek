@@ -38,7 +38,7 @@ The chatbot builder lets you draw a conversation flow from connected nodes. When
 | **Ask Question** | Sends a question, waits for the customer's reply, and saves it in a variable. |
 | **Quick Replies** | Shows options and waits for the customer's choice. A choice that is not connected ends the flow. If the reply matches no option, the options are sent once more; after a second such reply the chat is left to your team. |
 | **Condition** | Branches on a variable's value: `equals`, `contains`, `starts with`, `is not empty`. Connect both the `true` and `false` branches: a result that is not connected ends the flow. |
-| **Delay** | Waits a number of seconds (up to 10 seconds per node). |
+| **Delay** | Waits about this number of seconds (1 to 60). Short waits are exact; a longer one can take up to a minute more. |
 | **Add Tag** | Adds one or more tags to the contact. |
 | **Assign** | Assigns the conversation to a teammate. |
 | **End Flow** | Ends the session. |
@@ -48,7 +48,8 @@ The chatbot builder lets you draw a conversation flow from connected nodes. When
 To protect your number from endless loops:
 
 - At most 25 nodes run per inbound message, and the same node never runs twice in one run.
-- Total delay in one run does not exceed 15 seconds.
+- A photo or voice message does not start a flow: only something the contact wrote does.
+- A step that would go out more than 30 minutes late is dropped; the [message logs](/docs/guides/message-logs) show it.
 
 ## Testing
 

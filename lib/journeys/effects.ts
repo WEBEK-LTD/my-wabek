@@ -29,11 +29,17 @@ import type { ContactSnap, JourneyAccountSettings, JourneySettings, NodeConfig }
 
 type Instance = { id: string; user_id: string; status?: string; is_default?: boolean; instance_type?: string; type?: string; phone_number_id?: string | null; access_token?: string | null }
 
-export async function pickInstance(db: DB, userId: string, preferredId?: string | null): Promise<Instance | null> {
+/**
+ * The number journeys send from: the chosen one and no other, else the default (or first connected) one.
+ * `offline`: there is a number, but it is not connected. No `number`: the account has none.
+ */
+export async function journeyNumber(db: DB, userId: string, chosenId?: string | null): Promise<{ number: Instance | null; offline: boolean }> {
   const rows = (check(await db.from('whatsapp_instances')
     .select('id, user_id, status, is_default, instance_type, type, phone_number_id, access_token, created_at')
-    .eq('user_id', userId).eq('status', 'connected').order('created_at', { ascending: true }).limit(20)) || []) as Instance[]
-  return (preferredId && rows.find(r => r.id === preferredId)) || rows.find(r => r.is_default) || rows[0] || null
+    .eq('user_id', userId).order('created_at', { ascending: true }).limit(200)) || []) as Instance[]
+  const first = (list: Instance[]) => list.find(r => r.is_default) || list[0]
+  const number = (chosenId && rows.find(r => r.id === chosenId)) || first(rows.filter(r => r.status === 'connected')) || first(rows) || null
+  return { number, offline: !!number && number.status !== 'connected' }
 }
 
 /**
@@ -41,7 +47,7 @@ export async function pickInstance(db: DB, userId: string, preferredId?: string 
  * steps can go out, from an official number or as text from a QR number next to one.
  */
 export async function sendingNumber(db: DB, userId: string): Promise<{ official: boolean; templates: boolean }> {
-  const inst = await pickInstance(db, userId, (await loadAccountSettings(db, userId)).instance_id)
+  const inst = (await journeyNumber(db, userId, (await loadAccountSettings(db, userId)).instance_id)).number
   const official = !!inst && resolveProvider(inst) === 'cloud_api'
   return { official, templates: !inst || official || (await officialNumbers(db, userId)).length > 0 }
 }
@@ -62,6 +68,9 @@ export interface LiveCtx {
 }
 
 const RETRY_MS = 5 * 60_000
+/** A step waits this long for its number to be connected again, looked at every ten minutes. */
+const OFFLINE_MS = DAY_MS
+const OFFLINE_RETRY_MS = 10 * 60_000
 const NO_PHONE: ActionOutcome = { status: 'skipped', reason: 'no_phone' }
 /** A look-up before the step did anything has failed: the step is tried again, not lost. */
 class NotReady extends Error {}
@@ -80,8 +89,20 @@ async function recentSends(db: DB, userId: string, contactId: string | null, sin
 
 export function liveEffects(ctx: LiveCtx): Effects {
   const { db, userId } = ctx
-  let instance: Instance | null | undefined
-  const getInstance = () => before(async () => (instance === undefined ? (instance = await pickInstance(db, userId, ctx.account.instance_id)) : instance))
+  let sender: ReturnType<typeof journeyNumber> | undefined
+  const getSender = () => before(() => (sender = sender || journeyNumber(db, userId, ctx.account.instance_id)))
+  const getInstance = async () => { const s = await getSender(); return s.offline ? null : s.number }
+  /** Its number is down: the step waits for it (no other number answers for it), at most a day. */
+  const numberDown = async (nodeId: string, vars: Record<string, unknown>): Promise<ActionOutcome | null> => {
+    const s = await getSender()
+    if (!s.number) return { status: 'failed', reason: 'no_instance' }
+    if (!s.offline) { delete vars._offline; return null }
+    const seen = vars._offline as { node?: string; at?: number } | undefined
+    const at = seen?.node === nodeId && Number(seen.at) || ctx.now()
+    if (ctx.now() - at >= OFFLINE_MS) { delete vars._offline; return { status: 'failed', reason: 'number_offline' } }
+    vars._offline = { node: nodeId, at }
+    return { status: 'deferred', until: ctx.now() + OFFLINE_RETRY_MS, reason: 'number_offline' }
+  }
   let rules: Awaited<ReturnType<typeof loadSendQuality>> | null = null
 
   const recordSend = async (contact: ContactSnap, nodeId: string, detail: Record<string, unknown>) => {
@@ -190,6 +211,10 @@ export function liveEffects(ctx: LiveCtx): Effects {
         if (r.reason === 'unavailable') return { status: 'skipped', reason: 'adapter_unavailable', detail: { adapter: def.adapter } }
         return r.error === 'no_phone' ? NO_PHONE : { status: 'failed', reason: r.error || 'adapter_failed' }
       }
+      if (contact.phone && ['act.wa_text', 'act.wa_template', 'act.wa_products', 'act.run_flow'].includes(node.type)) {
+        const down = await numberDown(node.id, vars)
+        if (down) return down
+      }
       switch (node.type) {
         case 'act.wa_text': {
           const text = asStr(config.text)
@@ -202,9 +227,11 @@ export function liveEffects(ctx: LiveCtx): Effects {
         }
         case 'act.wa_products': {
           const ids = (Array.isArray(config.product_ids) ? config.product_ids : []).map(String).slice(0, 10)
-          const products = await before(async () => check(await db.from('commerce_products').select('id, name, price, currency, image_url, product_url')
+          const found = await before(async () => check(await db.from('commerce_products').select('id, name, price, currency, image_url, product_url')
             .eq('user_id', userId).eq('is_active', true).in('id', ids.length ? ids : ['00000000-0000-0000-0000-000000000000'])))
-          if (!products?.length) return { status: 'skipped', reason: 'no_products' }
+          // In the order they were chosen in.
+          const products = ids.map(id => found?.find(p => p.id === id)).filter((p): p is NonNullable<typeof p> => !!p)
+          if (!products.length) return { status: 'skipped', reason: 'no_products' }
           if (!contact.phone) return NO_PHONE
           const inst = await getInstance()
           if (!inst) return { status: 'failed', reason: 'no_instance' }
@@ -217,7 +244,7 @@ export function liveEffects(ctx: LiveCtx): Effects {
             if (r.status !== 'done') return r
           }
           let sent = 0
-          for (const p of products.slice(0, 5)) {
+          for (const p of products) {
             const caption = [p.name, `${Number(p.price).toFixed(2)} ${p.currency}`, p.product_url].filter(Boolean).join('\n')
             const r = p.image_url
               ? await smartSendMedia({ userId, instance: inst, to: contact.phone, mediaUrl: p.image_url as string, mediaType: 'image', caption, contactId: contact.id, source: 'automation', extraMeta: { journey_id: ctx.journeyId } })

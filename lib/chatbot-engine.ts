@@ -6,7 +6,7 @@ import { emitWebhookEvent } from './outgoing-webhooks'
 import { z } from 'zod'
 import { anyKeywordMatches, cleanKeywords, isMediaPlaceholder, normalizeText, toLatinDigits } from './bot-text'
 import { botRepliesRateLimited, createPlanCheck, findContactId, isWAWebInstance, PlanCheck, sleepUntil } from './bot-guard'
-import { BOT_INLINE_DELAY_MS, botJobsAvailable, delayNodeMs, enqueueBotJob } from './bot-jobs'
+import { botJobsAvailable, countBotRun, delayNodeMs, enqueueBotJob, inlineDelayMs } from './bot-jobs'
 import { v4 as uuidv4 } from 'uuid'
 import { channelTargetOf, messageScopeColumn } from './channels/bot-target'
 
@@ -95,13 +95,14 @@ export function firstEdge<E extends EdgeLike>(edges: E[], nodeId: string): E | u
 
 /** Result of a condition node against the session variables. */
 export function evaluateCondition(data: Record<string, unknown>, variables: Record<string, unknown>): boolean {
-  const variable = String(variables[data.variable as string] || '')
+  // Compared like keywords: case, Arabic letter variants, tashkeel and digits do not matter.
+  const variable = normalizeText(toLatinDigits(String(variables[data.variable as string] ?? '')))
   const op = data.operator as string
-  const val = (data.value as string) || ''
+  const val = normalizeText(toLatinDigits(String(data.value ?? '')))
   if (op === 'equals') return variable === val
-  if (op === 'contains') return variable.toLowerCase().includes(val.toLowerCase())
-  if (op === 'starts_with') return variable.toLowerCase().startsWith(val.toLowerCase())
-  if (op === 'not_empty') return !!variable
+  if (op === 'contains') return variable.includes(val)
+  if (op === 'starts_with') return variable.startsWith(val)
+  if (op === 'not_empty') return !!String(variables[data.variable as string] ?? '').trim()
   return false
 }
 
@@ -118,25 +119,24 @@ export function conditionEdge<E extends EdgeLike>(edges: E[], nodeId: string, re
 }
 
 /**
- * The button the user picked: by text (normalised: case, Arabic letter
- * variants, tashkeel), id, or its 1-based number — also typed with
+ * The button the user picked: by id, text (normalised: case, Arabic letter
+ * variants, tashkeel), or its 1-based number — also typed with
  * Arabic-Indic (١٢٣) or Persian (۱۲۳) digits.
  */
 export function matchButton<B extends ChatbotButton>(buttons: B[], input: string): B | undefined {
   const raw = String(input || '').trim()
   const norm = normalizeText(raw)
   const digits = toLatinDigits(raw).replace(/[.)\-\s]+$/, '').trim()
-  return buttons.find((b, i) =>
-    (norm !== '' && normalizeText(String(b.text || '')) === norm) ||
-    (b.id !== undefined && b.id === raw) ||
-    String(i + 1) === digits
-  )
+  return buttons.find(b => b.id !== undefined && b.id === raw)
+    || buttons.find(b => norm !== '' && normalizeText(String(b.text || '')) === norm)
+    || buttons.find((_, i) => String(i + 1) === digits)
 }
 
-/** Edge labelled with the picked button's text or id, else the unlabelled one. */
+/** Edge labelled with the picked button's id, or with its text (flows saved before the editor used ids), else the unlabelled one. */
 export function buttonEdge<E extends EdgeLike>(edges: E[], nodeId: string, matched: ChatbotButton | undefined): E | undefined {
   const own = matched && (
-    edges.find(e => e.source === nodeId && !!e.label && (e.label === matched.text || (matched.id !== undefined && e.label === matched.id)))
+    edges.find(e => e.source === nodeId && !!e.label && matched.id !== undefined && e.label === matched.id)
+    || edges.find(e => e.source === nodeId && !!e.label && e.label === matched.text)
     || edges.find(e => e.source === nodeId && !!e.label && normalizeText(e.label) === normalizeText(matched.text)))
   return own || otherEdge(edges, nodeId)
 }
@@ -196,13 +196,14 @@ export function flowTriggerKind(flow: FlowLike): 'keyword' | 'first_message' | '
 /**
  * Whether a flow's trigger matches `message` (shared with the tester).
  * Keyword flows: whole-word, normalised match of a non-empty keyword.
- * any_message / first_message: any text message — not a bare media
- * placeholder ("[image]") — (first_message also needs `isFirst`).
+ * any_message / first_message: any text message (first_message also needs
+ * `isFirst`). A bare media placeholder ("[image]") is not something the
+ * contact wrote: it triggers nothing.
  */
 export function flowTriggerMatches(flow: FlowLike, message: string, isFirst = true): boolean {
   const kind = flowTriggerKind(flow)
-  if (kind === 'keyword') return anyKeywordMatches(message, flow.trigger_keywords || [])
   if (isMediaPlaceholder(message) || !String(message || '').trim()) return false
+  if (kind === 'keyword') return anyKeywordMatches(message, flow.trigger_keywords || [])
   return kind === 'any_message' || isFirst
 }
 
@@ -390,9 +391,7 @@ export async function processChatbotMessage(params: {
     // 6. Execute from start node
     const replied = await executeNode(startNode, newSession, matched, { instance, contactId, deadline: params.deadline, emit })
 
-    await db.from('chatbot_flows')
-      .update({ trigger_count: (matched.trigger_count || 0) + 1 })
-      .eq('id', matched.id)
+    await countBotRun('chatbot', matched.id)
 
     return replied
   } catch (err) {
@@ -489,14 +488,14 @@ async function continueFlow(
 const MAX_STEPS_PER_RUN = 25
 
 interface RunContext { steps: number; visited: Set<string>; inlineDelayLeftMs: number }
-const newRun = (): RunContext => ({ steps: 0, visited: new Set<string>(), inlineDelayLeftMs: BOT_INLINE_DELAY_MS })
+const newRun = (deadline?: number): RunContext => ({ steps: 0, visited: new Set<string>(), inlineDelayLeftMs: inlineDelayMs(deadline) })
 
 async function executeNode(
   node: ChatbotNode,
   session: Session,
   flow: Record<string, unknown>,
   env: RunEnv,
-  run: RunContext = newRun()
+  run: RunContext = newRun(env.deadline)
 ): Promise<boolean> {
   const db = supabaseAdmin()
   const edges: ChatbotEdge[] = (flow.edges as ChatbotEdge[]) || []

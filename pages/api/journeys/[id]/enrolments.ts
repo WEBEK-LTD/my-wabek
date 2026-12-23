@@ -16,7 +16,7 @@ const PAGE = 100
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const write = req.method !== 'GET'
-  const ctx = await requireJourneys(req, res, 'journeys', { write })
+  const ctx = await requireJourneys(req, res, 'journeys', { write, lapsed: req.method !== 'POST' })
   if (!ctx) return
   const id = String(req.query.id || '')
   if (!isUuid(id)) return res.status(404).json({ error: 'Journey not found', code: 'not_found' })

@@ -23,7 +23,7 @@ export default function JourneyBuilderPage() {
   const adapters = q.data?.adapters
   const options = useMemo<Options>(() => ({ ...EMPTY_OPTIONS, ...(opts.data || {}), adapters: adapters || [] }), [opts.data, adapters])
   return (
-    <DashboardLayout title={q.data?.journey.name || t('page_title')} hideSubnav>
+    <DashboardLayout title={q.data?.journey.name || t('page_title')} hideSubnav ownPlanGate>
       {q.isLoading || !id ? (
         <div className="flex flex-col gap-3" aria-busy="true"><Skeleton className="h-14 w-full" /><Card><Skeleton className="h-[60vh] w-full" /></Card></div>
       ) : q.isError || !q.data ? <GateFor error={q.error} feature="journeys" onRetry={() => q.refetch()} /> : (

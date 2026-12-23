@@ -64,7 +64,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const stateVars: Record<string, unknown> = {}
   if (rawState && typeof rawState === 'object' && rawState.variables && typeof rawState.variables === 'object') {
     for (const [k, v] of Object.entries(rawState.variables as Record<string, unknown>).slice(0, 50)) {
-      if (/^[\w.-]{1,60}$/.test(k) && (typeof v === 'string' || typeof v === 'number')) stateVars[k] = String(v).slice(0, 1000)
+      if (/^[\p{L}\p{M}\p{N}_. -]{1,60}$/u.test(k) && (typeof v === 'string' || typeof v === 'number')) stateVars[k] = String(v).slice(0, 1000)
     }
   }
   const variables: Record<string, unknown> = { name: 'Test User', phone: '+1234567890', ...stateVars }

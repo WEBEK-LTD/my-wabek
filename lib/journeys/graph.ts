@@ -126,9 +126,9 @@ export interface GraphFacts {
   paused?: ReadonlySet<string>
 }
 
-/** A cycle that never passes a wait node would run forever without pausing. */
+/** A cycle needs a real wait. A time window is none: while it is open the contact goes straight through. */
 function hasLoopWithoutWait(g: JGraph): string | null {
-  const isWait = (id: string) => getNodeType(g.nodes.find(n => n.id === id)?.type || '')?.kind === 'wait'
+  const isWait = (id: string) => { const type = g.nodes.find(n => n.id === id)?.type || ''; return type !== 'wait.window' && getNodeType(type)?.kind === 'wait' }
   const adj = new Map<string, string[]>()
   for (const e of g.edges) if (!isWait(e.source) && !isWait(e.target)) adj.set(e.source, [...(adj.get(e.source) || []), e.target])
   const state = new Map<string, 1 | 2>()

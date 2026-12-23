@@ -37,6 +37,9 @@ async function start() {
   const db = await startFakeDb(tables, { or: true, rpc: {
     increment_ai_usage: a => { const r = tables.ai_settings.find(x => x.id === a.p_settings_id)!; r.replies_this_month = Number(r.replies_this_month) + 1; return null }, ai_add_tokens: () => null,
     ai_consume_quota: a => { quota.used += Number(a.p_amount); return true },
+    // The queue of migration 552, without the turns between accounts.
+    bot_jobs_due: a => tables.bot_scheduled_jobs.filter(j => j.status === 'pending' && String(j.run_at) <= String(a.p_until)),
+    bot_count_run: a => { const r = Object.values(tables).flat().find(x => x.id === a.p_id)!; r.trigger_count = Number(r.trigger_count || 0) + 1; return null },
     ai_release_quota: a => { quota.used -= Number(a.p_amount); return null },
   } })
   process.env.NEXT_PUBLIC_SUPABASE_URL = db.url

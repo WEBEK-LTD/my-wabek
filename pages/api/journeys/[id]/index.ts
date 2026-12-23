@@ -11,7 +11,7 @@ import { availableAdapters } from '@/lib/journeys/adapters'
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const write = req.method !== 'GET'
-  const ctx = await requireJourneys(req, res, 'journeys', { write })
+  const ctx = await requireJourneys(req, res, 'journeys', { write, lapsed: req.method !== 'PUT' })
   if (!ctx) return
   const id = String(req.query.id || '')
   if (!isUuid(id)) return res.status(404).json({ error: 'Journey not found', code: 'not_found' })
@@ -26,7 +26,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       ])
       return res.status(200).json({
         journey: { ...j, draft_graph: graph }, versions, check: validateGraph(graph, facts), adapters: Array.from(availableAdapters()),
-        templates: facts.templates, official: facts.official, sandbox: ctx.access.sandbox, active_count: inside.count || 0,
+        templates: facts.templates, official: facts.official, sandbox: ctx.access.sandbox, lapsed: !ctx.access.journeys, active_count: inside.count || 0,
       })
     }
     if (req.method === 'DELETE') {

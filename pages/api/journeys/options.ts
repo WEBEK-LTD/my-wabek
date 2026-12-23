@@ -11,7 +11,7 @@ import { availableAdapters } from '@/lib/journeys/adapters'
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') { res.setHeader('Allow', 'GET'); return res.status(405).json({ error: 'Method not allowed' }) }
-  const ctx = await requireJourneys(req, res, ['journeys', 'sandbox', 'landing'])
+  const ctx = await requireJourneys(req, res, ['journeys', 'sandbox', 'landing'], { lapsed: true })
   if (!ctx) return
   const { db, userId } = ctx
   const list = async <T,>(p: PromiseLike<{ data: T[] | null; error: unknown }>): Promise<T[]> => { try { const r = await p; return r.error ? [] : r.data || [] } catch { return [] } }

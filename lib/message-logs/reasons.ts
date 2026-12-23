@@ -21,7 +21,7 @@ export const FAILURE_REASONS = [
   // WhatsApp Web
   'disconnected', 'wa_web_unreachable', 'not_confirmed',
   // WABEK checks
-  'plan_limit', 'opted_out', 'blocked_contact', 'budget_cap', 'account_suspended', 'no_instance', 'validation', 'api_plan', 'api_permission', 'rate_limited_api', 'duplicate_request',
+  'plan_limit', 'opted_out', 'blocked_contact', 'budget_cap', 'account_suspended', 'no_instance', 'validation', 'api_plan', 'api_permission', 'rate_limited_api', 'duplicate_request', 'too_late',
   // Generic
   'meta_unavailable', 'meta_generic', 'unknown',
 ] as const
@@ -70,6 +70,7 @@ const APP_CODES: Record<string, FailureReason> = {
   missing_to: 'validation', missing_message: 'validation', validation: 'validation', invalid_phone: 'invalid_recipient', no_phone: 'invalid_recipient', invalid_request: 'validation',
   plan_no_api: 'api_plan', api_not_in_plan: 'api_plan', permission_denied: 'api_permission', member_forbidden: 'api_permission', api_key_permission: 'api_permission',
   rate_limited: 'rate_limited_api', too_many_requests: 'rate_limited_api', idempotency_in_progress: 'duplicate_request',
+  too_late: 'too_late',
   wa_web_disconnected: 'disconnected', wa_web_unreachable: 'wa_web_unreachable', wa_web_rate_limit: 'rate_limit',
   wa_web_not_on_whatsapp: 'not_on_whatsapp', wa_web_timeout: 'not_confirmed', not_confirmed: 'not_confirmed',
   wa_web_failed: 'unknown', send_failed: 'unknown',
@@ -141,7 +142,7 @@ export function failureReason(code: unknown, message?: unknown): FailureReason {
 // Trying again cannot help (or could send it twice): a person has to act.
 const FINAL_REASONS: ReadonlySet<FailureReason> = new Set<FailureReason>([
   'not_on_whatsapp', 'invalid_recipient', 'outside_window', 'marketing_opt_out', 'opted_out', 'blocked_contact', 'template_params', 'template_missing',
-  'template_paused', 'template_disabled', 'template_format', 'text_too_long', 'not_confirmed',
+  'template_paused', 'template_disabled', 'template_format', 'text_too_long', 'not_confirmed', 'too_late',
 ])
 
 /** Whether sending the same message again later is pointless. `error` = the code or message of the failed send. */

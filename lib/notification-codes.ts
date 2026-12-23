@@ -35,6 +35,8 @@ export type NotificationCode = 'login_verified' | 'gift_redeemed' | 'payment_fai
   | 'support_access'
   // a campaign the system paused (lib/campaign-hold.ts)
   | 'campaign_number_down' | 'campaign_late' | 'campaign_incomplete' | 'campaign_interrupted'
+  // customer journeys stopped because the plan no longer has them (lib/journeys/runtime.ts)
+  | 'journeys_plan_paused'
   // WhatsApp numbers (lib/notifications.ts)
   | 'number_connected' | 'number_disconnected' | 'number_restored' | 'number_not_active'
   // a client's refund or payment dispute (lib/reseller-reversal.ts)

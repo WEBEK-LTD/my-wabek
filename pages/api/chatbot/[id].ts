@@ -4,6 +4,7 @@ import { readOnlyGuard } from '@/lib/platform-growth/trial/server'
 import { supabaseAdmin } from '@/lib/supabase'
 import { checkPlanFeature } from '@/lib/middleware'
 import { chatbotFlowSchema, keywordsForTrigger } from '@/lib/chatbot-engine'
+import { isUuid } from '@/lib/crm/logic'
 
 // Whitelisted, validated fields for PUT — never spread req.body into the row.
 const updateSchema = chatbotFlowSchema.partial()
@@ -14,7 +15,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
   const id = typeof req.query.id === 'string' ? req.query.id : ''
 
-  const { data: flow } = await db.from('chatbot_flows').select('*').eq('id', id).eq('user_id', user.userId).maybeSingle()
+  if (!isUuid(id)) return res.status(404).json({ error: 'Flow not found' })
+  const { data: flow, error: loadError } = await db.from('chatbot_flows').select('*').eq('id', id).eq('user_id', user.userId).maybeSingle()
+  if (loadError) {
+    console.error('[chatbot] lookup error:', loadError.message)
+    return res.status(500).json({ error: 'Could not load the flow' })
+  }
   if (!flow) return res.status(404).json({ error: 'Flow not found' })
 
   if (req.method === 'GET') return res.status(200).json({ flow })
@@ -71,7 +77,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (req.method === 'DELETE') {
-    await db.from('chatbot_flows').delete().eq('id', id).eq('user_id', user.userId)
+    const { error } = await db.from('chatbot_flows').delete().eq('id', id).eq('user_id', user.userId)
+    if (error) {
+      console.error('[chatbot] delete error:', error.message)
+      return res.status(500).json({ error: 'Failed to delete flow' })
+    }
     return res.status(200).json({ success: true })
   }
 

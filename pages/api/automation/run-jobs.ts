@@ -14,7 +14,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     // Leaves time to save the results inside maxDuration.
     const budgetMs = Math.min(Math.max(parseInt(process.env.BOT_JOBS_BUDGET_MS || '', 10) || 20000, 3000), 22000)
-    const result = await processDueBotJobs({ limit: 25, budgetMs })
+    const result = await processDueBotJobs({ budgetMs })
     return res.status(200).json({ ok: true, ...result })
   } catch (e) {
     console.error('[run-jobs] error:', (e as Error)?.message)

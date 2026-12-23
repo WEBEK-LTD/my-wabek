@@ -5,7 +5,7 @@ import { personalize } from '@/lib/campaign-templates'
 import { nodeMessageText, renderFlowText } from '@/lib/chatbot-engine'
 import { resolveProvider, smartSend, smartSendWAWeb } from '@/lib/wa-smart-send'
 import { renderConfig } from '@/lib/journeys/interpreter'
-import { pickInstance } from '@/lib/journeys/effects'
+import { journeyNumber } from '@/lib/journeys/effects'
 import { sanitizeSimContact } from '@/lib/journeys/sandbox'
 import { loadAccountSettings } from '@/lib/journeys/server'
 import { loadTarget, TARGET_TYPES, type TargetType } from '@/lib/journeys/sandbox-server'
@@ -58,7 +58,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     text = `[TEST] ${text}`.slice(0, 4096)
 
     const settings = await loadAccountSettings(db, userId).catch(() => null)
-    const inst = await pickInstance(db, userId, settings?.instance_id)
+    const { number: inst, offline } = await journeyNumber(db, userId, settings?.instance_id)
+    if (offline) return res.status(409).json({ error: 'The WhatsApp number of your journeys is not connected', code: 'number_offline' })
     if (!inst) return res.status(409).json({ error: 'Connect a WhatsApp number first', code: 'no_instance' })
     const r = resolveProvider(inst) === 'wa_web'
       ? await smartSendWAWeb({ userId, instanceId: inst.id, to: phone, text, source: 'automation', sentBy: ctx.actorId, extraMeta: { sandbox_test: true } })

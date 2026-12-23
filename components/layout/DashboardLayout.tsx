@@ -49,6 +49,8 @@ export interface DashboardLayoutProps {
   bleed?: boolean
   /** Hide the section tab bar (e.g. focused editors). */
   hideSubnav?: boolean
+  /** The page itself shows what is left of the feature when the plan does not have it. */
+  ownPlanGate?: boolean
 }
 
 /** Legacy full-height pages that offset the content padding themselves (-m-6). */
@@ -84,7 +86,7 @@ interface NotificationRow {
   params?: Record<string, unknown> | null
 }
 
-export default function DashboardLayout({ children, title: rawTitle, titleKey, bleed, hideSubnav }: DashboardLayoutProps) {
+export default function DashboardLayout({ children, title: rawTitle, titleKey, bleed, hideSubnav, ownPlanGate }: DashboardLayoutProps) {
   const { user, logout, setUser, maintenance } = useAuthStore()
   const router = useRouter()
   const { t, lang, dir } = useTranslation()
@@ -340,7 +342,7 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
             <h2 className="text-lg font-semibold text-ink">{t('shell_no_access_title')}</h2>
             <p className="text-sm text-muted">{t('shell_no_access_body')}</p>
           </div>
-        ) : locked && activeItem?.feature ? <UpgradeWall feature={[activeItem.feature].flat()[0]} /> : children}
+        ) : locked && !ownPlanGate && activeItem?.feature ? <UpgradeWall feature={[activeItem.feature].flat()[0]} /> : children}
       </ShellFrame>
 
       <CommandPalette

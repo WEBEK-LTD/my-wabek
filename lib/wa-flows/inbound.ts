@@ -19,6 +19,7 @@ import { mapAnswers, parseFlowResponse, quoteDealTitle, quoteSummary, type Mappe
 import { flowText } from './texts'
 import { loadCustomDefs, type FlowRow } from './server'
 import { sanitizeQuoteSettings, type BuiltMap } from './types'
+import { countBotRun } from '@/lib/bot-jobs'
 
 type DB = ReturnType<typeof supabaseAdmin>
 
@@ -96,8 +97,7 @@ export async function handleFlowReply(p: FlowReplyInput): Promise<boolean> {
     ...(result.alternatives ? { status: 'sent' } : {}),
   }).eq('id', send.id)
   if (again) return true
-  const { data: cur } = await db.from('wa_flows').select('responses_count').eq('id', flow.id).maybeSingle()
-  await db.from('wa_flows').update({ responses_count: ((cur as { responses_count?: number } | null)?.responses_count || 0) + 1 }).eq('id', flow.id)
+  await countBotRun('wa_flow', flow.id)
   return true
 }
 

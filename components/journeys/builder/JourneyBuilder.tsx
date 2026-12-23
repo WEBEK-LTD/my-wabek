@@ -27,9 +27,10 @@ import { EnrolmentsModal } from './EnrolmentsModal'
 import { ArchiveDialog } from '../ArchiveDialog'
 import { SandboxRunner } from '../sandbox/SandboxRunner'
 import { useJourneyError } from '../Gate'
+import { Notice } from '@/components/settings/Shared'
 
 export interface JourneyRecord {
-  id: string; name: string; status: 'draft' | 'active' | 'paused' | 'archived'; published_version: number
+  id: string; name: string; status: 'draft' | 'active' | 'paused' | 'archived'; paused_reason?: string | null; published_version: number
   draft_graph: JGraph; draft_updated_at: string; settings: Record<string, unknown>; enrolled_total: number; converted_total: number
 }
 export interface VersionRow { version: number; note: string | null; published_at: string }
@@ -45,19 +46,21 @@ export interface JourneyResponse {
   official: boolean
   /** The plan has saved tests. */
   sandbox: boolean
+  /** The plan no longer has journeys: to look at, pause and archive only. */
+  lapsed: boolean
   /** Contacts in the journey now. */
   active_count: number
 }
 
 export function JourneyBuilder({ data, options, canEdit }: { data: JourneyResponse; options: Options; canEdit: boolean }) {
-  const { journey, versions, templates, official, active_count: inside } = data
+  const { journey, versions, templates, official, lapsed, active_count: inside } = data
   const { t, fmtNumber, isRTL } = useT(messages)
   const { t: tc } = useT(common)
   const { t: tn } = useT(nodeMsgs)
   const errText = useJourneyError()
   const qc = useQueryClient()
   const rf = useReactFlow()
-  const readOnly = !canEdit || journey.status === 'archived'
+  const readOnly = !canEdit || lapsed || journey.status === 'archived'
 
   const [graph, setGraph] = useState<JGraph>(journey.draft_graph)
   const [name, setName] = useState(journey.name)
@@ -272,6 +275,10 @@ export function JourneyBuilder({ data, options, canEdit }: { data: JourneyRespon
 
   return (
     <div className="flex flex-col gap-3">
+      {lapsed ? <Notice tone="warning" title={t('lapsed_title')} action={<Button size="sm" href="/dashboard/billing">{tc('upgrade_cta')}</Button>}>{t('lapsed_desc')}</Notice>
+        : journey.status === 'paused' && journey.paused_reason === 'plan' && (
+          <Notice tone="info" title={t('plan_back_title')} action={canEdit ? <Button size="sm" icon={PlayIcon} loading={status.isLoading} onClick={() => status.mutate('active')}>{t('resume')}</Button> : undefined}>{t('plan_back_desc')}</Notice>
+        )}
       {/* Top bar */}
       <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface p-2 shadow-card sm:p-2.5">
         <Button href="/dashboard/journeys" size="icon-sm" variant="ghost" icon={ChevronLeftIcon} aria-label={t('back_to_list')} className="rtl:rotate-180" />
@@ -299,9 +306,9 @@ export function JourneyBuilder({ data, options, canEdit }: { data: JourneyRespon
             )}
           </div>
         )}
-        <Button size="sm" variant={showTest ? 'dark' : 'secondary'} icon={BeakerIcon} className="hidden lg:inline-flex" onClick={() => { setTestOpen(!showTest); setSide(showTest ? 'settings' : 'test') }}>{t('test')}</Button>
-        <Button size="sm" variant="secondary" icon={BeakerIcon} className="ms-auto sm:ms-0 lg:hidden" onClick={() => setSheet('test')}>{t('test')}</Button>
-        {canEdit && journey.status !== 'archived' && <Button size="sm" icon={RocketLaunchIcon} onClick={() => setPublishOpen(true)}>{journey.published_version ? t('publish_changes') : t('publish')}</Button>}
+        {!lapsed && <Button size="sm" variant={showTest ? 'dark' : 'secondary'} icon={BeakerIcon} className="hidden lg:inline-flex" onClick={() => { setTestOpen(!showTest); setSide(showTest ? 'settings' : 'test') }}>{t('test')}</Button>}
+        {!lapsed && <Button size="sm" variant="secondary" icon={BeakerIcon} className="ms-auto sm:ms-0 lg:hidden" onClick={() => setSheet('test')}>{t('test')}</Button>}
+        {canEdit && !lapsed && journey.status !== 'archived' && <Button size="sm" icon={RocketLaunchIcon} onClick={() => setPublishOpen(true)}>{journey.published_version ? t('publish_changes') : t('publish')}</Button>}
         <Dropdown align="end" label={t('more')} trigger={<EllipsisHorizontalIcon className="h-5 w-5" aria-hidden="true" />} triggerClassName="h-8 w-8 justify-center text-muted hover:bg-surface-3 hover:text-ink"
           items={[
             { label: t('undo'), icon: ArrowUturnLeftIcon, onClick: undo, disabled: !past.length || readOnly },
@@ -309,9 +316,9 @@ export function JourneyBuilder({ data, options, canEdit }: { data: JourneyRespon
             { label: t('fit_view'), icon: Squares2X2Icon, onClick: () => rf.fitView({ padding: 0.25, maxZoom: 1, duration: 250 }) },
             { label: showStats ? t('hide_stats') : t('live_stats'), icon: ChartBarIcon, onClick: () => setShowStats(s => !s), disabled: !journey.published_version },
             { label: t('enrolments'), icon: UsersIcon, onClick: () => setEnrolOpen(true), divider: true },
-            { label: t('settings'), icon: Cog6ToothIcon, onClick: () => setSettingsOpen(true) },
+            ...(lapsed ? [] : [{ label: t('settings'), icon: Cog6ToothIcon, onClick: () => setSettingsOpen(true) }]),
             ...(canEdit && journey.status === 'active' ? [{ label: t('pause'), icon: PauseIcon, onClick: () => status.mutate('paused') }] : []),
-            ...(canEdit && journey.status === 'paused' ? [{ label: t('resume'), icon: PlayIcon, onClick: () => status.mutate('active') }] : []),
+            ...(canEdit && !lapsed && journey.status === 'paused' ? [{ label: t('resume'), icon: PlayIcon, onClick: () => status.mutate('active') }] : []),
             ...(canEdit && journey.status !== 'archived' ? [{ label: t('archive'), icon: ArchiveBoxIcon, onClick: () => setArchiveOpen(true), danger: true, divider: true }] : []),
           ]} />
       </div>
@@ -328,7 +335,7 @@ export function JourneyBuilder({ data, options, canEdit }: { data: JourneyRespon
         </div>
       )}
 
-      {readOnly && <p className="rounded-xl bg-surface-2 px-3 py-2 text-xs text-muted">{journey.status === 'archived' ? t('archived_hint') : tc('view_only')}</p>}
+      {readOnly && !lapsed && <p className="rounded-xl bg-surface-2 px-3 py-2 text-xs text-muted">{journey.status === 'archived' ? t('archived_hint') : tc('view_only')}</p>}
 
       <div className={cn("relative flex min-h-[520px] overflow-hidden rounded-2xl border border-line bg-surface shadow-card", showStats && journey.published_version > 0 ? "h-[calc(100dvh-300px)]" : "h-[calc(100dvh-220px)]")}>
         {/* Start side: palette (desktop) */}
@@ -397,7 +404,7 @@ export function JourneyBuilder({ data, options, canEdit }: { data: JourneyRespon
       <JourneySettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} journeyId={journey.id} settings={journey.settings} canEdit={canEdit} />
       <ArchiveDialog open={archiveOpen} onClose={() => setArchiveOpen(false)} inside={inside} loading={status.isLoading}
         onArchive={() => status.mutate('archived')} onPause={journey.status === 'active' ? () => status.mutate('paused') : undefined} />
-      <EnrolmentsModal open={enrolOpen} onClose={() => setEnrolOpen(false)} journeyId={journey.id} graph={graph} canEdit={canEdit} active={journey.status === 'active'} />
+      <EnrolmentsModal open={enrolOpen} onClose={() => setEnrolOpen(false)} journeyId={journey.id} graph={graph} canEdit={canEdit} active={!lapsed && journey.status === 'active'} />
     </div>
   )
 }

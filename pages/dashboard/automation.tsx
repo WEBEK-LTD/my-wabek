@@ -19,6 +19,8 @@ import { apiError } from '@/components/analytics/format'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/automation'
 import common from '@/locales/dashboard/common-a'
+import { usePermissions } from '@/components/layout/usePermissions'
+import { Notice } from '@/components/settings/Shared'
 
 interface Flow {
   id: string; name: string; instance_id: string | null; former_instance_id?: string | null; former_number?: FormerNumber | null
@@ -61,6 +63,7 @@ export default function AutomationPage() {
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<AutomationDraft | null>(null)
   const [toDelete, setToDelete] = useState<Flow | null>(null)
+  const canEdit = usePermissions().can('automation', 'edit')
 
   const { data: fData, isLoading, isError, refetch } = useQuery<{ flows: Flow[] }>('flows', () => axios.get('/api/automation').then(r => r.data))
   const { data: iData } = useQuery<{ instances: Array<{ id: string; status: string; display_name?: string; phone_number?: string }> }>('instances', () => axios.get('/api/whatsapp/instances').then(r => r.data))
@@ -124,8 +127,9 @@ export default function AutomationPage() {
           eyebrow={t('eyebrow')}
           title={t('title')}
           description={t('description')}
-          actions={<Button icon={PlusIcon} onClick={openNew}>{t('new_automation')}</Button>}
+          actions={canEdit ? <Button icon={PlusIcon} onClick={openNew}>{t('new_automation')}</Button> : undefined}
         />
+        {!canEdit && <Notice>{t('view_only')}</Notice>}
 
         <div className="grid gap-3.5 [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]">
           <StatCard loading={isLoading} label={t('stat_automations')} value={formatNumber(flows.length)} icon={BoltIcon} />
@@ -140,7 +144,7 @@ export default function AutomationPage() {
         ) : flows.length === 0 ? (
           <EmptyState variant="card" icon={BoltIcon} title={t('empty_title')}
             description={t('empty_desc')}
-            action={<Button icon={PlusIcon} onClick={openNew}>{t('empty_action')}</Button>} />
+            action={canEdit ? <Button icon={PlusIcon} onClick={openNew}>{t('empty_action')}</Button> : undefined} />
         ) : (
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {flows.map(f => {
@@ -158,7 +162,7 @@ export default function AutomationPage() {
                         </div>
                       </div>
                       <Switch size="sm" checked={f.is_active} aria-label={f.is_active ? t('pause_x', { name: f.name }) : t('activate_x', { name: f.name })}
-                        disabled={toggleMut.isLoading && toggleMut.variables?.id === f.id}
+                        disabled={!canEdit || (toggleMut.isLoading && toggleMut.variables?.id === f.id)}
                         onChange={v => toggleMut.mutate({ id: f.id, is_active: v })} />
                     </div>
 
@@ -177,7 +181,7 @@ export default function AutomationPage() {
                         <span aria-hidden="true">·</span>
                         <span>{instanceName(f)}</span>
                       </div>
-                      <div className="flex items-center">
+                      {canEdit && <div className="flex items-center">
                         <Button size="icon-sm" variant="ghost" icon={PencilSquareIcon} aria-label={t('edit_x', { name: f.name })} onClick={() => openEdit(f)} />
                         <Dropdown label={t('options_for', { name: f.name })} triggerClassName="h-8 w-8 justify-center text-muted hover:bg-surface-3 hover:text-ink"
                           trigger={<EllipsisHorizontalIcon className="h-5 w-5" />}
@@ -185,7 +189,7 @@ export default function AutomationPage() {
                             { label: tc('edit'), icon: PencilSquareIcon, onClick: () => openEdit(f) },
                             { label: tc('delete'), icon: TrashIcon, danger: true, divider: true, onClick: () => setToDelete(f) },
                           ]} />
-                      </div>
+                      </div>}
                     </div>
                     <p className="-mt-2 text-2xs text-muted">{t('created_on', { date: fmtDate(f.created_at) })}</p>
                   </div>

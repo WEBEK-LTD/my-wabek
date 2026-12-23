@@ -21,6 +21,7 @@ export default defineMessages({
     err_graph_errors: 'Fix the highlighted steps before publishing.', err_not_published: 'Publish the journey first.', err_not_active: 'Publish and start the journey first.',
     err_has_enrolments: 'This journey already has contacts in it — archive it instead.', err_archived: 'This journey is archived.', err_invalid_graph: 'The journey could not be read.',
     err_no_own_phone: 'Add your WhatsApp number in Settings → Profile first.', err_test_send_limit: 'You have used today’s test sends.', err_outside_window: 'Send any message to your business number first (24-hour window), then try again.',
+    err_number_offline: 'The WhatsApp number chosen for journeys is not connected. Reconnect it, or choose another one in the journey settings.',
     err_no_instance: 'Connect a WhatsApp number first.', err_not_sendable: 'This step cannot be test-sent.', err_send_failed: 'The message could not be sent.', err_not_migrated: 'This feature is being set up. Please try again later.',
   },
   ar: {
@@ -42,6 +43,7 @@ export default defineMessages({
     err_graph_errors: 'أصلح الخطوات المحددة قبل النشر.', err_not_published: 'انشر الرحلة أولًا.', err_not_active: 'انشر الرحلة وشغّلها أولًا.',
     err_has_enrolments: 'هذه الرحلة تضم عملاء بالفعل — قم بأرشفتها بدلًا من حذفها.', err_archived: 'هذه الرحلة مؤرشفة.', err_invalid_graph: 'تعذّرت قراءة الرحلة.',
     err_no_own_phone: 'أضف رقم واتساب الخاص بك في الإعدادات ← الملف الشخصي أولًا.', err_test_send_limit: 'استخدمت رسائل الاختبار المتاحة اليوم.', err_outside_window: 'أرسل أي رسالة إلى رقم نشاطك أولًا (نافذة 24 ساعة) ثم أعد المحاولة.',
+    err_number_offline: 'رقم واتساب المختار للرحلات غير متصل. أعد ربطه أو اختر رقمًا آخر من إعدادات الرحلات.',
     err_no_instance: 'اربط رقم واتساب أولًا.', err_not_sendable: 'لا يمكن إرسال هذه الخطوة كاختبار.', err_send_failed: 'تعذّر إرسال الرسالة.', err_not_migrated: 'يجري إعداد هذه الميزة. يرجى المحاولة لاحقًا.',
   },
   fr: {
@@ -63,6 +65,7 @@ export default defineMessages({
     err_graph_errors: 'Corrigez les étapes signalées avant de publier.', err_not_published: 'Publiez d’abord le parcours.', err_not_active: 'Publiez et démarrez d’abord le parcours.',
     err_has_enrolments: 'Ce parcours contient déjà des contacts — archivez-le plutôt.', err_archived: 'Ce parcours est archivé.', err_invalid_graph: 'Le parcours n’a pas pu être lu.',
     err_no_own_phone: 'Ajoutez d’abord votre numéro WhatsApp dans Paramètres → Profil.', err_test_send_limit: 'Vous avez utilisé les envois de test du jour.', err_outside_window: 'Envoyez d’abord un message à votre numéro professionnel (fenêtre de 24 h), puis réessayez.',
+    err_number_offline: 'Le numéro WhatsApp choisi pour les parcours n’est pas connecté. Reconnectez-le ou choisissez-en un autre dans les réglages.',
     err_no_instance: 'Connectez d’abord un numéro WhatsApp.', err_not_sendable: 'Cette étape ne peut pas être envoyée en test.', err_send_failed: 'Le message n’a pas pu être envoyé.', err_not_migrated: 'Fonctionnalité en cours d’installation. Réessayez plus tard.',
   },
   tr: {
@@ -84,6 +87,7 @@ export default defineMessages({
     err_graph_errors: 'Yayınlamadan önce işaretli adımları düzeltin.', err_not_published: 'Önce yolculuğu yayınlayın.', err_not_active: 'Önce yolculuğu yayınlayıp başlatın.',
     err_has_enrolments: 'Bu yolculukta zaten kişiler var — bunun yerine arşivleyin.', err_archived: 'Bu yolculuk arşivlendi.', err_invalid_graph: 'Yolculuk okunamadı.',
     err_no_own_phone: 'Önce Ayarlar → Profil’e WhatsApp numaranızı ekleyin.', err_test_send_limit: 'Bugünkü test gönderimlerinizi kullandınız.', err_outside_window: 'Önce işletme numaranıza bir mesaj gönderin (24 saat penceresi), sonra tekrar deneyin.',
+    err_number_offline: 'Yolculuklar için seçilen WhatsApp numarası bağlı değil. Yeniden bağlayın veya ayarlardan başka bir numara seçin.',
     err_no_instance: 'Önce bir WhatsApp numarası bağlayın.', err_not_sendable: 'Bu adım test olarak gönderilemez.', err_send_failed: 'Mesaj gönderilemedi.', err_not_migrated: 'Bu özellik kuruluyor. Lütfen daha sonra deneyin.',
   },
 })

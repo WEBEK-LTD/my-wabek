@@ -23,7 +23,7 @@ const asked: string[] = []
 const realFetch = globalThis.fetch
 
 before(async () => {
-  fake = await startFakeDb(tables)
+  fake = await startFakeDb(tables, { rpc: { bot_count_run: a => { const f = tables.wa_flows.find(x => x.id === a.p_id)!; f.responses_count = Number(f.responses_count) + 1; return null } } })
   process.env.NEXT_PUBLIC_SUPABASE_URL = fake.url
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'k'
   server = await import('../../lib/wa-flows/server')

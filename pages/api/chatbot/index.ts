@@ -22,7 +22,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
 
   if (req.method === 'GET') {
-    const { data } = await db.from('chatbot_flows').select('*').eq('user_id', user.userId).order('created_at', { ascending: false })
+    const { data, error } = await db.from('chatbot_flows').select('*').eq('user_id', user.userId).order('created_at', { ascending: false })
+    if (error) {
+      console.error('[chatbot] list error:', error.message)
+      return res.status(500).json({ error: 'Could not load the flows' })
+    }
     return res.status(200).json({ flows: await withFormerNumbers(db, user.userId, data || []) })
   }
 

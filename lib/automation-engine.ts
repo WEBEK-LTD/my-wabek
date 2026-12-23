@@ -4,7 +4,7 @@ import { supabaseAdmin } from './supabase'
 import { personalize } from './campaign-templates'
 import { anyKeywordMatches, cleanKeywords, isMediaPlaceholder, splitList } from './bot-text'
 import { botRepliesRateLimited, createPlanCheck, isWAWebInstance, PlanCheck, sleepUntil } from './bot-guard'
-import { BOT_INLINE_DELAY_MS, BOT_MAX_DELAY_SECONDS, botJobsAvailable, delayNodeMs, enqueueBotJob } from './bot-jobs'
+import { BOT_MAX_DELAY_SECONDS, botJobsAvailable, countBotRun, delayNodeMs, enqueueBotJob, inlineDelayMs } from './bot-jobs'
 
 // ── Shared validation for automation flows (POST + PUT) ──────────────────────
 export const automationNodeSchema = z.object({
@@ -178,7 +178,9 @@ export function automationTriggerMatches(
 ): boolean {
   const type = String(flow.trigger_type || '')
   if (trigger === 'opt_in') return type === 'opt_in'
-  if (type === 'message_received') return !isMediaPlaceholder(message) && !!message.trim()
+  // A photo or voice message arrives as "[image]", "[audio]": not something the contact wrote.
+  if (isMediaPlaceholder(message) || !message.trim()) return false
+  if (type === 'message_received') return true
   if (type === 'keyword') return anyKeywordMatches(message, splitList(flow.trigger_value))
   return false // opt_in / scheduled never run on an inbound message
 }
@@ -236,13 +238,13 @@ export async function executeAutomationFlow(params: {
 
     const ctx: RunCtx = {
       db, userId, instance, from, message, contactRow,
-      deadline: params.deadline, inlineDelayLeftMs: BOT_INLINE_DELAY_MS, repliesThisRun: 0,
+      deadline: params.deadline, inlineDelayLeftMs: inlineDelayMs(params.deadline), repliesThisRun: 0,
     }
     let replied = false
     for (const flow of matching) {
       const r = await runNodes(ctx, flow, 0)
       if (r.sent || r.scheduled) replied = true
-      await db.from('automation_flows').update({ trigger_count: (flow.trigger_count || 0) + 1 }).eq('id', flow.id)
+      await countBotRun('automation', flow.id)
     }
     return { replied, matched: true }
   } catch (e) {
@@ -279,7 +281,7 @@ export async function resumeAutomationFlow(job: {
   const contactRow = await loadContact(db, job.userId, from, (job.payload.contact_id as string | null) || null)
   const ctx: RunCtx = {
     db, userId: job.userId, instance, from, message: String(job.payload.message || ''), contactRow,
-    deadline: job.deadline, inlineDelayLeftMs: BOT_INLINE_DELAY_MS, repliesThisRun: 0,
+    deadline: job.deadline, inlineDelayLeftMs: inlineDelayMs(job.deadline), repliesThisRun: 0,
   }
   const r = await runNodes(ctx, flow, nodeIndex)
   return { sent: r.sent }

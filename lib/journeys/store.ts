@@ -9,16 +9,12 @@ import { check, HttpError, isUuid, normalizeJourneySettings, str, type DB } from
 import { templateGraph, JOURNEY_TEMPLATES, type JourneyTemplate } from './templates'
 import type { JGraph } from './types'
 
-export const JOURNEY_LIST_COLS = 'id, name, description, status, template, published_version, trigger_type, enrolled_total, converted_total, draft_updated_at, created_at, updated_at, draft_graph'
+export const JOURNEY_LIST_COLS = 'id, name, description, status, paused_reason, template, published_version, trigger_type, enrolled_total, converted_total, draft_updated_at, created_at, updated_at, draft_graph'
 
 export async function listJourneys(db: DB, userId: string) {
   const rows = check(await db.from('journeys').select(JOURNEY_LIST_COLS).eq('user_id', userId).neq('status', 'archived').order('updated_at', { ascending: false }).limit(200)) as Array<Record<string, unknown>>
-  const ids = rows.map(r => r.id as string)
-  const active: Record<string, number> = {}
-  if (ids.length) {
-    const { data } = await db.from('journey_enrolments').select('journey_id').in('journey_id', ids).in('status', ['active', 'waiting']).limit(10000)
-    for (const r of data || []) active[r.journey_id as string] = (active[r.journey_id as string] || 0) + 1
-  }
+  const counts = rows.length ? check(await db.rpc('journey_active_counts', { p_user: userId })) as Array<{ journey_id: string; n: number }> : []
+  const active = Object.fromEntries(counts.map(r => [r.journey_id, Number(r.n) || 0]))
   return rows.map(({ draft_graph, ...r }) => ({ ...r, active_count: active[r.id as string] || 0, summary: graphSummary((draft_graph as JGraph) || { nodes: [], edges: [] }) }))
 }
 
@@ -102,7 +98,7 @@ export async function publishJourney(db: DB, userId: string, actorId: string, id
   const settings = { ...((j.settings as Record<string, unknown>) || {}) }
   if (changed) delete settings._baseline_done
   check(await db.from('journeys').update({
-    published_version: version, status: 'active', trigger_type: trig.type, trigger_config: trig.config, settings,
+    published_version: version, status: 'active', paused_reason: null, trigger_type: trig.type, trigger_config: trig.config, settings,
     trigger_state: state, trigger_cursor: null, updated_at: now,
   }).eq('id', id).eq('user_id', userId))
   // What the old start step still had in the queue does not start the new one.
@@ -113,7 +109,7 @@ export async function publishJourney(db: DB, userId: string, actorId: string, id
 export async function setJourneyStatus(db: DB, userId: string, id: string, status: unknown, access: JourneyAccess) {
   const j = await getJourney(db, userId, id)
   if (!['active', 'paused', 'archived'].includes(String(status))) throw new HttpError(400, 'invalid_fields', 'Unknown status', { fields: ['status'] })
-  const patch: Record<string, unknown> = { status, updated_at: new Date().toISOString() }
+  const patch: Record<string, unknown> = { status, paused_reason: null, updated_at: new Date().toISOString() }
   if (status === 'active') {
     if (!j.published_version) throw new HttpError(409, 'not_published', 'Publish the journey first')
     await assertJourneyRoom(db, userId, access, id)
@@ -137,15 +133,13 @@ export async function journeyStats(db: DB, userId: string, id: string, version: 
   const rows = check(await db.from('journey_node_stats').select('node_id, entered, converted, exited, failed').eq('journey_id', id).eq('user_id', userId).eq('version', version)) as Array<Record<string, unknown>>
   const nodes: Record<string, { entered: number; converted: number; exited: number; failed: number; waiting: number }> = {}
   for (const r of rows) nodes[r.node_id as string] = { entered: Number(r.entered) || 0, converted: Number(r.converted) || 0, exited: Number(r.exited) || 0, failed: Number(r.failed) || 0, waiting: 0 }
-  const { data: waiting } = await db.from('journey_enrolments').select('current_node').eq('journey_id', id).eq('version', version).eq('status', 'waiting').limit(20000)
-  for (const w of waiting || []) {
-    const k = w.current_node as string
-    nodes[k] = nodes[k] || { entered: 0, converted: 0, exited: 0, failed: 0, waiting: 0 }
-    nodes[k].waiting++
-  }
   const totals: Record<string, number> = {}
-  const { data: byStatus } = await db.from('journey_enrolments').select('status').eq('journey_id', id).eq('version', version).limit(50000)
-  for (const r of byStatus || []) totals[r.status as string] = (totals[r.status as string] || 0) + 1
+  for (const r of check(await db.rpc('journey_counts', { p_user: userId, p_journey: id, p_version: version })) as Array<{ status: string; node_id: string | null; n: number }>) {
+    totals[r.status] = (totals[r.status] || 0) + Number(r.n)
+    if (r.status !== 'waiting' || !r.node_id) continue
+    nodes[r.node_id] = nodes[r.node_id] || { entered: 0, converted: 0, exited: 0, failed: 0, waiting: 0 }
+    nodes[r.node_id].waiting = Number(r.n)
+  }
   // Email steps: sent / opened / clicked (email_mkt_single_sends, migration 335; {} before it).
   const { journeyEmailStepStats } = await import('@/lib/email-marketing/server')
   const email = await journeyEmailStepStats(db, userId, id, version)

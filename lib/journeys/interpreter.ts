@@ -179,8 +179,9 @@ export function compareField(value: unknown, op: string, target: unknown): boole
 }
 
 export function replyMatches(reply: string | null | undefined, op: string, value: unknown): boolean {
+  // A photo or voice message is a reply too, with no text.
+  if (op === 'any_reply') return typeof reply === 'string'
   const text = String(reply || '')
-  if (op === 'any_reply') return !!text.trim()
   if (!text.trim()) return false
   if (op === 'is_number') return /^\s*[0-9]+([.,][0-9]+)?\s*$/.test(toLatinDigits(text))
   if (op === 'equals') return normalizeText(text) === normalizeText(String(value || ''))
@@ -203,6 +204,12 @@ export function nextWindowStart(now: number, tz: string, days: number[], start: 
   let t = Math.ceil((now + 1) / 300_000) * 300_000 // 5-minute steps
   const limit = now + 8 * 86_400_000
   while (t <= limit) { if (ok(t)) return t; t += 300_000 }
+  return now + 86_400_000
+}
+
+/** When the window opens the next time: after today's if it is open now, a day later when it never closes. */
+export function windowReopens(c: NodeConfig, now: number, tz: string): number {
+  for (let t = now + 300_000; t <= now + 8 * 86_400_000; t += 300_000) if (windowStart(c, t, tz) > t) return windowStart(c, t, tz)
   return now + 86_400_000
 }
 
@@ -271,6 +278,12 @@ export async function advance(env: RunEnv, prev: EnrolmentState, input: StepInpu
   /** The node runs again at `until`. */
   const defer = (nodeId: string, until: number, reason: string): AdvanceResult => {
     state.status = 'waiting'; state.waitUntil = until; state.waitEvent = null; state.waitingSince = now()
+    // Still held up by the same thing: that is in the history already.
+    if (state.vars._deferred === `${nodeId}:${reason}` && !entered.length && trace.every(x => x.kind === 'resume')) {
+      trace.length = 0
+      return { state, trace, entered, endedAt, failedNodes }
+    }
+    state.vars._deferred = `${nodeId}:${reason}`
     log(nodeId, 'deferred', { reason, until: new Date(until).toISOString() })
     return { state, trace, entered, endedAt, failedNodes }
   }
@@ -337,7 +350,7 @@ export async function advance(env: RunEnv, prev: EnrolmentState, input: StepInpu
           || (key.startsWith('tag:') && !state.vars._had_tag && hasTag(env.contact, key.slice(4)))
         if (happened) {
           handle = 'event'
-          if (typeof happened === 'object' && typeof happened.text === 'string') state.vars.last_reply = happened.text.slice(0, 1000)
+          if (key === 'reply') state.vars.last_reply = (typeof happened === 'object' && happened.text || '').slice(0, 1000)
           if (typeof happened === 'object' && happened.data) state.vars.event = happened.data
         } else if (due) handle = 'timeout'
       }
@@ -364,7 +377,14 @@ export async function advance(env: RunEnv, prev: EnrolmentState, input: StepInpu
   while (cur) {
     if (steps && env.outOfTime?.()) { state.node = cur.id; return { state, trace, entered, endedAt, failedNodes } }
     if (++steps > MAX_STEPS_PER_ADVANCE) return finish('failed', cur.id, 'error', { reason: 'too_many_steps' })
-    if (visited.has(cur.id)) return finish('failed', cur.id, 'error', { reason: 'loop' })
+    if (visited.has(cur.id)) {
+      // Round again through an open time window: once per opening, not again and again while it is open.
+      const round = Array.from(visited)
+      const win = round.slice(round.indexOf(cur.id)).map(byId).find(n => n?.type === 'wait.window')
+      if (!win) return finish('failed', cur.id, 'error', { reason: 'loop' })
+      state.node = cur.id
+      return defer(cur.id, windowReopens(win.config, now(), env.tz), 'window')
+    }
     visited.add(cur.id)
     state.node = cur.id
     state.steps++
