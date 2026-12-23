@@ -2,13 +2,17 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { applyOrderAction, hasStore, noOutcome, orderRisk, sendConfirmation, storeOutcome, syncOrderToStore, type OrderTransition } from '@/lib/crm-qw/cod'
 import { actorOf, audit, dbError, loadSettings, qwPlan, requireQwAccess, upgradeError } from '@/lib/crm-qw/server'
+import { failureReason } from '@/lib/message-logs/reasons'
 import { codOrderVisible, recordAccess } from '@/lib/governance/scope'
 
 // GET  /api/crm/cod/orders/:id → order + timeline + receipts
 // POST /api/crm/cod/orders/:id { action, reason? }
-// → { order, outcome: { sent, code, store } }: what the customer and the store got (null = not asked for)
+// → { order, outcome: { sent, code, reason, store } }: what the customer and the store got (null = not asked for);
+//   code: the sender's own words, reason: a key of lib/message-logs/reasons
 //   confirm | cancel | mark_paid | mark_unpaid | flag | send (send / resend the confirmation) | sync (push to store again) | block (add phone to blocklist)
 const TRANSITIONS: Record<string, OrderTransition> = { confirm: 'confirm', cancel: 'cancel', mark_paid: 'mark_paid', mark_unpaid: 'mark_unpaid', flag: 'flag' }
+
+const withReason = (o: ReturnType<typeof noOutcome>) => ({ ...o, reason: o.sent === false ? failureReason(o.code, o.code) : null })
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireQwAccess(req, res, 'orders')
@@ -45,7 +49,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (TRANSITIONS[action]) {
       const outcome = noOutcome()
       const updated = await applyOrderAction(db, order, TRANSITIONS[action], { outcome, settings, actorType: 'user', actorId: actor.actorId, reason, notifyCustomer: req.body?.notify === true })
-      return res.status(200).json({ order: updated || order, outcome })
+      return res.status(200).json({ order: updated || order, outcome: withReason(outcome) })
     }
     if (action === 'send') {
       const plan = await qwPlan(user.userId)
@@ -54,7 +58,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const resend = order.status === 'awaiting_reply'
       const { order: updated, sent, code } = await sendConfirmation(db, order, settings, { reminder: resend })
       if (sent) await audit(db, { userId: user.userId, entity: 'order', entityId: id, action: resend ? 'manual_reminder' : 'manual_send', ...actor })
-      return res.status(200).json({ order: updated || order, outcome: { ...noOutcome(), sent, code } })
+      return res.status(200).json({ order: updated || order, outcome: withReason({ ...noOutcome(), sent, code }) })
     }
     if (action === 'sync') {
       if (!hasStore(order)) return res.status(400).json({ error: 'This order is not from a connected store', code: 'no_store' })

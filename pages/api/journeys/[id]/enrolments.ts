@@ -3,6 +3,7 @@ import { requireJourneys, sendError, isUuid, check } from '@/lib/journeys/server
 import { getJourney } from '@/lib/journeys/store'
 import { enrolMany, processEnrolment, type JourneyRow } from '@/lib/journeys/runtime'
 import { toLatinDigits } from '@/lib/bot-text'
+import { newestAfter, nextAfter } from '@/lib/page-cursor'
 import { applyContactAccess, idsInAccess, innerContact, outOfScope, recordAccess } from '@/lib/governance/scope'
 
 const PAGE = 100
@@ -42,24 +43,21 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const byName = !!find && !digits
       const cols = 'id, version, contact_id, phone, status, current_node, wait_until, wait_event, entered_at, finished_at, last_error, trigger_source'
       let q = applyContactAccess(db.from('journey_enrolments').select(byName ? `${cols}, contacts!inner(id)` : innerContact(cols, access))
-        .eq('journey_id', id).eq('user_id', userId), access).order('entered_at', { ascending: false }).order('id', { ascending: false }).limit(PAGE)
+        .eq('journey_id', id).eq('user_id', userId), access)
       if (byName) q = q.ilike('contacts.name', `%${find.replace(/[\\%_]/g, '\\$&')}%`)
       if (digits) q = q.like('phone', `%${digits}%`)
-      const [at, last] = String(req.query.cursor || '').split('|')
-      if (isUuid(last) && /^[0-9T:.+Z-]{10,40}$/.test(at)) q = q.or(`entered_at.lt."${at}",and(entered_at.eq."${at}",id.lt.${last})`)
       const st = String(req.query.status || '')
       if (['active', 'waiting', 'completed', 'converted', 'exited', 'failed', 'cancelled'].includes(st)) q = q.eq('status', st)
-      const rows = check(await q) as unknown as Array<Record<string, unknown>>
+      const rows = check(await newestAfter(q, 'entered_at', req.query.cursor).limit(PAGE)) as unknown as Array<Record<string, unknown>>
       const cids = Array.from(new Set(rows.map(r => r.contact_id).filter(Boolean))) as string[]
       const names: Record<string, string | null> = {}
       if (cids.length) {
         const { data } = await db.from('contacts').select('id, name').eq('user_id', userId).in('id', cids)
         for (const c of data || []) names[c.id as string] = (c.name as string) || null
       }
-      const end = rows.length === PAGE ? rows[PAGE - 1] : null
       return res.status(200).json({
         enrolments: rows.map(({ contacts: _c, ...r }) => ({ ...r, contact_name: r.contact_id ? names[r.contact_id as string] ?? null : null })),
-        next_cursor: end ? `${end.entered_at}|${end.id}` : null,
+        next_cursor: nextAfter(rows, 'entered_at', PAGE),
       })
     }
     if (req.method === 'POST') {

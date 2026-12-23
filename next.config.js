@@ -20,6 +20,8 @@ const nextConfig = {
     return [
       // The in-app docs moved to the public documentation site.
       { source: '/dashboard/docs', destination: '/docs', permanent: false },
+      // Opened by app 1.1.0 (Leads > open on the web).
+      { source: '/dashboard/lead-capture/forms', destination: '/dashboard/lead-capture', permanent: false },
       // Short legal links used by the mobile app (Terms / EULA, Privacy) and the App Store listing.
       { source: '/terms', destination: '/legal/terms', permanent: true },
       { source: '/eula', destination: '/legal/terms', permanent: true },

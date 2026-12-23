@@ -1060,6 +1060,11 @@ const en = {
   send_code_again: 'Send a new code',
   password_set: 'Password saved',
   camera_denied: 'The camera is not allowed for this app.',
+  cod_not_sent: 'Saved, but the WhatsApp message wasn’t sent.',
+  cod_not_sent_why: 'The WhatsApp message wasn’t sent: {why}',
+  cod_store_failed: 'Saved here, but the online store wasn’t updated.',
+  deals_first_n: 'The board shows the first {n} of {total} deals. Search in the list for the others.',
+  iap_no_offers: 'The store did not return any plans. Check your connection and that you are signed in to the store, then try again.',
 } as const
 
 export default en

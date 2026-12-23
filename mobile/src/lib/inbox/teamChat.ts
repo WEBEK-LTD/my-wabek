@@ -29,14 +29,14 @@ export interface TcMessage {
   sent_at?: number
 }
 
-export interface TcOverview { me: string; channels: TcChannel[]; people: TcPerson[] }
+export interface TcOverview { me: string; channels: TcChannel[]; people: TcPerson[]; /** Left the team; their messages stay. */ former?: { id: string; name: string }[] }
 
 let overview: TcOverview | null = null
 export const rememberOverview = (o: TcOverview) => { overview = o }
 export const cachedOverview = () => overview
 
 /** Display name of a channel / DM. */
-export function channelTitle(c: TcChannel, people: TcPerson[]): string {
+export function channelTitle(c: TcChannel, people: { id: string; name: string | null }[]): string {
   if (c.kind === 'dm') return people.find(p => p.id === c.other_id)?.name || '—'
   return c.name || '—'
 }

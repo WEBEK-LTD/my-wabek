@@ -191,9 +191,9 @@ function Enrollments({ seqId, canEdit, firstDelay, stepCount }: { seqId: string;
   const qc = useQueryClient()
   const [status, setStatus] = useState('all')
   const [enrolling, setEnrolling] = useState(false)
-  const q = useInfiniteQuery<{ enrollments: Enrollment[] }>(['crm-automation', 'enrollments', seqId, status],
+  const q = useInfiniteQuery<{ enrollments: Enrollment[]; next_before: string | null }>(['crm-automation', 'enrollments', seqId, status],
     ({ pageParam }) => axios.get(`/api/crm/automation/sequences/${seqId}`, { params: { ...(status !== 'all' ? { status } : {}), ...(pageParam ? { before: pageParam } : {}) } }).then(r => r.data),
-    { retry: autoRetry, getNextPageParam: last => (last.enrollments.length === 50 ? last.enrollments[last.enrollments.length - 1].enrolled_at : undefined) })
+    { retry: autoRetry, getNextPageParam: last => last.next_before || undefined })
   const rows = (q.data?.pages || []).flatMap(p => p.enrollments)
   const stop = async (id: string) => {
     try { await axios.patch(`/api/crm/automation/enrollments/${id}`, { action: 'stop' }); toast.success(t('stopped_toast')); qc.invalidateQueries(['crm-automation']) }

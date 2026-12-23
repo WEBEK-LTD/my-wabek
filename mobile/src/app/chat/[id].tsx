@@ -459,7 +459,7 @@ export default function Chat() {
             <Btn title={t('send_template')} icon="template" size="sm" variant="dark" onPress={() => setTplOpen(true)} style={{ alignSelf: 'flex-start' }} />
           </View>
         ) : (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 12, paddingBottom: 6 }}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 12, paddingBottom: 6 }}>
             {ai.suggest && !chBlocked && !numberDown ? (
               <Pressable accessibilityRole="button" onPress={suggest} disabled={suggesting} style={{ height: 34, paddingHorizontal: 10, borderRadius: 17, backgroundColor: C.surface, borderWidth: 1, borderColor: '#BFE6DF', flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Icon name="sparkle" size={13} color={C.chipInk} stroke={2.2} />

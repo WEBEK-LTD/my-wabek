@@ -5,7 +5,7 @@ import { useI18n, type Key } from '@/i18n'
 import { api } from '@/lib/api'
 import { useApi, useErrorText } from '@/lib/useApi'
 import { C } from '@/lib/theme'
-import { PRIORITIES, presetTime, type CrmPerson, type Preset } from '@/lib/crm'
+import { PRIORITIES, eveningAhead, presetTime, type CrmPerson, type Preset } from '@/lib/crm'
 import { Btn, Field, Screen, T, TopBar, useToast } from '@/components/ui'
 
 type Due = 'none' | Preset
@@ -76,7 +76,7 @@ export default function TaskNew() {
           <Field label={t('task_title_label')} placeholder={t('task_title_ph')} value={title} onChangeText={setTitle} maxLength={200} error={err && !title.trim() ? err : null} autoFocus />
           <Field label={t('task_details')} value={details} onChangeText={setDetails} maxLength={4000} multiline />
           <Pills<Due> label={t('task_due')} value={due} onChange={setDue} items={[
-            { key: 'in_1h', label: t('due_1h') }, { key: 'today_eve', label: t('due_today_eve') }, { key: 'tomorrow', label: t('due_tomorrow') },
+            { key: 'in_1h', label: t('due_1h') }, ...(eveningAhead() || due === 'today_eve' ? [{ key: 'today_eve' as const, label: t('due_today_eve') }] : []), { key: 'tomorrow', label: t('due_tomorrow') },
             { key: 'in_3_days', label: t('due_3_days') }, { key: 'next_week', label: t('due_next_week') }, { key: 'none', label: t('due_none') },
           ]} />
           <Pills<string> label={t('task_priority')} value={priority} onChange={setPriority} items={PRIORITIES.map(p => ({ key: p, label: t(`prio_${p}` as Key) }))} />

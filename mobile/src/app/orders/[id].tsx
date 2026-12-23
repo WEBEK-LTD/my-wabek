@@ -6,6 +6,7 @@ import { Image } from 'expo-image'
 import { useI18n, type Key } from '@/i18n'
 import { api, ApiError } from '@/lib/api'
 import { useApi } from '@/lib/useApi'
+import { useFeatures } from '@/lib/features'
 import { useMoney } from '@/lib/money'
 import { C } from '@/lib/theme'
 import {
@@ -30,6 +31,7 @@ export default function OrderScreen() {
   const [prompt, ask] = usePrompt()
   const { id } = useLocalSearchParams<{ id: string }>()
   const d = useApi<OrderDetail>(id ? `/api/commerce/orders/${id}` : null)
+  const canEdit = useFeatures().can({ feature: 'allow_commerce', perm: 'commerce', need: 'edit' })
   const data = d.data
   const order = data?.order
 
@@ -87,7 +89,7 @@ export default function OrderScreen() {
   }
 
   const more = () => showOptions(t('order_n', { n: String(order.number) }), [
-    ...(data.hold ? [] : [{ label: t('ord_send_summary'), run: () => void sendSummary() }]),
+    ...(data.hold || !canEdit ? [] : [{ label: t('ord_send_summary'), run: () => void sendSummary() }]),
     ...(order.contact_id ? [{ label: t('task_open_customer'), run: () => router.push(`/contact/${order.contact_id}`) }] : []),
     ...(dial ? [{ label: t('cx_call'), run: () => void Linking.openURL(`tel:+${dial}`) }] : []),
   ], t('cancel'))
@@ -120,7 +122,7 @@ export default function OrderScreen() {
   return (
     <Screen>
       <TopBar title={t('order_n', { n: String(order.number) })} subtitle={`${fmtDate(order.created_at)} · ${fmtTime(order.created_at)}`}
-        right={<IconBtn name="more" label={t('cx_more')} size={40} onPress={more} />} />
+        right={canEdit && !data.hold || order.contact_id || dial ? <IconBtn name="more" label={t('cx_more')} size={40} onPress={more} /> : undefined} />
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 32 }}
         refreshControl={<RefreshControl refreshing={d.refreshing} onRefresh={d.refresh} tintColor={C.teal} />}>
         <Card style={{ gap: 12 }}>
@@ -130,7 +132,7 @@ export default function OrderScreen() {
             {order.approval_status === 'pending' ? <Badge label={t('ord_needs_approval')} tone="warning" /> : data.hold ? <Badge label={t('ord_ev_rejected')} tone="danger" /> : null}
           </View>
           {data.hold ? <T size={13} color={C.muted}>{t(data.hold === 'approval_pending' ? 'ord_hold_pending' : 'ord_hold_rejected')}</T> : null}
-          {data.hold === 'approval_rejected' ? (
+          {data.hold === 'approval_rejected' && canEdit ? (
             <Btn title={t('ord_full_price')} variant="outline" size="md" loading={busy === 'full_price'}
               onPress={() => void run('full_price', () => api(`/api/commerce/orders/${order.id}`, { method: 'PATCH', body: { approval: 'full_price' } }), t('ord_ev_full_price'), d.silentReload)} />
           ) : null}
@@ -240,7 +242,7 @@ export default function OrderScreen() {
           ))}
         </Card>
       </ScrollView>
-      {data.next_statuses.length || payable ? (
+      {canEdit && (data.next_statuses.length || payable) ? (
         <ActionBar>
           {payable ? <Btn title={t('pay_link')} icon="card" variant="outline" size="md" style={{ flex: 1 }} loading={busy === 'pay'} onPress={() => void requestPayment()} /> : null}
           {data.next_statuses.length ? <Btn title={t('ord_move_to')} variant="teal" size="md" style={{ flex: 1.15 }} loading={busy === 'status'} onPress={moveTo} /> : null}

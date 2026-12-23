@@ -36,8 +36,10 @@ export default function TeamThread() {
   const channel = ov?.channels.find(c => c.id === id) || null
   const people = ov?.people || []
   const me = ov?.me
-  const title = channel ? channelTitle(channel, people) : ''
-  const nameOf = (uid: string) => (uid === me ? ti('ib_tc_you') : people.find(p => p.id === uid)?.name || '—')
+  const [left, setLeft] = useState<{ id: string; name: string }[]>([])
+  const former = [...(ov?.former || []), ...left]
+  const title = channel ? channelTitle(channel, [...people, ...former]) : ''
+  const nameOf = (uid: string) => (uid === me ? ti('ib_tc_you') : people.find(p => p.id === uid)?.name || former.find(p => p.id === uid)?.name || '—')
 
   const markRead = useCallback(() => { api(`/api/team-chat/channels/${id}/read`, { method: 'POST' }).catch(() => {}) }, [id])
 
@@ -47,7 +49,12 @@ export default function TeamThread() {
     api<TcOverview>('/api/team-chat/channels').then(o => { rememberOverview(o); setOv(o) }).catch(() => {})
   }, [channel])
 
-  const thread = useThread<TcMessage>(String(id), before => api(`/api/team-chat/channels/${id}/messages`, { query: { before } }),
+  const thread = useThread<TcMessage>(String(id), async before => {
+    const r = await api<{ messages: TcMessage[]; has_more: boolean; former?: { id: string; name: string }[] }>(`/api/team-chat/channels/${id}/messages`, { query: { before } })
+    const now = r.former || []
+    if (now.length) setLeft(l => (now.every(p => l.some(x => x.id === p.id)) ? l : [...l.filter(x => !now.some(p => p.id === x.id)), ...now]))
+    return r
+  },
     (server, mine) => server.author_id === mine.author_id && server.body === mine.body, 5000)
   const { rows: messages, error, reload: first } = thread
 

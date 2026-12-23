@@ -58,14 +58,14 @@ export default function TeamChat() {
   const row = (c: TcChannel, last: boolean) => {
     const dm = c.kind === 'dm'
     const person = dm ? people.find(p => p.id === c.other_id) : null
-    const title = channelTitle(c, people)
+    const title = channelTitle(c, [...people, ...(r.data?.former || [])])
     return (
       <Pressable key={c.id} accessibilityRole="button" accessibilityLabel={title} onPress={() => open(c)}
         style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: last ? 0 : 1, borderBottomColor: C.lineSoft }, pressed && { backgroundColor: C.surface2 }]}>
         {dm ? (
           <View>
             <Avatar name={title} size={40} />
-            <View style={{ position: 'absolute', bottom: 0, end: 0, width: 12, height: 12, borderRadius: 6, borderWidth: 2, borderColor: C.surface, backgroundColor: person?.status === 'away' ? C.warning : C.successDot }} />
+            {person ? <View style={{ position: 'absolute', bottom: 0, end: 0, width: 12, height: 12, borderRadius: 6, borderWidth: 2, borderColor: C.surface, backgroundColor: person.status === 'away' ? C.warning : C.successDot }} /> : null}
           </View>
         ) : (
           <View style={{ width: 40, height: 40, borderRadius: 13, backgroundColor: C.chip, alignItems: 'center', justifyContent: 'center' }}>

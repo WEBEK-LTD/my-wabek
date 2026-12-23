@@ -6,6 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient'
 import { useI18n, type Key } from '@/i18n'
 import { api } from '@/lib/api'
 import { useApi } from '@/lib/useApi'
+import { useFeatures } from '@/lib/features'
 import { C, F, shadow } from '@/lib/theme'
 import { PRIORITY_TONE, TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TONE, isClosed, slaState, threadKind, type TicketDetail, type TicketEvent } from '@/lib/helpdesk'
 import { Card, IconBtn, Loader, Ltr, Screen, T, TopBar, useToast } from '@/components/ui'
@@ -29,6 +30,7 @@ export default function TicketScreen() {
   const [kbSheet, openKb, kbOn] = useKbSheet() // track M4
   const o = useOpsT() // track M4
   const { who } = usePhone()
+  const canEdit = useFeatures().can({ feature: 'allow_helpdesk', perm: 'support', need: 'edit' })
 
   const x = d.data?.ticket
   if (d.loading && !x) return <Screen><TopBar title={t('tk_ticket')} /><Loader /></Screen>
@@ -80,7 +82,7 @@ export default function TicketScreen() {
   return (
     <Screen>
       <TopBar title={t('tk_ticket')} subtitle={[`#${x.number}`, x.category?.name].filter(Boolean).join(' · ')}
-        right={closed
+        right={!canEdit ? undefined : closed
           ? <IconBtn name="refresh" label={t('tk_reopen')} size={40} onPress={() => void setStatus('open')} />
           : <IconBtn name="checkCircle" label={t('tk_resolve')} tone="teal" size={40} onPress={() => void setStatus('resolved')} />} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -89,16 +91,16 @@ export default function TicketScreen() {
           <Card style={{ gap: 12 }}>
             <T w="bold" size={18} selectable>{x.subject}</T>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              <PillButton label={t(`tk_st_${x.status}` as Key)} tone={TICKET_TONE[x.status]} icon="flag" onPress={pickStatus} />
-              <PillButton label={t(`prio_${x.priority}` as Key)} tone={PRIORITY_TONE[x.priority]} icon="alert" onPress={pickPriority} />
+              <PillButton label={t(`tk_st_${x.status}` as Key)} tone={TICKET_TONE[x.status]} icon="flag" onPress={canEdit ? pickStatus : undefined} />
+              <PillButton label={t(`prio_${x.priority}` as Key)} tone={PRIORITY_TONE[x.priority]} icon="alert" onPress={canEdit ? pickPriority : undefined} />
               {sla.state && sla.due ? (
                 <PillButton label={sla.state === 'breached' ? t('tk_sla_breached') : t('tk_sla_due', { when: fmtRelativeFuture(sla.due, fmtDate, fmtTime) })} tone={sla.state === 'breached' ? 'danger' : sla.state === 'due_soon' ? 'warning' : 'neutral'} icon="clock" />
               ) : null}
             </View>
             <View>
               <InfoRow icon="user" label={t('task_customer')} value={contact || '—'} onPress={x.contact ? () => router.push(`/contact/${x.contact!.id}`) : undefined} />
-              <InfoRow icon="users" label={t('task_assignee')} value={nameOf(x.assignee_id)} onPress={pickAssignee} />
-              <InfoRow icon="grid" label={t('tk_category')} value={x.category?.name || t('tk_no_category')} onPress={categories.length ? pickCategory : undefined} />
+              <InfoRow icon="users" label={t('task_assignee')} value={nameOf(x.assignee_id)} onPress={canEdit ? pickAssignee : undefined} />
+              <InfoRow icon="grid" label={t('tk_category')} value={x.category?.name || t('tk_no_category')} onPress={canEdit && categories.length ? pickCategory : undefined} />
               <InfoRow icon="clock" label={t('tk_opened')} value={`${fmtDate(x.created_at)} · ${fmtTime(x.created_at)}`} last />
             </View>
           </Card>
@@ -149,7 +151,7 @@ export default function TicketScreen() {
           </View>
         </ScrollView>
 
-        <SafeAreaView edges={['bottom']} style={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: 10, gap: 8, borderTopWidth: 1, borderTopColor: C.line, backgroundColor: C.surface }}>
+        {canEdit ? <SafeAreaView edges={['bottom']} style={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: 10, gap: 8, borderTopWidth: 1, borderTopColor: C.line, backgroundColor: C.surface }}>
           <View style={{ flexDirection: 'row', gap: 6 }}>
             {(['reply', 'note'] as Mode[]).map(m => {
               const on = m === mode
@@ -183,7 +185,7 @@ export default function TicketScreen() {
               </LinearGradient>
             </Pressable>
           </View>
-        </SafeAreaView>
+        </SafeAreaView> : null}
       </KeyboardAvoidingView>
     </Screen>
   )

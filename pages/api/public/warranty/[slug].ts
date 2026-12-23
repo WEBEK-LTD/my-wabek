@@ -1,8 +1,10 @@
-// Public warranty registration (QR page /warranty/:slug). No auth; rate-limited per IP.
+// Public warranty registration (QR page /warranty/:slug). No auth needed; rate-limited per IP,
+// for staff of the shop (the phone app sends its login) per person.
 //   POST { name, phone, serial_number?, purchase_date?, consent: true }
 //   → 201 { ok, product_name, starts_on, expires_on }
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
+import { getAuthUser, getTokenFromRequest, memberCan } from '@/lib/auth'
 import { getClientIp, hitRateLimit } from '@/lib/middleware'
 import { businessName } from '@/lib/crm-support/server'
 import { loadRegistrationPage, normalizePhone, reminderParams, upsertContactForRegistration } from '@/lib/crm-support/warranties'
@@ -12,12 +14,16 @@ import { checkSerialForRegistration, claimSerial, recordScan } from '@/lib/field
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
-  const ip = getClientIp(req)
-  if (!(await hitRateLimit(`warranty-register:${ip}`, 10, 3600))) {
+  // A login of the page's own account: somebody who registers the shop's sales one after another.
+  const auth = getTokenFromRequest(req) ? await getAuthUser(req) : null
+  const user = auth?.ok ? auth.payload : null
+  const known = user ? await loadRegistrationPage(String(req.query.slug || '')) : null
+  const staff = !!user && known?.user_id === user.userId && memberCan(user, 'field_team', 'POST')
+  if (!(await (staff ? hitRateLimit(`warranty-register:staff:${user!.actualUserId || user!.userId}`, 300, 3600) : hitRateLimit(`warranty-register:${getClientIp(req)}`, 10, 3600)))) {
     res.setHeader('Retry-After', '3600')
     return res.status(429).json({ error: 'Too many registrations from this connection. Try again later.', code: 'rate_limited' })
   }
-  const page = await loadRegistrationPage(String(req.query.slug || ''))
+  const page = known || await loadRegistrationPage(String(req.query.slug || ''))
   if (!page) return res.status(404).json({ error: 'This registration page is not available.', code: 'not_found' })
 
   const body = (req.body || {}) as Record<string, unknown>
@@ -37,7 +43,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     purchase = body.purchase_date
   }
   // Per page + number as well (one person cannot flood an account from many IPs).
-  const ipThrottleOk = await hitRateLimit(`warranty-register:${page.id}:${phone}`, 5, 3600)
+  const ipThrottleOk = staff || await hitRateLimit(`warranty-register:${page.id}:${phone}`, 5, 3600)
   if (!ipThrottleOk) return res.status(429).json({ error: 'Too many attempts. Try again later.', code: 'rate_limited' })
 
   // Printed serial labels (field-team #118): unknown / void serials are refused before anything is stored.

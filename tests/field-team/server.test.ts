@@ -35,6 +35,7 @@ before(async () => {
   api.page = (await import('../../pages/api/crm/warranties/pages/[id]')).default
   api.pages = (await import('../../pages/api/crm/warranties/pages/index')).default
   api.cards = (await import('../../pages/api/field/cards/index')).default
+  api.register = (await import('../../pages/api/public/warranty/[slug]')).default
 })
 after(async () => { globalThis.fetch = realFetch; await db.close() })
 
@@ -50,10 +51,10 @@ beforeEach(() => {
   })
 })
 
-async function call(name: string, method: string, query: Record<string, string> = {}, body: unknown = {}) {
+async function call(name: string, method: string, query: Record<string, string> = {}, body: unknown = {}, bearer: string | null = token) {
   let status = 200, data: any
   const res = { status(c: number) { status = c; return res }, json(d: unknown) { data = d; return res }, setHeader() { return res }, getHeader() { return undefined }, end() { return res } }
-  await api[name]({ method, body, query, headers: { authorization: `Bearer ${token}` }, cookies: {}, socket: {} } as never, res as never)
+  await api[name]({ method, body, query, headers: bearer ? { authorization: `Bearer ${bearer}` } : {}, cookies: {}, socket: {} } as never, res as never)
   return { status, body: data }
 }
 
@@ -150,4 +151,18 @@ test('a tablet message that is not sent: the customer gets a way on, the owner h
   const now = new Date().toISOString()
   tables.kiosk_submissions.forEach(s => { s.created_at = now })
   assert.equal((await deviceStats(client, OWNER, (device as { id: string }).id)).totals.catalog, 1)
+})
+
+test('staff who register sales one after another are not held to the limit of one visitor', async () => {
+  const other = await (await import('../../lib/auth')).signToken({ userId: OTHER, email: 'x@example.com', role: 'user', tv: 0 } as never)
+  const register = async (bearer: string | null, times: number) => {
+    const out: number[] = []
+    // Stops at the first missing field: only the limit matters here.
+    for (let i = 0; i < times; i++) out.push((await call('register', 'POST', { slug: 'heater' }, {}, bearer)).status)
+    return out
+  }
+  assert.deepEqual(new Set(await register(token, 25)), new Set([400]))
+  // Visitors, and logins of another account, share the ten of their connection.
+  assert.deepEqual([...await register(null, 6), ...await register(other, 5)], [...Array(10).fill(400), 429])
+  assert.equal((await register(token, 1))[0], 400)
 })

@@ -5,9 +5,12 @@ import { enrollmentOut, saveSteps, stepStats } from '@/lib/crm-automation/sequen
 import { withActivePerson } from '@/lib/crm-automation/rules-api'
 import { loadSteps } from '@/lib/crm-automation/sequences'
 import { activePeople } from '@/lib/team-people'
+import { newestAfter, nextAfter } from '@/lib/page-cursor'
 import { applyContactAccess, innerContact, recordAccess } from '@/lib/governance/scope'
 
-// GET    /api/crm/automation/sequences/:id?status=&before= — sequence, steps (with stats), enrollments (50 per page)
+const PAGE = 50
+
+// GET    /api/crm/automation/sequences/:id?status=&before= — sequence, steps (with stats), enrollments (50 per page; before = `next_before` of the answer before, null: that was all)
 // PUT    /api/crm/automation/sequences/:id — update settings and/or steps
 // DELETE /api/crm/automation/sequences/:id — delete (its enrollments end)
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -47,13 +50,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     let q = applyContactAccess(db.from('crm_sequence_enrollments').select(innerContact('*', access)).eq('sequence_id', id).eq('user_id', ownerId), access)
     const status = qstr(req.query.status)
     if (['active', 'completed', 'stopped', 'failed'].includes(status)) q = q.eq('status', status)
-    const before = qstr(req.query.before)
-    if (before && !Number.isNaN(Date.parse(before))) q = q.lt('enrolled_at', new Date(before).toISOString())
-    const enrollments = (check(await q.order('enrolled_at', { ascending: false }).limit(50)) || []) as unknown as Record<string, unknown>[]
+    const enrollments = (check(await newestAfter(q, 'enrolled_at', req.query.before).limit(PAGE)) || []) as unknown as Record<string, unknown>[]
     const contactIds = Array.from(new Set(enrollments.map(e => e.contact_id as string)))
     const { data: contacts } = contactIds.length ? await db.from('contacts').select('id, name, phone').eq('user_id', ownerId).in('id', contactIds) : { data: [] }
     const cm = new Map((contacts || []).map(c => [c.id as string, c]))
     return res.status(200).json({
+      next_before: nextAfter(enrollments, 'enrolled_at', PAGE),
       sequence: check(fresh),
       active: inside.count || 0,
       steps: steps.map(s => ({ ...s, config: withActivePerson((s.config || {}) as Record<string, unknown>, ownerId, people), stats: stats[s.id] || {} })),

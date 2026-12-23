@@ -557,6 +557,8 @@ const en = {
   gr_sv_carts_sub: '{n} carts recovered',
   gr_sv_receipts_sub: '{n} payment receipts matched',
   gr_sv_noshows_sub: '{n} appointments kept after reminders',
+  gr_a_ran_failed: 'Sent to {n}, not sent to {f}: {why}',
+  gr_a_ran_failed_n: 'Sent to {n}, not sent to {f}.',
 } as const
 
 const ar: Record<GrowthKey, string> = {
@@ -1111,6 +1113,8 @@ const ar: Record<GrowthKey, string> = {
   gr_sv_carts_sub: 'استعادة {n} سلة',
   gr_sv_receipts_sub: 'مطابقة {n} إيصال دفع',
   gr_sv_noshows_sub: '{n} موعدًا تم حضوره بعد التذكير',
+  gr_a_ran_failed: 'أُرسلت إلى {n}، ولم تُرسل إلى {f}: {why}',
+  gr_a_ran_failed_n: 'أُرسلت إلى {n}، ولم تُرسل إلى {f}.',
 }
 
 export type GrowthKey = keyof typeof en

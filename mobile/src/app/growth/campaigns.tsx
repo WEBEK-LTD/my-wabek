@@ -44,8 +44,9 @@ function Body() {
     const r = await ask({ title: gt('gr_a_run_title', { name: gt(`gr_ak_${c.kind}` as GrowthKey) }), message: gt('gr_a_run_sub'), noInput: true, confirm: gt('gr_a_run') })
     if (!r) return
     await run(`r:${c.kind}`, async () => {
-      const res = await api<{ sent?: number; more?: boolean; limit_reached?: boolean; reason?: string | null }>(`/api/growth/auto-campaigns/${c.kind}`, { method: 'POST' })
+      const res = await api<{ sent?: number; failed?: number; more?: boolean; limit_reached?: boolean; reason?: string | null }>(`/api/growth/auto-campaigns/${c.kind}`, { method: 'POST' })
       if (res.reason && !res.sent) toast(reasonText(res.reason), 'error')
+      else if (res.failed) toast(gt(res.reason ? 'gr_a_ran_failed' : 'gr_a_ran_failed_n', { n: fmtNumber(res.sent || 0), f: fmtNumber(res.failed), why: res.reason ? reasonText(res.reason) : '' }), 'error')
       else toast(gt(res.more ? 'gr_a_ran_more' : res.limit_reached ? 'gr_a_ran_limit' : 'gr_a_ran', { n: fmtNumber(res.sent || 0) }))
     }, undefined, d.silentReload)
   }

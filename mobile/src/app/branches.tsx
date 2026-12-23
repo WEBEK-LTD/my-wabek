@@ -12,7 +12,8 @@ import { Badge, Card, Empty, IconBtn, Ltr, Segmented, T } from '@/components/ui'
 import { AreaScreen, Grid, Kpi } from '@/components/SalesKit'
 
 interface Branch { id: string; name: string; code: string | null; region: string | null; address: { line?: string; city?: string; map_url?: string } | null; hours: Hours | null; timezone: string | null; phone: string | null; is_active: boolean }
-interface Kpis { contacts: number; open_deals: number; open_value: number; won_value: number; orders: number; revenue: number; upcoming: number; no_shows: number; past_appointments: number }
+interface Kpis { contacts: number; open_deals: number; open_value: number; won_value: number; orders: number; revenue: number; upcoming: number; no_shows: number; past_appointments: number; open_totals?: Amount[]; won_totals?: Amount[]; revenue_totals?: Amount[] }
+interface Amount { currency: string; value: number }
 type Days = '7' | '30' | '90'
 
 export default function Branches() {
@@ -25,6 +26,8 @@ export default function Branches() {
   const list = b.data?.branches || []
   const cur = rep.data?.currency || ''
   const now = new Date()
+  // Different currencies are never added up; an older server sends one sum.
+  const sum = (list: Amount[] | undefined, one: number) => (list?.length ? list : [{ currency: cur, value: one }]).map(a => money(a.value, a.currency, { compact: true })).join(' + ')
 
   return (
     <AreaScreen title={st('br_title')} area={st('br_title')} loading={b.loading && !b.data} error={!b.data ? b.error : null}
@@ -46,9 +49,9 @@ export default function Branches() {
             {today.length ? <Ltr size={12} color={C.muted}>{`${st('br_today')}: ${today.map(h => `${h.open}–${h.close}`).join(', ')}`}</Ltr> : null}
             {k ? (
               <Grid>
-                <Kpi label={st('co_won')} value={money(k.won_value, cur, { compact: true })} tone={C.success} />
-                <Kpi label={st('co_open_deals')} value={`${fmtNumber(k.open_deals)} · ${money(k.open_value, cur, { compact: true })}`} />
-                <Kpi label={st('br_orders')} value={`${fmtNumber(k.orders)} · ${money(k.revenue, cur, { compact: true })}`} />
+                <Kpi label={st('co_won')} value={sum(k.won_totals, k.won_value)} tone={C.success} />
+                <Kpi label={st('co_open_deals')} value={`${fmtNumber(k.open_deals)} · ${sum(k.open_totals, k.open_value)}`} />
+                <Kpi label={st('br_orders')} value={`${fmtNumber(k.orders)} · ${sum(k.revenue_totals, k.revenue)}`} />
                 <Kpi label={st('br_upcoming')} value={fmtNumber(k.upcoming)} />
                 {k.past_appointments ? <Kpi label={st('br_noshows')} value={`${fmtNumber(k.no_shows)} / ${fmtNumber(k.past_appointments)}`} tone={k.no_shows ? C.warning : undefined} /> : null}
                 <Kpi label={st('br_customers')} value={fmtNumber(k.contacts)} />

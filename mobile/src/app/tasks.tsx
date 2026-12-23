@@ -53,7 +53,7 @@ export default function Tasks() {
       </SafeAreaView>
       <View style={{ marginTop: 12, marginBottom: 6 }}>
         <Chips<Status> value={status} onChange={setStatus}
-          items={[{ key: 'open', label: t('tasks_open'), count: overdue || undefined }, { key: 'done', label: t('tasks_done') }]} />
+          items={[{ key: 'open', label: t('tasks_open'), count: status === 'open' ? tasks.length || undefined : undefined }, { key: 'done', label: t('tasks_done') }]} />
       </View>
       {list.loading && !list.data ? (
         <Loader />

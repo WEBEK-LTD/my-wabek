@@ -1,9 +1,11 @@
 import React, { useState } from 'react'
-import { FlatList, Pressable, RefreshControl, View } from 'react-native'
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, View } from 'react-native'
 import { router } from 'expo-router'
 import { useI18n } from '@/i18n'
 import { useGT } from '@/i18n/growth'
+import { api } from '@/lib/api'
 import { useApi } from '@/lib/useApi'
+import { useMorePages } from '@/lib/paged'
 import { useFeatures } from '@/lib/features'
 import { C } from '@/lib/theme'
 import type { ChatSession, LeadForm } from '@/lib/growth/types'
@@ -62,7 +64,7 @@ function Forms({ header }: { header: React.ReactNode }) {
           </View>
         </Pressable>
       )}
-      ListEmptyComponent={d.loading && !d.data ? undefined : <Empty icon="doc" title={gt('gr_ld_no_forms')} subtitle={gt('gr_ld_no_forms_sub')} action={{ label: gt('gr_open_web'), onPress: () => void openWeb('/dashboard/lead-capture/forms') }} />}
+      ListEmptyComponent={d.loading && !d.data ? undefined : <Empty icon="doc" title={gt('gr_ld_no_forms')} subtitle={gt('gr_ld_no_forms_sub')} action={{ label: gt('gr_open_web'), onPress: () => void openWeb('/dashboard/lead-capture') }} />}
     />
   )
 }
@@ -71,14 +73,19 @@ function Chats({ header }: { header: React.ReactNode }) {
   const { fmtRelative } = useI18n()
   const gt = useGT()
   const { who } = usePhone()
-  const d = useApi<{ sessions: ChatSession[] }>('/api/lead-capture/chats', { query: { limit: 100 } })
+  type Page = { sessions: ChatSession[]; next_before?: string | null }
+  const d = useApi<Page>('/api/lead-capture/chats', { query: { limit: 50 } })
+  const more = useMorePages<Page>('chats', d.data, last => (last.next_before ? api<Page>('/api/lead-capture/chats', { query: { limit: 50, before: last.next_before } }) : null))
   if (d.error && !d.data) return <GateView error={d.error} area={gt('gr_ld_tab_chats')} onRetry={d.reload} />
   return (
     <FlatList
-      data={d.data?.sessions || []}
+      data={more.all.flatMap(p => p.sessions)}
+      onEndReachedThreshold={0.4}
+      onEndReached={() => void more.loadMore()}
+      ListFooterComponent={more.loading ? <ActivityIndicator color={C.teal} style={{ marginTop: 12 }} /> : undefined}
       keyExtractor={s => s.id}
       contentContainerStyle={{ paddingBottom: 40, flexGrow: 1 }}
-      refreshControl={<RefreshControl refreshing={d.refreshing} onRefresh={d.refresh} tintColor={C.teal} />}
+      refreshControl={<RefreshControl refreshing={d.refreshing} onRefresh={() => { more.reset(); void d.refresh() }} tintColor={C.teal} />}
       ListHeaderComponent={<View>{header}{d.loading && !d.data ? <Loader /> : null}</View>}
       ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
       renderItem={({ item }) => (

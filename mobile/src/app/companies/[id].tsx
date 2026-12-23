@@ -2,7 +2,7 @@
 import React, { useState } from 'react'
 import { Linking, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
-import { useI18n } from '@/i18n'
+import { useI18n, type Key } from '@/i18n'
 import { useApi } from '@/lib/useApi'
 import { useMoney } from '@/lib/money'
 import { C } from '@/lib/theme'
@@ -26,7 +26,7 @@ type Tab = 'people' | 'deals' | 'more'
 
 export default function Company() {
   const { id } = useLocalSearchParams<{ id: string }>()
-  const { fmtNumber, fmtDate } = useI18n()
+  const { t, fmtNumber, fmtDate } = useI18n()
   const st = useSalesT()
   const money = useMoney()
   const { who } = usePhone()
@@ -89,11 +89,11 @@ export default function Company() {
               <Card padded={false}>
                 {d.orders.length === 0 && d.tickets.length === 0 && d.records.length === 0 ? <T size={13} color={C.muted} style={{ padding: 14 }}>{st('co_nothing')}</T> : null}
                 {d.orders.slice(0, 20).map(o => (
-                  <ListRow key={`o${o.id}`} icon="bag" title={o.ref ? `#${o.ref}` : st('co_order')} subtitle={`${o.status} · ${fmtDate(o.created_at, { day: 'numeric', month: 'short' })}`} value={money(o.amount, o.currency)}
+                  <ListRow key={`o${o.id}`} icon="bag" title={o.ref ? `#${o.ref}` : st('co_order')} subtitle={`${t(`${o.kind === 'commerce' ? 'ord' : 'cod'}_st_${o.status}` as Key)} · ${fmtDate(o.created_at, { day: 'numeric', month: 'short' })}`} value={money(o.amount, o.currency)}
                     onPress={o.kind === 'commerce' ? () => router.push({ pathname: '/orders/[id]', params: { id: o.id } }) : undefined} />
                 ))}
                 {d.tickets.map(x => (
-                  <ListRow key={`t${x.id}`} icon="ticket" iconBg={C.pinkBg} iconColor={C.pink} title={x.subject} subtitle={`${x.number ? `#${x.number} · ` : ''}${x.status}`}
+                  <ListRow key={`t${x.id}`} icon="ticket" iconBg={C.pinkBg} iconColor={C.pink} title={x.subject} subtitle={`${x.number ? `#${x.number} · ` : ''}${t(`tk_st_${x.status}` as Key)}`}
                     onPress={() => router.push({ pathname: '/tickets/[id]', params: { id: x.id } })} />
                 ))}
                 {d.records.map(x => (

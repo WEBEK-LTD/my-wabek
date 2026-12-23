@@ -47,16 +47,20 @@ function StorePlans() {
   const [busy, setBusy] = useState<string | null>(null)
   const [storeError, setStoreError] = useState<string | null>(null)
 
+  const [tries, setTries] = useState(0)
+
   const s = q.data
   useEffect(() => {
     if (!iapSupported || !s) return
+    setStoreError(null)
+    setProducts(null)
     loadOffers(s.product_ids || [])
       .then(async list => {
         setProducts(list)
         setEligible(await trialEligible(list[0]?.groupId || null))
       })
       .catch(e => setStoreError(e instanceof Error ? e.message : t('error_generic')))
-  }, [s?.product_ids?.join(','), !!s, t])
+  }, [s?.product_ids?.join(','), !!s, t, tries])
 
   useEffect(() => {
     if (!iapSupported) return
@@ -142,7 +146,12 @@ function StorePlans() {
               <Segmented items={[{ key: 'monthly', label: t('iap_monthly') }, { key: 'yearly', label: t('iap_yearly') }]} value={cycle} onChange={setCycle} />
               {blocked && !s.plan ? <Card><T size={13.5} color={C.muted}>{blockedText}</T></Card> : null}
               {notReady ? <Card><T size={13.5} color={C.muted}>{t('iap_not_ready')}</T></Card> : null}
-              {storeError ? <Card><T size={13.5} color={C.danger}>{storeError}</T></Card> : null}
+              {storeError || (products && !products.length && !notReady) ? (
+                <Card style={{ gap: 10 }}>
+                  <T size={13.5} color={storeError ? C.danger : C.muted}>{storeError || t('iap_no_offers')}</T>
+                  <Btn title={t('retry')} icon="refresh" variant="outline" size="sm" onPress={() => setTries(n => n + 1)} />
+                </Card>
+              ) : null}
               {products === null && !storeError ? <Loader /> : null}
               {ORDER.map(key => {
                 const meta = s.plans.find(p => p.key === key)

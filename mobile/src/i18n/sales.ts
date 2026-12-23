@@ -549,6 +549,21 @@ const en = {
   ai_no_messages: 'There are no messages to summarize yet.',
   ai_quota: 'This month\'s AI summaries are used up.',
   ai_off: 'AI summaries are turned off in your AI settings.',
+  sq_r_reply: 'Replied',
+  sq_r_booking: 'Booked',
+  sq_r_payment: 'Paid',
+  sq_r_deal_won: 'Deal won',
+  sq_r_deal_lost: 'Deal lost',
+  sq_r_manual: 'Stopped by hand',
+  sq_r_api: 'Stopped by API',
+  sq_r_opted_out: 'Opted out',
+  sq_r_sequence_paused: 'Sequence paused',
+  sq_r_no_number: 'No number',
+  sq_r_contact_gone: 'Contact deleted',
+  jn_draft: 'Draft',
+  jn_draft_note: 'This is the draft. Nobody walks through it until it is published on the web.',
+  jn_search: 'Search by name or number',
+  jn_lapsed: 'Your plan no longer includes customer journeys. Nothing is sent, and contacts wait where they are.',
 } as const
 
 const ar: { [K in keyof typeof en]: string } = {
@@ -1096,6 +1111,21 @@ const ar: { [K in keyof typeof en]: string } = {
   ai_no_messages: 'لا توجد رسائل لتلخيصها بعد.',
   ai_quota: 'نفدت ملخصات الذكاء الاصطناعي لهذا الشهر.',
   ai_off: 'ملخصات الذكاء الاصطناعي متوقفة في إعداداتك.',
+  sq_r_reply: 'رد العميل',
+  sq_r_booking: 'حجز موعدًا',
+  sq_r_payment: 'دفع',
+  sq_r_deal_won: 'ربح الصفقة',
+  sq_r_deal_lost: 'خسارة الصفقة',
+  sq_r_manual: 'أُوقف يدويًا',
+  sq_r_api: 'أُوقف عبر الـ API',
+  sq_r_opted_out: 'ألغى الاشتراك',
+  sq_r_sequence_paused: 'التسلسل موقوف',
+  sq_r_no_number: 'لا يوجد رقم',
+  sq_r_contact_gone: 'حُذفت جهة الاتصال',
+  jn_draft: 'مسودة',
+  jn_draft_note: 'هذه مسودة. لن يمر بها أحد قبل نشرها من الويب.',
+  jn_search: 'ابحث بالاسم أو الرقم',
+  jn_lapsed: 'باقتك لم تعد تشمل رحلات العملاء. لا يُرسل أي شيء، وجهات الاتصال تنتظر في مكانها.',
 }
 
 export type SalesKey = keyof typeof en

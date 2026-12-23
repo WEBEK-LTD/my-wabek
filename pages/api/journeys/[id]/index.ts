@@ -7,6 +7,7 @@ import { availableAdapters } from '@/lib/journeys/adapters'
 /**
  * GET    /api/journeys/:id   journey + draft + versions + draft validation
  * PUT    /api/journeys/:id   { name?, description?, graph?, settings? } (saves the draft)
+ *        `published_graph`: the steps people walk through now (null: never published); draft_graph may be ahead of it
  * DELETE /api/journeys/:id   deletes a journey that never ran; archive the others
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -19,13 +20,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.method === 'GET' || req.method === 'PUT') {
       const j = req.method === 'PUT' ? await saveDraft(ctx.db, ctx.userId, id, (req.body || {}) as Record<string, unknown>) : await getJourney(ctx.db, ctx.userId, id)
       const graph = sanitizeGraph(j.draft_graph) || { nodes: [], edges: [] }
-      const [versions, facts, inside] = await Promise.all([
+      const [versions, facts, inside, live] = await Promise.all([
         ctx.db.from('journey_versions').select('version, note, published_at, published_by, trigger_type').eq('journey_id', id).order('version', { ascending: false }).limit(50).then(check),
         graphFacts(ctx.db, ctx.userId, graph),
         ctx.db.from('journey_enrolments').select('id', { count: 'exact', head: true }).eq('journey_id', id).in('status', ['active', 'waiting']),
+        j.published_version ? ctx.db.from('journey_versions').select('graph').eq('journey_id', id).eq('version', j.published_version).maybeSingle().then(check) : null,
       ])
       return res.status(200).json({
-        journey: { ...j, draft_graph: graph }, versions, check: validateGraph(graph, facts), adapters: Array.from(availableAdapters()),
+        journey: { ...j, draft_graph: graph, published_graph: live ? sanitizeGraph((live as { graph: unknown }).graph) : null }, versions, check: validateGraph(graph, facts), adapters: Array.from(availableAdapters()),
         templates: facts.templates, official: facts.official, sandbox: ctx.access.sandbox, lapsed: !ctx.access.journeys, active_count: inside.count || 0,
       })
     }

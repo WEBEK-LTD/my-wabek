@@ -32,8 +32,8 @@ interface Answer {
   summary?: { total: number; success: number; pending: number; failed: number; rejected: number; success_rate: number | null; by_status?: Record<string, number> }
 }
 
-const DAY = 86400_000
-const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10)
+/** Midnight of the phone's own day, `back` days ago. */
+const dayStart = (back: number) => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - back).toISOString() }
 
 export default function Logs() {
   const l = useLogsT()
@@ -53,7 +53,7 @@ function Body() {
   const [range, setRange] = useState<Range>('7')
   const [more, setMore] = useState<{ rows: LogRow[]; next: string | null } | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
-  const query = { tab, from: isoDay(Date.now() - (Number(range) - 1) * DAY), to: isoDay(Date.now()) }
+  const query = { tab, from: dayStart(Number(range) - 1), to: dayStart(-1) }
   const all = useApi<Answer>('/api/message-logs', { query })
   const failed = useApi<Answer>('/api/message-logs', { query: { ...query, status: 'failed', summary: '0' } })
 

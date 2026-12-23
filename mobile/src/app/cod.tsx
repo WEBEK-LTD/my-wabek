@@ -4,7 +4,9 @@ import { router } from 'expo-router'
 import { useI18n, type Key } from '@/i18n'
 import { api } from '@/lib/api'
 import { usePaged } from '@/lib/paged'
+import { useFeatures } from '@/lib/features'
 import { useMoney } from '@/lib/money'
+import { LOGS_DICTS, useLogsT, type LogsKey } from '@/i18n/logs'
 import { C } from '@/lib/theme'
 import { COD_FILTERS, COD_TONE, canSend, isUndecided, isoDay, itemsSummary, riskLevel, type CodFilter, type CodList, type CodOrder } from '@/lib/cod'
 import { Badge, Btn, Chips, Empty, IconBtn, Loader, Ltr, Screen, T, TopBar, useToast } from '@/components/ui'
@@ -24,14 +26,26 @@ export default function CodQueue() {
   const [search, setSearch] = useState('')
   const q = useDebounced(search.trim())
   const range = useMemo(() => ({ from: isoDay(29), to: isoDay(0) }), [])
-  const list = usePaged<CodList, CodOrder>('/api/crm/cod/orders', { ...range, status: filter === 'all' ? undefined : filter, q }, { pick: r => r.orders, style: 'page0', size: 25, pollMs: 30000 })
-  const k = list.data?.kpis
+  const canEdit = useFeatures().can({ feature: 'allow_cod_confirm', perm: 'orders', need: 'edit' })
+  const lt = useLogsT()
+  // A search looks through all orders, not only this period (older servers need the dates left out for that).
+  const list = usePaged<CodList, CodOrder>('/api/crm/cod/orders', { ...(q ? { days: 365 } : range), status: filter === 'all' ? undefined : filter, q }, { pick: r => r.orders, style: 'page0', size: 25, pollMs: 30000 })
+  const k = q ? undefined : list.data?.kpis // the counts are those of the period, not of a search
 
   const counts: Partial<Record<CodFilter, number>> = k ? { waiting: k.awaiting, attention: k.flagged + k.failed + k.noAnswer, confirmed: k.confirmed, cancelled: k.cancelled } : {}
   const label = (f: CodFilter) => (f === 'all' ? t('cx_all') : t(`cod_f_${f}` as Key))
 
   const act = (o: CodOrder, action: string, extra: Record<string, unknown>, ok: string) =>
-    run(`${o.id}:${action}`, () => api(`/api/crm/cod/orders/${o.id}`, { method: 'POST', body: { action, ...extra } }), ok, list.silentReload)
+    run(`${o.id}:${action}`, async () => {
+      const r = await api<{ outcome?: { sent: boolean | null; reason?: string | null; store?: string | null } }>(`/api/crm/cod/orders/${o.id}`, { method: 'POST', body: { action, ...extra } })
+      const out = r.outcome
+      if (out?.sent === false) {
+        const key = `logs_r_${out.reason}`
+        toast(out.reason && out.reason !== 'unknown' && key in LOGS_DICTS.en ? t('cod_not_sent_why', { why: lt(key as LogsKey) }) : t('cod_not_sent'), 'error')
+      } else if (out?.store === 'failed') toast(t('cod_store_failed'), 'error')
+      // An older server does not say whether the message went out.
+      else toast(action === 'send' && !out ? t('saved') : ok)
+    }, undefined, list.silentReload)
 
   const ref = (o: CodOrder) => (o.order_number ? `#${o.order_number}` : who(o.customer_name, o.phone))
 
@@ -48,15 +62,15 @@ export default function CodQueue() {
     if (r) await act(o, 'flag', { reason: r.text || undefined }, t('cod_flagged_toast'))
   }
   const more = (o: CodOrder) => showOptions(ref(o), [
-    ...(canSend(o.status) ? [{ label: o.status === 'awaiting_reply' ? t('cod_resend') : t('cod_send'), run: () => void act(o, 'send', {}, t('cod_sent_toast')) }] : []),
-    ...(o.status !== 'flagged' && isUndecided(o.status) ? [{ label: t('cod_flag'), run: () => void flag(o) }] : []),
+    ...(canEdit && canSend(o.status) ? [{ label: o.status === 'awaiting_reply' ? t('cod_resend') : t('cod_send'), run: () => void act(o, 'send', {}, t('cod_sent_toast')) }] : []),
+    ...(canEdit && o.status !== 'flagged' && isUndecided(o.status) ? [{ label: t('cod_flag'), run: () => void flag(o) }] : []),
     ...(dialDigits(o.phone) ? [{ label: t('cx_call'), run: () => void Linking.openURL(`tel:+${dialDigits(o.phone)}`) }] : []),
     ...(o.contact_id ? [{ label: t('task_open_customer'), run: () => router.push(`/contact/${o.contact_id}`) }] : []),
   ], t('cancel'))
 
   return (
     <Screen>
-      <TopBar title={t('cod_title')} subtitle={t('cod_period')} />
+      <TopBar title={t('cod_title')} subtitle={q ? undefined : t('cod_period')} />
       {list.error && !list.data ? (
         <GateView error={list.error} area={t('hub_cod')} onRetry={list.reload} />
       ) : (
@@ -88,7 +102,7 @@ export default function CodQueue() {
             </View>
           }
           ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
-          renderItem={({ item }) => <CodCard order={item} busy={busy} onConfirm={() => void confirm(item)} onCancel={() => void cancel(item)} onMore={() => more(item)} />}
+          renderItem={({ item }) => <CodCard order={item} busy={busy} canEdit={canEdit} onConfirm={() => void confirm(item)} onCancel={() => void cancel(item)} onMore={canEdit && (canSend(item.status) || isUndecided(item.status)) || dialDigits(item.phone) || item.contact_id ? () => more(item) : undefined} />}
           ListFooterComponent={list.loadingMore ? <ActivityIndicator color={C.teal} style={{ marginTop: 12 }} /> : undefined}
           ListEmptyComponent={list.loading && !list.data ? undefined : (
             filter === 'waiting' && !q ? <Empty icon="checkCircle" title={t('cod_empty_waiting')} subtitle={t('cod_empty_waiting_sub')} />
@@ -101,7 +115,7 @@ export default function CodQueue() {
   )
 }
 
-function CodCard({ order: o, busy, onConfirm, onCancel, onMore }: { order: CodOrder; busy: string | null; onConfirm: () => void; onCancel: () => void; onMore: () => void }) {
+function CodCard({ order: o, busy, canEdit, onConfirm, onCancel, onMore }: { order: CodOrder; busy: string | null; canEdit: boolean; onConfirm: () => void; onCancel: () => void; onMore?: () => void }) {
   const { t, fmtRelative } = useI18n()
   const money = useMoney()
   const { phoneText, who } = usePhone()
@@ -141,17 +155,17 @@ function CodCard({ order: o, busy, onConfirm, onCancel, onMore }: { order: CodOr
         {o.payment_status === 'paid' ? <Badge label={t('pay_st_paid')} tone="success" /> : null}
         {o.rescheduled_to ? <T size={12} color={C.muted}>· {o.rescheduled_to}</T> : null}
       </View>
-      {undecided ? (
+      {undecided && canEdit ? (
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <Btn title={t('cod_cancel')} variant="outline" size="sm" style={{ flex: 1 }} loading={busy === `${o.id}:cancel`} onPress={onCancel} />
           <Btn title={t('cod_confirm')} icon="check" variant="teal" size="sm" style={{ flex: 1.4 }} loading={busy === `${o.id}:confirm`} onPress={onConfirm} />
           <IconBtn name="more" label={t('cx_more')} size={38} onPress={onMore} />
         </View>
-      ) : (
+      ) : onMore ? (
         <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
           <IconBtn name="more" label={t('cx_more')} size={36} onPress={onMore} />
         </View>
-      )}
+      ) : null}
     </View>
   )
 }
