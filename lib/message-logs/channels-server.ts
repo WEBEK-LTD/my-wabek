@@ -8,7 +8,7 @@
 import { supabaseAdmin } from '../supabase'
 import { getChPlan } from '../channels/plan'
 import { isMissingDbObject } from '../db-compat'
-import { mergePage, type LogFilters } from './query'
+import { applyCursor, mergePage, type LogFilters } from './query'
 import { successRate, type StatusBucket } from './sources'
 import {
   EMAIL_BUCKETS, EMAIL_STATUSES, GROUP_STATUSES, emailViewToRow, groupViewToRow,
@@ -37,10 +37,6 @@ export const FEATURE_LOCKED = {
 } as const
 
 // ── Shared ──────────────────────────────────────────────────────────────────
-function applyCursor(q: Q, c: LogFilters['cursor']): Q {
-  if (!c) return q
-  return q.or(`created_at.lt."${c.at}",and(created_at.eq."${c.at}",id.lt.${c.id})`)
-}
 const count = (r: { count: number | null; error: unknown }) => { if (r.error) throw r.error; return r.count || 0 }
 const emptySummary = (): LogSummary => ({ total: 0, success: 0, pending: 0, failed: 0, rejected: 0, success_rate: null })
 
