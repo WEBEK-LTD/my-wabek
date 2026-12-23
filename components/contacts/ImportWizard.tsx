@@ -244,74 +244,77 @@ export function ImportWizard({ open, onClose, onImported }: ImportWizardProps) {
             <Badge tone="neutral">{t('cols_n', { n: formatNumber(parsed.headers.length) })}</Badge>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {TARGETS.map(tg => (
-              <Field key={tg.key} label={t(tg.label)} required={tg.required} hint={tg.hint ? t(tg.hint) : undefined}>
-                <Select value={mapping[tg.key]} disabled={importing} onChange={e => setMapping(m => ({ ...m, [tg.key]: e.target.value }))}
-                  options={[{ value: '', label: tg.required ? t('choose_column') : t('ignore') }, ...parsed.headers.map(h => ({ value: h, label: h }))]} />
-              </Field>
-            ))}
-            <Field label={t('cc')} hint={t('cc_hint')} className="sm:col-span-2">
-              <Select value={cc} disabled={importing} onChange={e => setCc(e.target.value)} options={countryCodes} />
-            </Field>
-          </div>
-
-          {customOptions.length > 0 && (
-            <fieldset disabled={importing} className="rounded-card border border-line-soft p-3">
-              <legend className="px-1 text-sm font-medium text-ink">{t('custom_title')}</legend>
-              <p className="mb-3 text-xs text-muted">{t('custom_hint')}</p>
-              <div className="flex flex-wrap gap-x-5 gap-y-2.5">
-                {customOptions.map(h => {
-                  const on = custom.includes(h)
-                  const key = customFieldKey(h)
-                  return (
-                    <Checkbox key={h} checked={on} onChange={() => toggleCustom(h)}
-                      disabled={!on && customCols.length >= MAX_CUSTOM}
-                      label={<span dir="auto">{h}</span>}
-                      description={on ? <code dir="ltr" className="font-mono">{`{${key}}`}</code> : undefined} />
-                  )
-                })}
-              </div>
-            </fieldset>
-          )}
-
-          <div className="flex flex-wrap gap-2">
-            <Badge tone="success" icon={CheckCircleIcon}>{t('ready_n', { n: formatNumber(ready.length) })}</Badge>
-            {customCols.length > 0 && <Badge tone="brand">{t('custom_n', { n: formatNumber(customCols.length) })}</Badge>}
-          </div>
-          {!!mapping.phone && warnings.length > 0 && (
-            <ul className="flex flex-col gap-2 rounded-card bg-warning-bg p-3 text-sm text-warning">
-              {warnings.map(w => (
-                <li key={w} className="flex items-start gap-2"><ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /><span>{w}</span></li>
-              ))}
-            </ul>
-          )}
-          {importing && sent && (
+          {importing && sent ? (
             <ProgressBar label={t('importing')} value={sent.rows} max={ready.length} valueText={`${formatNumber(sent.rows)} / ${formatNumber(ready.length)}`} />
-          )}
+          ) : (
+            <>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {TARGETS.map(tg => (
+                  <Field key={tg.key} label={t(tg.label)} required={tg.required} hint={tg.hint ? t(tg.hint) : undefined}>
+                    <Select value={mapping[tg.key]} onChange={e => setMapping(m => ({ ...m, [tg.key]: e.target.value }))}
+                      options={[{ value: '', label: tg.required ? t('choose_column') : t('ignore') }, ...parsed.headers.map(h => ({ value: h, label: h }))]} />
+                  </Field>
+                ))}
+                <Field label={t('cc')} hint={t('cc_hint')} className="sm:col-span-2">
+                  <Select value={cc} onChange={e => setCc(e.target.value)} options={countryCodes} />
+                </Field>
+              </div>
 
-          <div>
-            <p className="mb-2 text-sm font-medium text-ink">{t('preview_title')}</p>
-            <div className="overflow-hidden rounded-card border border-line">
-              <Table minWidth={560} dense caption={t('preview_caption')}>
-                <THead><TR>{TARGETS.map(tg => <TH key={tg.key}>{t(tg.label)}</TH>)}</TR></THead>
-                <TBody>
-                  {preview.map((r, i) => (
-                    <TR key={i} className={r.problem ? 'bg-warning-bg/50' : undefined}>
-                      <TD dir="ltr" className={cn('text-start font-mono text-xs', r.problem && 'text-warning')}>{r.problem ? r.phone || '—' : `+${r.phone}`}</TD>
-                      <TD className="text-[13px]">{r.name || <span className="text-muted">—</span>}</TD>
-                      <TD dir="ltr" className="text-start text-xs">{r.email || <span className="text-muted">—</span>}</TD>
-                      <TD>
-                        <div className="flex flex-wrap gap-1">
-                          {r.tags ? r.tags.split(';').map(s => s.trim()).filter(Boolean).map(tg => <Badge key={tg} tone="brand" size="sm">{tg}</Badge>) : <span className="text-muted">—</span>}
-                        </div>
-                      </TD>
-                    </TR>
+              {customOptions.length > 0 && (
+                <fieldset className="rounded-card border border-line-soft p-3">
+                  <legend className="px-1 text-sm font-medium text-ink">{t('custom_title')}</legend>
+                  <p className="mb-3 text-xs text-muted">{t('custom_hint')}</p>
+                  <div className="flex flex-wrap gap-x-5 gap-y-2.5">
+                    {customOptions.map(h => {
+                      const on = custom.includes(h)
+                      const key = customFieldKey(h)
+                      return (
+                        <Checkbox key={h} checked={on} onChange={() => toggleCustom(h)}
+                          disabled={!on && customCols.length >= MAX_CUSTOM}
+                          label={<span dir="auto">{h}</span>}
+                          description={on ? <code dir="ltr" className="font-mono">{`{${key}}`}</code> : undefined} />
+                      )
+                    })}
+                  </div>
+                </fieldset>
+              )}
+
+              <div className="flex flex-wrap gap-2">
+                <Badge tone="success" icon={CheckCircleIcon}>{t('ready_n', { n: formatNumber(ready.length) })}</Badge>
+                {customCols.length > 0 && <Badge tone="brand">{t('custom_n', { n: formatNumber(customCols.length) })}</Badge>}
+              </div>
+              {!!mapping.phone && warnings.length > 0 && (
+                <ul className="flex flex-col gap-2 rounded-card bg-warning-bg p-3 text-sm text-warning">
+                  {warnings.map(w => (
+                    <li key={w} className="flex items-start gap-2"><ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /><span>{w}</span></li>
                   ))}
-                </TBody>
-              </Table>
-            </div>
-          </div>
+                </ul>
+              )}
+
+              <div>
+                <p className="mb-2 text-sm font-medium text-ink">{t('preview_title')}</p>
+                <div className="overflow-hidden rounded-card border border-line">
+                  <Table minWidth={560} dense caption={t('preview_caption')}>
+                    <THead><TR>{TARGETS.map(tg => <TH key={tg.key}>{t(tg.label)}</TH>)}</TR></THead>
+                    <TBody>
+                      {preview.map((r, i) => (
+                        <TR key={i} className={r.problem ? 'bg-warning-bg/50' : undefined}>
+                          <TD dir="ltr" className={cn('text-start font-mono text-xs', r.problem && 'text-warning')}>{r.problem ? r.phone || '—' : `+${r.phone}`}</TD>
+                          <TD className="text-[13px]">{r.name || <span className="text-muted">—</span>}</TD>
+                          <TD dir="ltr" className="text-start text-xs">{r.email || <span className="text-muted">—</span>}</TD>
+                          <TD>
+                            <div className="flex flex-wrap gap-1">
+                              {r.tags ? r.tags.split(';').map(s => s.trim()).filter(Boolean).map(tg => <Badge key={tg} tone="brand" size="sm">{tg}</Badge>) : <span className="text-muted">—</span>}
+                            </div>
+                          </TD>
+                        </TR>
+                      ))}
+                    </TBody>
+                  </Table>
+                </div>
+              </div>
+            </>
+          )}
         </div>
       )}
 

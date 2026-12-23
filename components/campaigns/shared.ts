@@ -78,6 +78,7 @@ const KNOWN: Array<[RegExp, CommonKey | ((m: RegExpMatchArray) => string)]> = [
   [/^HTTP (\d{3})$/i, m => tc('err_http_status', { code: m[1] })],
   [/outside the 24-hour/i, 'err_outside_window'],
   [/^Failed to load/i, 'err_failed_to_load'],
+  [/^(Something went wrong|Import failed)/i, 'err_unexpected'],
   [/^Recipient has opted out$/i, 'err_opted_out'],
   [/^Recipient is blocked$/i, 'err_blocked'],
   [/^Monthly message limit reached/i, 'err_month_limit'],
