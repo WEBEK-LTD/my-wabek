@@ -113,12 +113,14 @@ export interface ConversationListProps {
   assignFilter: AssignFilter
   onAssignFilter: (f: AssignFilter) => void
   onRefresh: () => void
+  /** Everything but the status back to "all": search, person, number, channel and extra filters. */
+  onClearFilters: () => void
   onOpen: (conv: any) => void
   /** More conversations on the server (infinite scroll / "Load more"). */
   hasMore?: boolean
   loadingMore?: boolean
   onLoadMore?: () => void
-  /** Unified inbox (lib/channels): channels with a connected account; the filter shows when there is one. */
+  /** Unified inbox (lib/channels): channels with a connected account; the filter shows when there is one (members limited to numbers see no channels). */
   channels?: Channel[]
   channelFilter?: Channel | null
   onChannelFilter?: (c: Channel | null) => void
@@ -132,9 +134,11 @@ export interface ConversationListProps {
 export function ConversationList(p: ConversationListProps) {
   const { t } = useT(messages)
   const { t: tc } = useT(channelMessages)
-  const channelChoices: Channel[] = p.channels?.length && p.onChannelFilter ? ['whatsapp', ...p.channels.filter(c => c !== 'whatsapp')] : []
+  // The chosen channel stays in the row when its account is removed: it is the way back.
+  const channelChoices = p.canSeeAll && p.onChannelFilter
+    ? Array.from(new Set<Channel>(['whatsapp', ...(p.channels || []), ...(p.channelFilter ? [p.channelFilter] : [])])) : []
   const totalUnread = p.inboxes.reduce((a: number, i: any) => a + (i.unread || 0), 0)
-  const filtersActive = !!p.searchQ || p.assignFilter !== 'all' || !!p.channelFilter || !!p.extraFilters?.some(f => f.active)
+  const filtersActive = !!p.searchQ || p.assignFilter !== 'all' || !!p.channelFilter || (p.canSeeAll && !!p.selectedInbox) || !!p.extraFilters?.some(f => f.active)
 
   return (
     <section aria-label={t('title')} className={cn('flex min-h-0 flex-col bg-surface', p.className)}>
@@ -256,7 +260,10 @@ export function ConversationList(p: ConversationListProps) {
         ) : p.conversations.length === 0 ? (
           filtersActive ? (
             <EmptyState size="sm" icon={FunnelIcon} title={t('no_match')} description={t('no_match_d')} className="py-14"
-              action={<Button size="sm" variant="secondary" onClick={() => { p.onSearch(''); p.onAssignFilter('all'); p.onChannelFilter?.(null); p.extraFilters?.forEach(f => f.active && f.onToggle()) }}>{t('clear_filters')}</Button>} />
+              action={<div className="flex flex-wrap justify-center gap-2">
+                {p.hasMore && p.onLoadMore && <Button size="sm" variant="secondary" loading={p.loadingMore} onClick={p.onLoadMore}>{t('load_more')}</Button>}
+                <Button size="sm" variant="secondary" onClick={p.onClearFilters}>{t('clear_filters')}</Button>
+              </div>} />
           ) : (
             <EmptyState size="sm" icon={ChatBubbleLeftRightIcon} title={t('no_convs')} description={t('no_convs_d')} className="py-14" />
           )

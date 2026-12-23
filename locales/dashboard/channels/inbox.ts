@@ -40,6 +40,8 @@ export default defineMessages({
     open_thread: 'Open',
     last_seen: 'Last message {when}',
     disconnected_account: 'Disconnected channel',
+    disconnected_account_d: 'The {channel} account of this conversation was removed. You can read the messages, but nobody can reply here.',
+    open_channels: 'Channels',
   },
   ar: {
     ch_whatsapp: 'واتساب',
@@ -79,6 +81,8 @@ export default defineMessages({
     open_thread: 'فتح',
     last_seen: 'آخر رسالة {when}',
     disconnected_account: 'قناة غير متصلة',
+    disconnected_account_d: 'أُزيل حساب {channel} الخاص بهذه المحادثة. يمكنك قراءة الرسائل، لكن لا يمكن الرد من هنا.',
+    open_channels: 'القنوات',
   },
   fr: {
     ch_whatsapp: 'WhatsApp',
@@ -118,6 +122,8 @@ export default defineMessages({
     open_thread: 'Ouvrir',
     last_seen: 'Dernier message {when}',
     disconnected_account: 'Canal déconnecté',
+    disconnected_account_d: 'Le compte {channel} de cette conversation a été supprimé. Vous pouvez lire les messages, mais personne ne peut répondre ici.',
+    open_channels: 'Canaux',
   },
   tr: {
     ch_whatsapp: 'WhatsApp',
@@ -157,5 +163,7 @@ export default defineMessages({
     open_thread: 'Aç',
     last_seen: 'Son mesaj {when}',
     disconnected_account: 'Bağlantısı kesilmiş kanal',
+    disconnected_account_d: 'Bu konuşmanın {channel} hesabı kaldırıldı. Mesajları okuyabilirsiniz, ancak buradan yanıt verilemez.',
+    open_channels: 'Kanallar',
   },
 })

@@ -18,6 +18,7 @@ export interface Annotation {
   translation: string | null; translation_lang: string | null; original_text: string | null; original_lang: string | null
 }
 interface InsightLite { sentiment: string | null; intent: string | null }
+interface TranslatePref { available: boolean; enabled: boolean; customer_lang: string | null }
 interface Msg { id: string; direction: string; type?: string; content?: string | null; media_url?: string | null }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -44,8 +45,8 @@ export function useInboxAi(p: { contactId: string | null | undefined; messages: 
   const sentimentOn = aiOn(d, 'sentiment')
 
   // Translation preference of the open conversation
-  const pref = useQuery<{ available: boolean; enabled: boolean; customer_lang: string | null }>(['ai-translate-pref', p.contactId],
-    () => axios.get('/api/ai-crm/translate', { params: { contact_id: p.contactId } }).then(r => r.data),
+  const loadPref = (contactId: string | null | undefined): Promise<TranslatePref> => axios.get('/api/ai-crm/translate', { params: { contact_id: contactId } }).then(r => r.data)
+  const pref = useQuery<TranslatePref>(['ai-translate-pref', p.contactId], () => loadPref(p.contactId),
     { enabled: !!p.contactId && !!d && d.access.features.translation, retry: false, staleTime: 60_000 })
   const translating = !!pref.data?.enabled
 
@@ -80,12 +81,15 @@ export function useInboxAi(p: { contactId: string | null | undefined; messages: 
       })
   }, [translating, ann.data, p.messages, lang]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Conversation list badges
-  const contactIds = useMemo(() => Array.from(new Set(p.conversations.map(c => c.contact_id).filter((x): x is string => !!x && UUID.test(x)))).slice(0, 100), [p.conversations])
-  const ins = useQuery<{ insights: Record<string, InsightLite> }>(['ai-insights-list', contactIds.join(',')],
-    () => axios.get('/api/ai-crm/insights', { params: { contact_ids: contactIds.join(',') } }).then(r => r.data),
-    { enabled: sentimentOn && contactIds.length > 0, retry: false, keepPreviousData: true, staleTime: 60_000 })
-  const insights = ins.data?.insights || {}
+  // Conversation list badges (sorted: a conversation that moves up is no new request)
+  const contactIds = useMemo(() => Array.from(new Set(p.conversations.map(c => c.contact_id).filter((x): x is string => !!x && UUID.test(x)))).sort(), [p.conversations])
+  const ins = useQuery<Record<string, InsightLite>>(['ai-insights-list', contactIds.join(',')], async () => {
+    // The API takes 100 contacts at a time.
+    const parts = Array.from({ length: Math.ceil(contactIds.length / 100) }, (_, i) => contactIds.slice(i * 100, i * 100 + 100))
+    const maps = await Promise.all(parts.map(ids => axios.get('/api/ai-crm/insights', { params: { contact_ids: ids.join(',') } }).then(r => r.data.insights)))
+    return Object.assign({}, ...maps)
+  }, { enabled: sentimentOn && contactIds.length > 0, retry: false, keepPreviousData: true, staleTime: 60_000 })
+  const insights = ins.data || {}
 
   // AI paused for this customer (hand-off, or switched off by the team). Resolving the conversation can end it.
   const status = p.conversations.filter(c => c.contact_id && c.contact_id === p.contactId).map(c => c.status).join()
@@ -114,23 +118,30 @@ export function useInboxAi(p: { contactId: string | null | undefined; messages: 
   }
 
   /**
-   * The reply to send: translated to the customer's language when live
-   * translation is on. Null (and a toast) when translation fails — the caller
-   * then sends nothing and keeps the text in the composer.
+   * The reply to `contactId` (another conversation may be open when it is ready):
+   * translated to the customer's language when live translation is on. Null when
+   * translation fails, and `failed` gets the reason — the caller then sends
+   * nothing and keeps the text in the composer.
    */
-  const prepareOutgoing = async (text: string): Promise<{ text: string; original: string | null; lang: string | null } | null> => {
-    if (!translating || !p.contactId || !pref.data?.customer_lang || pref.data.customer_lang === lang) return { text, original: null, lang: null }
+  const prepareOutgoing = async (text: string, contactId: string, failed: (reason: string) => void): Promise<{ text: string; original: string | null; lang: string | null } | null> => {
+    const asTyped = { text, original: null, lang: null }
+    if (d && !d.access.features.translation) return asTyped
+    // Waits for the setting of a conversation that was opened a moment ago.
+    const to = await qc.fetchQuery(['ai-translate-pref', contactId], () => loadPref(contactId), { staleTime: Infinity }).catch(() => null)
+    if (!to?.enabled || !to.customer_lang || to.customer_lang === lang) return asTyped
     try {
-      const { data } = await axios.post('/api/ai-crm/translate', { mode: 'outbound', contact_id: p.contactId, text, target: pref.data.customer_lang })
+      const { data } = await axios.post('/api/ai-crm/translate', { mode: 'outbound', contact_id: contactId, text, target: to.customer_lang })
       return { text: String(data.text), original: text, lang: String(data.lang) }
     } catch (e) {
-      toast.error(aiErrorCode(e) === 'quota_exceeded' ? t('quota') : t('translate_failed'))
+      const code = aiErrorCode(e)
+      failed(t(code === 'quota_exceeded' ? 'quota' : code === 'too_long' ? 'translate_too_long' : 'translate_failed'))
       return null
     }
   }
-  const recordOriginal = (waMessageId: string | null | undefined, prepared: { original: string | null; lang: string | null }) => {
-    if (!waMessageId || !prepared.original || !prepared.lang) return
-    axios.post('/api/ai-crm/annotations', { wa_message_id: waMessageId, original: prepared.original, original_lang: lang, translation_lang: prepared.lang })
+  /** `sent`: the WhatsApp message id, or our own id of a message on another channel. */
+  const recordOriginal = (sent: { wa_message_id?: string; id?: string }, prepared: { original: string | null; lang: string | null }) => {
+    if (!(sent.wa_message_id || sent.id) || !prepared.original || !prepared.lang) return
+    axios.post('/api/ai-crm/annotations', { wa_message_id: sent.wa_message_id, message_id: sent.id, original: prepared.original, original_lang: lang, translation_lang: prepared.lang })
       .then(() => qc.invalidateQueries(['ai-annotations'])).catch(() => {})
   }
 
@@ -249,18 +260,20 @@ export function ConversationAiBadges({ ai, contactId }: { ai: InboxAi; contactId
   )
 }
 
-/** "Unhappy" / "Hot leads" filters for the conversation list. */
-export function useAiInboxFilters(ai: InboxAi) {
+/** Values of the `ai` parameter of GET /api/inbox. */
+export type MoodFilter = '' | 'unhappy' | 'hot'
+
+/** "Unhappy" / "Hot leads" filters for the conversation list. The server applies them; `matches` checks a loaded row when it could not. */
+export function useAiInboxFilters(ai: InboxAi, mood: MoodFilter, setMood: (m: MoodFilter) => void) {
   const { t } = useT(common)
-  const [filter, setFilter] = useState<'' | 'negative' | 'hot'>('')
   const matches = (contactId: string | null | undefined) => {
-    if (!filter) return true
+    if (!mood || !ai.sentimentOn) return true
     const i = contactId ? ai.insights[contactId] : null
     if (!i) return false
-    return filter === 'negative' ? i.sentiment === 'negative' || i.sentiment === 'angry' : i.intent === 'high'
+    return mood === 'unhappy' ? i.sentiment === 'negative' || i.sentiment === 'angry' : i.intent === 'high'
   }
-  const chips = ai.sentimentOn ? ([['negative', t('filter_negative')], ['hot', t('filter_hot')]] as const).map(([id, label]) => ({
-    id, label, active: filter === id, onToggle: () => setFilter(f => (f === id ? '' : id)),
+  const chips = ai.sentimentOn ? ([['unhappy', t('filter_negative')], ['hot', t('filter_hot')]] as const).map(([id, label]) => ({
+    id, label, active: mood === id, onToggle: () => setMood(mood === id ? '' : id),
   })) : []
-  return { filter, matches, chips, clear: () => setFilter('') }
+  return { matches, chips }
 }

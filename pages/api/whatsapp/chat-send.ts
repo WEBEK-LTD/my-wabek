@@ -11,11 +11,13 @@
  *                       header file, a header variable and dynamic link buttons
  *
  * All sends go through lib/wa-smart-send (plan limit, opt-out, SSRF check).
+ * A sent message answers with its `contact_id` and `conversation_id`: a number
+ * nobody saved yet becomes a contact, a first message starts a conversation.
  */
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { memberMayUseInstance } from '@/lib/inbox-access'
-import { markConversationRead } from '@/lib/inbox-unread'
+import { fileLiveSend, liveContact, sendStart } from '@/lib/inbox-live-send'
 import { supabaseAdmin } from '@/lib/supabase'
 import { smartSend, smartSendWAWeb, smartSendMedia, resolveProvider, isInWindow } from '@/lib/wa-smart-send'
 import { assertSafeMediaUrl, sanitizeDisplayFilename } from '@/lib/media-storage'
@@ -133,15 +135,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!instance) return res.status(404).json({ error: 'Instance not found' })
   // Members limited to some numbers (Team → Inboxes) can only reply from those.
   if (!(await memberMayUseInstance(db, user, instance.id))) return res.status(403).json({ error: 'You do not have access to this number', code: 'instance_forbidden' })
-  // A reply means the conversation was read (resets its unread count for the team).
-  const markReplied = async () => {
-    if (typeof contact_id === 'string' && /^[0-9a-f-]{36}$/i.test(contact_id)) await markConversationRead(db, user.userId, { contactId: contact_id, instanceId: instance.id })
-  }
-
   const provider = resolveProvider(instance)
   const isJid = /@(lid|g\.us|s\.whatsapp\.net|broadcast)$/.test(to)
   const cleanPhone = isJid ? to : to.replace(/[^0-9]/g, '')
   const sentBy = user.actualUserId || user.userId
+  const contactId = await liveContact(db, user.userId, cleanPhone, contact_id)
+  const since = sendStart()
+  const filed = (messageId: string | null) => fileLiveSend(db, user, { instanceId: instance.id, to: cleanPhone, contactId, messageId, since })
 
   // ── Template send path (Cloud API) ──
   if (template !== undefined) {
@@ -196,7 +196,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       accessToken: instance.access_token,
       to: cleanPhone,
       text: preview,
-      contactId: contact_id || null,
+      contactId,
       source: 'live_chat',
       forceTemplate: true,
       templateNameOverride: parsed.name,
@@ -217,8 +217,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       sentBy,
     })
     if (r.error) return res.status(r.blocked ? 403 : 502).json({ error: r.error, code: r.blocked })
-    await markReplied()
-    return res.status(200).json({ success: true, wa_message_id: r.messageId, method: 'template', template: parsed.name, content: preview })
+    return res.status(200).json({ success: true, wa_message_id: r.messageId, method: 'template', template: parsed.name, content: preview, ...(await filed(r.messageId)) })
   }
   // ── End template send path ──
 
@@ -237,7 +236,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       caption: text || undefined,
       mimeType: typeof media_mime_type === 'string' ? media_mime_type.slice(0, 100) : undefined,
       filename: media_filename ? sanitizeDisplayFilename(media_filename) : undefined,
-      contactId: contact_id || null,
+      contactId,
       source: 'live_chat',
       sentBy,
     })
@@ -248,8 +247,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       })
     }
     if (r.error) return res.status(r.blocked ? 403 : 502).json({ error: r.error, code: r.blocked })
-    await markReplied()
-    return res.status(200).json({ success: true, wa_message_id: r.messageId, method: 'media', inWindow: r.inWindow })
+    return res.status(200).json({ success: true, wa_message_id: r.messageId, method: 'media', inWindow: r.inWindow, ...(await filed(r.messageId)) })
   }
   // ── End media send path ──
 
@@ -262,14 +260,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       instanceId: instance.id,
       to: cleanPhone,
       text,
-      contactId: contact_id || null,
+      contactId,
       source: 'live_chat',
       sentBy,
     })
     console.log(`[live_chat] WA_WEB result: msgId=${r.messageId} error=${r.error || 'none'}`)
     if (r.error) return res.status(r.blocked ? 403 : 400).json({ error: r.error, code: r.blocked })
-    await markReplied()
-    return res.status(200).json({ success: true, wa_message_id: r.messageId, method: 'text' })
+    return res.status(200).json({ success: true, wa_message_id: r.messageId, method: 'text', ...(await filed(r.messageId)) })
   }
 
   // Cloud API — check the 24h window for THIS number on THIS instance
@@ -286,15 +283,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       accessToken: instance.access_token,
       to: cleanPhone,
       text,
-      contactId: contact_id || null,
+      contactId,
       source: 'live_chat',
       forceTemplate: false,
       sentBy,
     })
     console.log(`[live_chat] IN_WINDOW result: method=${r.method} msgId=${r.messageId}`)
     if (r.error) return res.status(r.blocked ? 403 : 400).json({ error: r.error, code: r.blocked, inWindow: true })
-    await markReplied()
-    return res.status(200).json({ success: true, wa_message_id: r.messageId, method: 'text', inWindow: true })
+    return res.status(200).json({ success: true, wa_message_id: r.messageId, method: 'text', inWindow: true, ...(await filed(r.messageId)) })
   }
 
   // Outside 24h window — cannot send free text

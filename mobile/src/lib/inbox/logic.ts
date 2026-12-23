@@ -27,10 +27,10 @@ export const CHANNEL_TINT: Record<Channel, { fg: string; bg: string }> = {
   email: { fg: '#5B3FD6', bg: '#F1EEFF' },
 }
 
-/** Channel of an /api/inbox row: channel conversations carry channel + channel_account_id. */
+/** Channel of an /api/inbox row. Without channel_account_id the account was removed: still no WhatsApp conversation. */
 export function channelOf(c: { channel?: string | null; channel_account_id?: string | null; channel_account?: { channel?: string } | null }): Channel {
   const ch = c.channel_account?.channel || c.channel
-  return c.channel_account_id && isChannel(ch) ? ch : 'whatsapp'
+  return isChannel(ch) ? ch : 'whatsapp'
 }
 
 const DAY = 24 * 3600 * 1000

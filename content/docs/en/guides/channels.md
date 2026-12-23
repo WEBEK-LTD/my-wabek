@@ -65,5 +65,6 @@ Quoted text of earlier emails is removed from incoming replies.
 - Closing a conversation from another channel does not send a WhatsApp survey or review request.
 - Team members limited to some WhatsApp numbers do not see channel conversations.
 - Tokens and keys are encrypted and never shown again; pausing an account stops new messages without deleting history.
+- After you remove an account, its conversations stay in the inbox to read, but nobody can reply in them.
 
 See also: [Channels API](/docs/api/channels).

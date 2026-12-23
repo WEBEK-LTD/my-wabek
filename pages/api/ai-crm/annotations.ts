@@ -5,8 +5,8 @@ import { getAllowedInstances } from '@/lib/inbox-access'
 
 /**
  * GET  /api/ai-crm/annotations?message_ids=a,b,… (≤ 200) — transcripts / translations / originals per message
- * POST /api/ai-crm/annotations { wa_message_id, original, original_lang?, translation_lang } — keep the agent's
- *      original text of a reply that was translated before sending
+ * POST /api/ai-crm/annotations { wa_message_id | message_id, original, original_lang?, translation_lang } — keep the
+ *      agent's original text of a reply that was translated before sending (message_id: replies on other channels)
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET' && req.method !== 'POST') { res.setHeader('Allow', 'GET, POST'); return res.status(405).json({ error: 'Method not allowed' }) }
@@ -15,10 +15,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     if (req.method === 'POST') {
       const b = (req.body || {}) as Record<string, unknown>
-      if (typeof b.wa_message_id !== 'string' || !b.wa_message_id || typeof b.original !== 'string' || !b.original.trim() || typeof b.translation_lang !== 'string') {
-        return res.status(400).json({ error: 'wa_message_id, original and translation_lang are required', code: 'invalid_fields' })
+      const waMessageId = typeof b.wa_message_id === 'string' ? b.wa_message_id.slice(0, 200) : ''
+      const messageId = isUuid(b.message_id) ? b.message_id : undefined
+      if ((!waMessageId && !messageId) || typeof b.original !== 'string' || !b.original.trim() || typeof b.translation_lang !== 'string') {
+        return res.status(400).json({ error: 'wa_message_id or message_id, original and translation_lang are required', code: 'invalid_fields' })
       }
-      const ok = await recordOriginal(ctx.ownerId, { waMessageId: b.wa_message_id.slice(0, 200), original: b.original, originalLang: typeof b.original_lang === 'string' ? b.original_lang : null, translationLang: b.translation_lang })
+      const ok = await recordOriginal(ctx.ownerId, { waMessageId, messageId, original: b.original, originalLang: typeof b.original_lang === 'string' ? b.original_lang : null, translationLang: b.translation_lang })
       return res.status(ok ? 200 : 404).json({ ok })
     }
     const ids = String(req.query.message_ids || '').split(',').filter(isUuid).slice(0, 200)

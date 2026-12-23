@@ -9,6 +9,7 @@ import { cn } from '@/components/ui/utils'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/inbox'
 import type { MessageKey as InboxCopyKey } from '@/locales/dashboard/inbox'
+import type { Attachment } from './drafts'
 import type { WindowState } from './utils'
 import { formatBytes } from './utils'
 
@@ -31,7 +32,7 @@ export interface ComposerProps {
   showEmoji: boolean
   onShowEmoji: (v: boolean | ((p: boolean) => boolean)) => void
   // Attachments
-  attachment: { file: File; previewUrl: string | null; type: string; caption: string } | null
+  attachment: Attachment | null
   onAttachmentCaption: (v: string) => void
   fileInputRef: React.RefObject<HTMLInputElement>
   onPickAttachment: (e: React.ChangeEvent<HTMLInputElement>) => void
@@ -50,13 +51,14 @@ export interface ComposerProps {
   onDismissSuggestion: () => void
   /** Optional strip above the AI suggestion (knowledge base answers). */
   kbSuggestions?: React.ReactNode
-  // Unified inbox (lib/channels): channel rules for this conversation.
-  /** Notice above the input (reply window, channel rules). */
+  /** Notice above the input: rules of the channel (lib/channels), or the number the reply goes out from. */
   channelNote?: React.ReactNode
   /** Line under the input (characters left, SMS parts). */
   channelCounter?: React.ReactNode
-  /** Over the channel's text limit / reply not allowed: send is disabled. */
+  /** Over the channel's text limit / reply not allowed / no number to send from: send is disabled. */
   sendBlocked?: boolean
+  /** The same for a file: the text limit does not count. */
+  attachBlocked?: boolean
   /** The channel takes no attachments (SMS). */
   noAttachments?: boolean
 }
@@ -74,6 +76,14 @@ export function Composer(p: ComposerProps) {
     // An exact shortcut match ("/hi") comes first.
     .sort((a, b) => Number((b.shortcut || '').replace(/^\//, '').toLowerCase() === query) - Number((a.shortcut || '').replace(/^\//, '').toLowerCase() === query)), [p.quickReplies, query])
   useEffect(() => { setHi(0) }, [query, qrOpen])
+
+  // The box is as high as its text, also when that comes from a draft or a reply that was not sent.
+  useEffect(() => {
+    const el = p.textareaRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = Math.min(el.scrollHeight, 140) + 'px'
+  }, [p.text]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const pickReply = (r: { id?: string; message: string }) => {
     // Usage counter (sorts the most used replies first); never blocks the composer.
@@ -115,7 +125,7 @@ export function Composer(p: ComposerProps) {
         </div>
       )}
 
-      {/* Channel rules (Instagram / Messenger window, SMS, email) */}
+      {/* Channel rules (Instagram / Messenger window, SMS, email) or the number to reply from */}
       {p.mode === 'reply' && p.channelNote}
 
       {/* Knowledge base answers */}
@@ -210,7 +220,7 @@ export function Composer(p: ComposerProps) {
             </div>
             <Button size="icon-sm" variant="ghost" icon={XMarkIcon} aria-label={t('remove_attachment')} onClick={p.onCancelAttachment} />
           </div>
-          <Button size="sm" fullWidth className="mt-2.5" loading={p.uploadingAttachment} icon={PaperAirplaneIcon} onClick={p.onSendAttachment}>
+          <Button size="sm" fullWidth className="mt-2.5" loading={p.uploadingAttachment} disabled={p.attachBlocked} icon={PaperAirplaneIcon} onClick={p.onSendAttachment}>
             {p.uploadingAttachment ? t('sending') : t('send_attachment', { type: t(typeKey) || p.attachment.type })}
           </Button>
         </div>
@@ -274,11 +284,6 @@ export function Composer(p: ComposerProps) {
           dir="auto"
           style={{ resize: 'none', maxHeight: '140px' }}
           className="min-h-[36px] flex-1 bg-transparent px-2 py-2 text-sm text-ink outline-none placeholder:text-muted/80"
-          onInput={e => {
-            const el = e.currentTarget
-            el.style.height = 'auto'
-            el.style.height = Math.min(el.scrollHeight, 140) + 'px'
-          }}
         />
         {isNote ? (
           <Button size="sm" variant="dark" loading={p.savingNote} disabled={!p.text.trim()} onClick={p.onAddNote} className="h-9 shrink-0">

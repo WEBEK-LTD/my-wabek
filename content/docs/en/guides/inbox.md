@@ -21,6 +21,8 @@ If you have more than one number, each number has its own inbox. Pick the number
 3. To attach a file, click the attachment button. The maximum file size is **16 MB**.
 4. Click **Send**.
 
+What you type, an internal note or a file you chose stays with its conversation: open another one, and it is still there when you come back.
+
 > **Note:** On Cloud API numbers, if the customer is outside the 24-hour window, free text is not sent and you see "Outside 24h window — customer must message first". Wait for the customer to message you, or reach them with an approved template. See [24-hour window](/docs/getting-started/messaging-window).
 
 ### Sending an approved template
@@ -30,6 +32,10 @@ When the 24-hour window of a Cloud API number is closed, click **Templates** abo
 - A template that starts with an image, a video or a document needs the file: choose it (JPG or PNG up to 5 MB, MP4 or PDF), or paste a public `https://` link to it.
 - A variable in the header, and the end of a button's link when it changes with every message, each have their own field.
 - Templates that need a map location, a code to copy, a form, catalog products or several cards stay in the list with the reason, but cannot be sent from the inbox.
+
+### When the number is not connected
+
+A reply goes out from the number the customer wrote to. If that number is disconnected or was removed, nothing is sent and a notice above the text box says so. Reconnect the number from the notice, or choose another of your numbers to send from. The customer then gets your message in the chat with that number, and the conversation continues there.
 
 ## Organizing conversations
 

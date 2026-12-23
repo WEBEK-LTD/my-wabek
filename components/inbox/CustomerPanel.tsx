@@ -30,6 +30,9 @@ export interface CustomerPanelProps {
   readOnly?: boolean
   onUpdate: (updates: Record<string, unknown>) => void
   onClose: () => void
+  /** Number products go out from (see InboxCommercePanel), and where they were filed. */
+  sendFrom?: string | null
+  onProductsSent?: (r: { conversation_id?: string | null }) => void
   /** Unified inbox: open (or load) another conversation of this contact, e.g. one started on SMS / email. */
   onOpenConversation?: (conversationId: string, contactId: string) => void
   className?: string
@@ -225,7 +228,7 @@ export function CustomerPanel(p: CustomerPanelProps) {
         <ConversationTickets conversationId={p.conv.id} instanceId={p.conv.instance_id}
           contact={p.conv.contact_id ? { id: p.conv.contact_id, name: p.contact?.name ?? p.conv.contacts?.name ?? null, phone: p.contact?.phone ?? p.conv.contacts?.phone ?? '' } : null} />
         {/* Commerce (CRM): orders, new order, send products */}
-        <InboxCommercePanel contactId={contact.id} phone={contact.phone} name={contact.name} instanceId={p.conv.instance_id} readOnly={ro} />
+        <InboxCommercePanel contactId={contact.id} phone={contact.phone} name={contact.name} instanceId={p.conv.instance_id} sendFrom={p.sendFrom} onSent={p.onProductsSent} readOnly={ro} />
 
         {!ro && (
           <div className="flex flex-col gap-2 px-5 py-4">

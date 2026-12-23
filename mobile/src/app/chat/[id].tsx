@@ -51,7 +51,8 @@ export default function Chat() {
 
   // Channel conversations (Instagram / Messenger / Telegram / SMS / email) have no WhatsApp number;
   // contacts first met there carry a placeholder phone ("x-…") that is never shown or dialled.
-  const channelConv = !!conv?.channel_account_id
+  const channel = conv ? channelOf(conv) : 'whatsapp'
+  const channelConv = channel !== 'whatsapp'
   const rawPhone = conv?.contacts?.phone || ''
   const phone = /^x-[a-z]{2,3}-/.test(rawPhone) ? '' : rawPhone
   const contactName = conv?.contacts?.name || conv?.channel_identity?.display_name || (conv?.channel_identity?.username ? `@${conv.channel_identity.username}` : '') || phone || ''
@@ -111,7 +112,7 @@ export default function Chat() {
   const load = useCallback(async () => {
     if (!conv) return
     try {
-      const r = await api<{ messages: Message[] }>('/api/whatsapp/messages', { query: { contact_id: conv.contact_id, ...(conv.channel_account_id ? { channel_account_id: conv.channel_account_id } : { instance_id: conv.instance_id || undefined }), limit } })
+      const r = await api<{ messages: Message[] }>('/api/whatsapp/messages', { query: { contact_id: conv.contact_id, channel: conv.channel || undefined, ...(conv.channel_account_id ? { channel_account_id: conv.channel_account_id } : { instance_id: conv.instance_id || undefined }), limit } })
       setMessages(prev => {
         const pending = (prev || []).filter(m => m.local)
         return [...(r.messages || []), ...pending.filter(p => !(r.messages || []).some(m => m.content === p.content && m.direction === 'outbound' && Math.abs(new Date(m.created_at).getTime() - new Date(p.created_at).getTime()) < 120000))]
@@ -154,10 +155,10 @@ export default function Chat() {
   }, [lastInboundId, markRead])
   const cloud = isCloud(instance)
   const windowClosed = !channelConv && cloud && (!lastInbound || Date.now() - new Date(lastInbound.created_at).getTime() > DAY)
-  const numberDown = !channelConv && !!instance && !isConnected(instance.status)
+  // Nothing can be sent: the chat's number is not connected, or the number / channel account was removed.
+  const numberDown = !!conv && (channelConv ? !conv.channel_account_id : !conv.instance_id || (!!instance && !isConnected(instance.status)))
   // Instagram / Messenger / Telegram / SMS / email: per-channel limits and Meta's reply window.
-  const channel = conv ? channelOf(conv) : 'whatsapp'
-  const chState = channelConv ? composerState(channel, text, lastInbound?.created_at) : null
+  const chState = channelConv && !numberDown ? composerState(channel, text, lastInbound?.created_at) : null
   const chBlocked = !!chState?.blocked
   const subject = channel === 'email' ? threadSubject(messages || []) : null
 
@@ -440,7 +441,7 @@ export default function Chat() {
         {numberDown ? (
           <View style={{ marginHorizontal: 12, marginBottom: 6, padding: 10, borderRadius: 14, backgroundColor: C.dangerBg, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Icon name="unlink" size={16} color={C.danger} />
-            <T size={12.5} color={C.danger} style={{ flex: 1 }}>{t('no_number_for_chat')}</T>
+            <T size={12.5} color={C.danger} style={{ flex: 1 }}>{channelConv ? ti('ib_err_account_disabled') : t('no_number_for_chat')}</T>
           </View>
         ) : null}
 
@@ -472,7 +473,7 @@ export default function Chat() {
           </View>
         ) : (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 12, paddingBottom: 6 }}>
-            {ai.suggest && !chBlocked ? (
+            {ai.suggest && !chBlocked && !numberDown ? (
               <Pressable accessibilityRole="button" onPress={suggest} disabled={suggesting} style={{ height: 34, paddingHorizontal: 10, borderRadius: 17, backgroundColor: C.surface, borderWidth: 1, borderColor: '#BFE6DF', flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Icon name="sparkle" size={13} color={C.chipInk} stroke={2.2} />
                 <T w="semibold" size={12} color={C.chipInk}>{suggesting ? t('ai_thinking') : t('suggest_reply')}</T>
