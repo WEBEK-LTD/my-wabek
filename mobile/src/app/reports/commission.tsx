@@ -1,4 +1,5 @@
 // The signed-in person's commission statement (GET /api/reports/commissions/statement — allow_sales_goals, own data).
+// Without dates the server takes the current month in the account's time zone.
 import React, { useState } from 'react'
 import { View } from 'react-native'
 import { useI18n } from '@/i18n'
@@ -12,24 +13,20 @@ import { AreaScreen, Grid, Kpi } from '@/components/SalesKit'
 
 interface Statement {
   range: { from: string; to: string }; currency: string
-  statement: { plan_name: string | null; total_value: number; total_commission: number; effective_rate: number | null; lines: { id: string; title: string; closed_at: string | null; value: number; commission: number; detail: string }[] }
-  payout: { amount: number; currency: string; paid_at: string } | null
+  statement: {
+    plan_name: string | null; total_value: number; total_commission: number; effective_rate: number | null; open: { commission: number }
+    lines: { id: string; title: string; closed_at: string | null; value: number; commission: number; detail: string }[]
+  }
+  payouts: { id: string; amount: number; currency: string; paid_at: string }[]
 }
 type Period = 'this' | 'last'
-
-function monthRange(which: Period, now = new Date()) {
-  const y = now.getFullYear(), m = now.getMonth() - (which === 'last' ? 1 : 0)
-  const start = new Date(y, m, 1), end = new Date(y, m + 1, 0)
-  const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-  return { from: iso(start), to: iso(end) }
-}
 
 export default function Commission() {
   const { fmtDate, fmtNumber } = useI18n()
   const st = useSalesT()
   const money = useMoney()
   const [period, setPeriod] = useState<Period>('this')
-  const r = useApi<Statement>('/api/reports/commissions/statement', { query: monthRange(period) })
+  const r = useApi<Statement>('/api/reports/commissions/statement', { query: period === 'last' ? { preset: 'last_month' } : {} })
   const d = r.data
   const s = d?.statement
   const m = (v: number) => money(v, d?.currency)
@@ -46,7 +43,8 @@ export default function Commission() {
             <Kpi label={st('rp_rate')} value={s.effective_rate == null ? '—' : `${fmtNumber(Math.round(s.effective_rate * 10) / 10)}%`} />
             <Kpi label={st('rp_deals_won')} value={fmtNumber(s.lines.length)} />
           </Grid>
-          {d?.payout ? <Badge tone="success" dot label={st('rp_paid_on', { date: fmtDate(d.payout.paid_at), amount: money(d.payout.amount, d.payout.currency) })} /> : null}
+          {d?.payouts.map(p => <Badge key={p.id} tone="success" dot label={st('rp_paid_on', { date: fmtDate(p.paid_at), amount: money(p.amount, p.currency) })} />)}
+          {d?.payouts.length && s.open.commission > 0 ? <Badge tone="warning" dot label={st('rp_open', { amount: m(s.open.commission) })} /> : null}
           {!s.plan_name ? <T size={13} color={C.muted}>{st('rp_no_plan')}</T> : null}
           <Card>
             <CardTitle>{st('rp_lines')}</CardTitle>

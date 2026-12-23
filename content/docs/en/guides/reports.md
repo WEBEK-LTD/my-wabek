@@ -249,7 +249,9 @@ Example with the tiers "from 0: 2%" and "from 10,000: 5%" and 15,000 won in the 
 
 For **per product**, the newest accepted quote of the deal is used, and names are compared ignoring case and extra spaces.
 
-The **statement** lists a member's won deals in the period (default: this month) with the rule and the commission of each, the total and the effective rate. Deals in a currency without an exchange rate are left out, and a notice counts them. The owner or an admin clicks **Mark as paid** to record the payout (and can undo it). Every member can see their own statement.
+The **statement** lists a member's won deals of a calendar month (this month or last month, in the account's time zone) with the rule and the commission of each, the total and the effective rate. Deals in a currency without an exchange rate are left out, and a notice counts them. Every member can see their own statement.
+
+The owner or an admin clicks **Mark as paid** to record a payout of the deals that are still open (and can undo it). A deal is paid once: deals won after a payout stay under **Still to pay** and go into the next payout, and paid deals keep the numbers they were paid with. With tiers, the open deals earn what the month's total earns on top of the part already paid.
 
 ## 6. Report settings
 
