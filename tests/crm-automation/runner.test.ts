@@ -3,10 +3,7 @@ import { after, before, beforeEach, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createClient } from '@supabase/supabase-js'
 import { startFakeDb, type FakeDb, type Row } from '../governance/fake-postgrest'
-import * as wa from '../../lib/wa-smart-send'
-import { executeRule, scanTimeTriggers, type RuleRow } from '../../lib/crm-automation/engine'
-import { runDueSteps } from '../../lib/crm-automation/sequences'
-import { sendToContact } from '../../lib/crm-automation/send'
+import type { RuleRow } from '../../lib/crm-automation/engine'
 import type { AutomationPlan } from '../../lib/crm-automation/plan-fields'
 import type { DB } from '../../lib/crm-automation/server'
 
@@ -24,6 +21,10 @@ const number = (n: number, owner: string) => ({ id: id(n), user_id: owner, statu
 const contact = (n: number, owner: string) => ({ id: id(n), user_id: owner, phone: `2010000000${n}`, name: `Contact ${n}`, tags: [], variables: {}, opted_out: false, is_blocked: false })
 
 describe('automation runner', () => {
+  let executeRule: typeof import('../../lib/crm-automation/engine').executeRule
+  let scanTimeTriggers: typeof import('../../lib/crm-automation/engine').scanTimeTriggers
+  let runDueSteps: typeof import('../../lib/crm-automation/sequences').runDueSteps
+  let sendToContact: typeof import('../../lib/crm-automation/send').sendToContact
   const empty = (): Record<string, Row[]> => ({
     users: [], team_members: [], contacts: [], messages: [], whatsapp_instances: [],
     crm_sequences: [], crm_sequence_steps: [], crm_sequence_enrollments: [], crm_sequence_deliveries: [],
@@ -38,6 +39,11 @@ describe('automation runner', () => {
     fake = await startFakeDb(tables, { unique: { crm_automation_runs: ['rule_id', 'dedupe_key'] } })
     process.env.NEXT_PUBLIC_SUPABASE_URL = fake.url
     process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test'
+    // Loaded only now: lib/supabase reads the address when it is loaded.
+    ;({ executeRule, scanTimeTriggers } = await import('../../lib/crm-automation/engine'))
+    ;({ runDueSteps } = await import('../../lib/crm-automation/sequences'))
+    ;({ sendToContact } = await import('../../lib/crm-automation/send'))
+    const wa = await import('../../lib/wa-smart-send')
     db = createClient(fake.url, 'service-role-test', { auth: { persistSession: false, autoRefreshToken: false } }) as unknown as DB
     Object.defineProperty(wa, 'smartSendWAWeb', {
       value: async (p: { userId: string; instanceId: string; to: string; contactId: string; source: string }) => {
