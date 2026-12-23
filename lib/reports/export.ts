@@ -1,6 +1,7 @@
 // CSV / XLSX export of the sales report (#39). Server-only.
 import type { SalesReport } from './data'
 import { toCsv, csvCell, type Col, type Row } from './core/bi'
+import { ignoredFilters, type MetricKey } from './core/widgets'
 
 export const EXPORT_SECTIONS = ['summary', 'series', 'pipeline', 'forecast', 'lost_reasons', 'funnel', 'velocity', 'by_source', 'by_owner', 'by_product', 'agents'] as const
 export type ExportSection = (typeof EXPORT_SECTIONS)[number]
@@ -8,14 +9,24 @@ export const BASIC_SECTIONS: ExportSection[] = ['summary', 'series', 'pipeline',
 
 const c = (name: string, type: Col['type'] = 'string'): Col => ({ name, type, label: name })
 
+interface Table { title: string; cols: Col[]; rows: Row[] }
+
+const FILTER_NAMES = { pipeline_id: 'pipeline', owner_id: 'owner', source: 'source' } as const
+/** Adds a column that names the chosen filters a figure does not follow, when there are any. */
+function noted(r: SalesReport, t: Table, metricOf: (row: Row) => MetricKey, which = ''): Table {
+  const names = t.rows.map(row => ignoredFilters(metricOf(row), r.filters).map(k => FILTER_NAMES[k]).join(', '))
+  if (!names.some(Boolean)) return t
+  return { ...t, cols: [...t.cols, c('not_filtered_by')], rows: t.rows.map((row, i) => ({ ...row, not_filtered_by: names[i] && names[i] + which })) }
+}
+
 /** Rows of one section (null when the report has no such section). */
-export function sectionTable(r: SalesReport, s: ExportSection): { title: string; cols: Col[]; rows: Row[] } | null {
+export function sectionTable(r: SalesReport, s: ExportSection): Table | null {
   const cur = r.currency
   switch (s) {
-    case 'summary': return {
+    case 'summary': return noted(r, {
       title: 'Summary', cols: [c('metric'), c('value', 'number'), c('previous', 'number'), c('change_pct', 'number'), c('currency')],
       rows: Object.entries(r.kpis).map(([k, v]) => ({ metric: k, value: v.value, previous: v.prev, change_pct: v.change, currency: ['revenue', 'avg_deal', 'pipeline_value', 'weighted_forecast', 'orders_revenue'].includes(k) ? cur : '' })),
-    }
+    }, row => row.metric as MetricKey)
     case 'series': return {
       title: 'Revenue by period', cols: [c('period', 'date'), c('revenue', 'number'), c('deals_won', 'number'), c('deals_created', 'number'), c('currency')],
       rows: r.series.map(x => ({ period: x.bucket, revenue: x.value, deals_won: x.won, deals_created: x.created, currency: cur })),
@@ -33,8 +44,9 @@ export function sectionTable(r: SalesReport, s: ExportSection): { title: string;
       rows: r.win.lost_reasons.map(x => ({ reason: x.reason || '(none)', deals: x.count, value: x.value, currency: cur })),
     }
     case 'funnel': return r.funnel ? {
-      title: 'Stage conversion', cols: [c('stage'), c('reached', 'number'), c('conversion_pct', 'number')],
-      rows: [...r.funnel.steps.map(x => ({ stage: x.name, reached: x.reached, conversion_pct: x.conversion })), { stage: 'Won', reached: r.funnel.won, conversion_pct: r.funnel.win_conversion }],
+      title: 'Stage conversion', cols: [c('stage'), c('reached', 'number'), c('conversion_pct', 'number'), c('pipeline')],
+      rows: [...r.funnel.steps.map(x => ({ stage: x.name, reached: x.reached, conversion_pct: x.conversion })), { stage: 'Won', reached: r.funnel.won, conversion_pct: r.funnel.win_conversion }]
+        .map(x => ({ ...x, pipeline: r.options.pipelines.find(p => p.id === r.funnel!.pipeline_id)?.name || '' })),
     } : null
     case 'velocity': return r.velocity ? {
       title: 'Stage velocity', cols: [c('stage'), c('avg_days', 'number'), c('median_days', 'number'), c('stage_exits', 'number'), c('open_now', 'number'), c('open_avg_age_days', 'number')],
@@ -48,14 +60,14 @@ export function sectionTable(r: SalesReport, s: ExportSection): { title: string;
       title: 'Revenue by owner', cols: [c('owner'), c('deals_won', 'number'), c('revenue', 'number'), c('currency')],
       rows: r.by_owner.map(x => ({ owner: x.name || '(unassigned)', deals_won: x.count, revenue: x.value, currency: cur })),
     } : null
-    case 'by_product': return r.by_product ? {
+    case 'by_product': return r.by_product ? noted(r, {
       title: 'Revenue by product', cols: [c('product'), c('quantity', 'number'), c('revenue', 'number'), c('currency')],
       rows: r.by_product.map(x => ({ product: x.name, quantity: x.quantity, revenue: x.value, currency: cur })),
-    } : null
-    case 'agents': return r.agents ? {
+    }, () => 'revenue_by_product') : null
+    case 'agents': return r.agents ? noted(r, {
       title: 'Agents', cols: [c('member'), c('messages_sent', 'number'), c('conversations', 'number'), c('avg_response_min', 'number'), c('median_response_min', 'number'), c('deals_won', 'number'), c('revenue', 'number'), c('csat_avg', 'number'), c('csat_pct', 'number'), c('currency')],
       rows: r.agents.map(x => ({ member: x.name, messages_sent: x.messages_sent, conversations: x.conversations, avg_response_min: x.avg_response_min, median_response_min: x.median_response_min, deals_won: x.deals_won, revenue: x.revenue, csat_avg: x.csat_avg, csat_pct: x.csat_pct, currency: cur })),
-    } : null
+    }, () => 'conversations', ' (messages, conversations, response, csat)') : null
   }
 }
 

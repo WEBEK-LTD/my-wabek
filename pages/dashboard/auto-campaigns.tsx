@@ -6,7 +6,7 @@ import { ArrowPathIcon, CakeIcon, CalendarDaysIcon, ClockIcon, Cog6ToothIcon, He
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
 import { Badge, Button, Card, Field, Input, Modal, PageHeader, Select, Skeleton, Switch, cn } from '@/components/ui'
-import { GrowthLoadState, LangTextEditor, SectionHeader, ViewOnlyNote, growthError, useGrowthSettings } from '@/components/growth/shared'
+import { GrowthLoadState, LangTextEditor, NumberInput, SectionHeader, ViewOnlyNote, growthError, useGrowthSettings } from '@/components/growth/shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/growth/auto-campaigns'
 import common from '@/locales/dashboard/growth/common'
@@ -131,7 +131,7 @@ function EditModal({ camp, defaults, onClose }: { camp: Camp | null; defaults: R
         <Field label={t('f_hour')}>
           <Select value={f.send_hour} onChange={e => set({ send_hour: Number(e.target.value) })} options={Array.from({ length: 24 }, (_, h) => ({ value: h, label: `${String(h).padStart(2, '0')}:00` }))} />
         </Field>
-        <Field label={t('f_max')}><Input type="number" dir="ltr" min={1} max={2000} value={f.max_per_run} onChange={e => set({ max_per_run: Number(e.target.value) || 1 })} /></Field>
+        <Field label={t('f_max')}><NumberInput min={1} max={2000} value={f.max_per_run} onChange={max_per_run => set({ max_per_run })} /></Field>
         {k !== 'winback' && (
           <Field label={t('f_field')} hint={t(k === 'birthday' ? 'f_field_hint_birthday' : 'f_field_hint_renewal')} className="sm:col-span-2">
             <Input dir="ltr" value={f.field} onChange={e => set({ field: e.target.value.replace(/[^\w.-]/g, '') })} />
@@ -140,7 +140,7 @@ function EditModal({ camp, defaults, onClose }: { camp: Camp | null; defaults: R
         {k === 'renewal' && <Field label={t('f_days_before')} hint={t('f_days_before_hint')}><Input dir="ltr" value={days} onChange={e => setDays(e.target.value)} /></Field>}
         {k === 'winback' && (
           <>
-            <Field label={t('f_inactive')}><Input type="number" dir="ltr" min={7} max={730} value={f.inactive_days} onChange={e => set({ inactive_days: Number(e.target.value) || 60 })} /></Field>
+            <Field label={t('f_inactive')}><NumberInput min={7} max={730} value={f.inactive_days} onChange={inactive_days => set({ inactive_days })} /></Field>
             <Field label={t('f_basis')}><Select value={f.basis} onChange={e => set({ basis: e.target.value as 'order' | 'message' })} options={[{ value: 'order', label: t('basis_order') }, { value: 'message', label: t('basis_message') }]} /></Field>
           </>
         )}
@@ -151,7 +151,7 @@ function EditModal({ camp, defaults, onClose }: { camp: Camp | null; defaults: R
               <div className="grid gap-3 sm:grid-cols-3">
                 <Field label={t('f_value')}><Select value={f.coupon.discount_type} onChange={e => set({ coupon: { ...f.coupon, discount_type: e.target.value as 'percent' | 'fixed' } })} options={[{ value: 'percent', label: t('t_percent') }, { value: 'fixed', label: t('t_fixed') }]} /></Field>
                 <Field label={<span className="sr-only">{t('f_value')}</span>}><Input type="number" dir="ltr" min={0} step="any" aria-label={t('f_value')} value={f.coupon.discount_value} onChange={e => set({ coupon: { ...f.coupon, discount_value: Number(e.target.value) || 0 } })} /></Field>
-                <Field label={t('f_valid')}><Input type="number" dir="ltr" min={1} max={365} value={f.coupon.valid_days} onChange={e => set({ coupon: { ...f.coupon, valid_days: Number(e.target.value) || 14 } })} /></Field>
+                <Field label={t('f_valid')}><NumberInput min={1} max={365} value={f.coupon.valid_days} onChange={valid_days => set({ coupon: { ...f.coupon, valid_days } })} /></Field>
               </div>
             )}
           </div>

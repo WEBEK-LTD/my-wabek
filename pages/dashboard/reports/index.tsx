@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useQuery } from 'react-query'
 import axios from 'axios'
@@ -11,12 +11,13 @@ import DashboardLayout from '@/components/layout/DashboardLayout'
 import { Badge, Card, CardHeader, Dropdown, EmptyState, PageHeader, Skeleton, StatCard, Table, TBody, TD, TH, THead, TR, Tabs, cn } from '@/components/ui'
 import { Columns, Funnel, HBars, Pie } from '@/components/reports/charts'
 import {
-  DEFAULT_FILTERS, ErrorCard, Filters, LockedCard, SectionNote, filterParams, useBucketLabel, useFmt, useSourceLabel, type FilterState,
+  DEFAULT_FILTERS, ErrorCard, FilterNote, Filters, LockedCard, SectionNote, errorCode, filterParams, useBucketLabel, useFilterNames, useFmt, useSourceLabel, type FilterState,
 } from '@/components/reports/shared'
 import { downloadBlob } from '@/components/analytics/format'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/reports/sales'
 import common from '@/locales/dashboard/reports/common'
+import { ignoredFilters } from '@/lib/reports/core/widgets'
 import type { SalesReport } from '@/lib/reports/data'
 
 interface Resp { report: SalesReport; access: { advanced: boolean; dashboards: boolean; goals: boolean; bi: boolean } }
@@ -38,6 +39,7 @@ export default function SalesReportsPage() {
   const f = useFmt()
   const sourceLabel = useSourceLabel()
   const bucketLabel = useBucketLabel()
+  const filterNames = useFilterNames()
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS)
   const [tab, setTab] = useState<TabId>('overview')
   const [exporting, setExporting] = useState(false)
@@ -48,7 +50,14 @@ export default function SalesReportsPage() {
     retry: (n, e) => n < 1 && ![401, 403, 503].includes(Number((e as { response?: { status?: number } })?.response?.status)),
   })
   const r = q.data?.report
-  const advanced = !!q.data?.access.advanced
+  // The last answer keeps the filters complete when the report of a new choice fails to load.
+  const last = useRef<Resp>()
+  if (q.data) last.current = q.data
+  const options = last.current?.report.options
+  const advanced = !!last.current?.access.advanced
+  const failed = q.isError && !r
+  const blocked = failed && ['plan_feature', 'member_forbidden', 'not_migrated'].includes(errorCode(q.error))
+  const view = failed ? null : tab
   const cur = r?.currency || 'USD'
   const k = r?.kpis
   const loading = q.isLoading || !r
@@ -73,6 +82,9 @@ export default function SalesReportsPage() {
   })) : []), [r, cur]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const forecastLabel = (m: string) => (m === 'overdue' ? tc('month_overdue') : m === 'later' ? tc('month_later') : m === 'none' ? tc('month_none') : bucketLabel(m, 'month'))
+  const teamIgnores = ignoredFilters('conversations', r?.filters || {})
+  const funnelIn = r && r.options.pipelines.length > 1 && r.options.pipelines.find(p => p.id === r.funnel?.pipeline_id)?.name
+  const cannotExport = !r || !ready
   const empty = r && !r.pipeline.open_count && !r.win.won && !r.win.lost && !(k?.new_deals.value)
 
   const tabs = [
@@ -91,20 +103,20 @@ export default function SalesReportsPage() {
               triggerClassName="h-9 border border-line-strong bg-surface px-3.5 text-[13px] font-medium text-ink hover:bg-surface-2"
               trigger={<><ArrowDownTrayIcon className="h-4 w-4" aria-hidden="true" />{exporting ? t('exporting') : t('export')}</>}
               items={[
-                { label: t('export_xlsx'), icon: TableCellsIcon, onClick: () => { void exportFile('xlsx') }, disabled: !r || !advanced, hint: advanced ? undefined : tc('advanced_only') },
-                { label: t('export_csv_summary'), icon: ArrowDownTrayIcon, onClick: () => { void exportFile('csv', 'summary') }, disabled: !r, divider: true },
-                { label: t('export_csv_series'), icon: ArrowDownTrayIcon, onClick: () => { void exportFile('csv', 'series') }, disabled: !r },
-                { label: t('export_csv_pipeline'), icon: ArrowDownTrayIcon, onClick: () => { void exportFile('csv', 'pipeline') }, disabled: !r },
-                { label: t('export_csv_lost'), icon: ArrowDownTrayIcon, onClick: () => { void exportFile('csv', 'lost_reasons') }, disabled: !r },
-                { label: t('export_csv_agents'), icon: ArrowDownTrayIcon, onClick: () => { void exportFile('csv', 'agents') }, disabled: !r || !advanced, hint: advanced ? undefined : tc('advanced_only') },
+                { label: t('export_xlsx'), icon: TableCellsIcon, onClick: () => { void exportFile('xlsx') }, disabled: cannotExport || !advanced, hint: advanced ? undefined : tc('advanced_only') },
+                { label: t('export_csv_summary'), icon: ArrowDownTrayIcon, onClick: () => { void exportFile('csv', 'summary') }, disabled: cannotExport, divider: true },
+                { label: t('export_csv_series'), icon: ArrowDownTrayIcon, onClick: () => { void exportFile('csv', 'series') }, disabled: cannotExport },
+                { label: t('export_csv_pipeline'), icon: ArrowDownTrayIcon, onClick: () => { void exportFile('csv', 'pipeline') }, disabled: cannotExport },
+                { label: t('export_csv_lost'), icon: ArrowDownTrayIcon, onClick: () => { void exportFile('csv', 'lost_reasons') }, disabled: cannotExport },
+                { label: t('export_csv_agents'), icon: ArrowDownTrayIcon, onClick: () => { void exportFile('csv', 'agents') }, disabled: cannotExport || !advanced, hint: advanced ? undefined : tc('advanced_only') },
               ]} />
           )} />
 
-        {q.isError && !r ? <ErrorCard error={q.error} onRetry={() => q.refetch()} lockedTitle={t('locked_title')} lockedDescription={t('locked_desc')} /> : (
+        {blocked ? <ErrorCard error={q.error} onRetry={() => q.refetch()} lockedTitle={t('locked_title')} lockedDescription={t('locked_desc')} /> : (
           <>
             <Card padding="sm" className="sm:p-5">
               <Filters value={filters} onChange={setFilters} advanced={advanced}
-                pipelines={r?.options.pipelines || []} members={r?.options.members || []} sources={r?.options.sources || []} />
+                pipelines={options?.pipelines || []} members={options?.members || []} sources={options?.sources || []} />
               {r && (
                 <p className="mt-3 text-xs text-muted">
                   {t('period_line', { from: fmtDate(`${r.range.from}T12:00:00`), to: fmtDate(`${r.range.to}T12:00:00`) })}
@@ -114,11 +126,12 @@ export default function SalesReportsPage() {
               )}
             </Card>
 
-            <Tabs value={tab} onChange={v => setTab(v as TabId)} tabs={tabs} aria-label={t('tabs_aria')} idPrefix="rpt" />
+            {failed ? <ErrorCard error={q.error} onRetry={() => q.refetch()} />
+              : <Tabs value={tab} onChange={v => setTab(v as TabId)} tabs={tabs} aria-label={t('tabs_aria')} idPrefix="rpt" />}
 
             {r && r.unconverted > 0 && <SectionNote>{tc('unconverted', { n: f.num(r.unconverted) })}</SectionNote>}
 
-            {tab === 'overview' && (
+            {view === 'overview' && (
               <div id="rpt-panel-overview" role="tabpanel" aria-labelledby="rpt-tab-overview" className="flex flex-col gap-6">
                 <div className="grid grid-cols-1 gap-3 min-[460px]:grid-cols-2 sm:gap-3.5 lg:grid-cols-3">
                   <StatCard loading={loading} label={t('k_revenue')} icon={CurrencyDollarIcon} value={f.money(k?.revenue.value, cur, true)} trend={trend(k?.revenue)} trendLabel={trendLabel}
@@ -202,9 +215,9 @@ export default function SalesReportsPage() {
                         <CardHeader className="!px-0 !pt-0" title={t('cycle_title')} icon={ClockIcon} />
                         <dl className="mt-3 grid grid-cols-2 gap-4">
                           <div><dt className="text-xs text-muted">{t('cycle_avg')}</dt><dd className="tabular mt-1 text-2xl font-bold text-ink">{loading ? <Skeleton className="h-8 w-16" /> : f.days(k?.sales_cycle.value)}</dd></div>
-                          <div><dt className="text-xs text-muted">{t('k_orders_revenue')}</dt><dd className="tabular mt-1 text-2xl font-bold text-ink">{loading ? <Skeleton className="h-8 w-20" /> : f.money(k?.orders_revenue.value, cur, true)}</dd></div>
-                          <div><dt className="text-xs text-muted">{t('k_open_tasks')}</dt><dd className="tabular mt-1 text-lg font-semibold text-ink">{f.num(k?.open_tasks.value ?? 0)}</dd></div>
-                          <div><dt className="text-xs text-muted">{t('k_overdue_tasks')}</dt><dd className={cn('tabular mt-1 text-lg font-semibold', (k?.overdue_tasks.value || 0) > 0 ? 'text-danger' : 'text-ink')}>{f.num(k?.overdue_tasks.value ?? 0)}</dd></div>
+                          <div><dt className="text-xs text-muted">{t('k_orders_revenue')}</dt><dd className="tabular mt-1 text-2xl font-bold text-ink">{loading ? <Skeleton className="h-8 w-20" /> : f.money(k?.orders_revenue.value, cur, true)}<FilterNote metric="orders_revenue" filters={r?.filters} /></dd></div>
+                          <div><dt className="text-xs text-muted">{t('k_open_tasks')}</dt><dd className="tabular mt-1 text-lg font-semibold text-ink">{f.num(k?.open_tasks.value ?? 0)}<FilterNote metric="open_tasks" filters={r?.filters} /></dd></div>
+                          <div><dt className="text-xs text-muted">{t('k_overdue_tasks')}</dt><dd className={cn('tabular mt-1 text-lg font-semibold', (k?.overdue_tasks.value || 0) > 0 ? 'text-danger' : 'text-ink')}>{f.num(k?.overdue_tasks.value ?? 0)}<FilterNote metric="overdue_tasks" filters={r?.filters} /></dd></div>
                         </dl>
                         {!advanced && <p className="mt-4 border-t border-line-soft pt-3 text-xs text-muted">{t('cycle_locked')}</p>}
                       </Card>
@@ -216,10 +229,10 @@ export default function SalesReportsPage() {
 
             {tab !== 'overview' && !advanced && !loading && <LockedCard title={t('locked_title')} description={t('locked_desc')} />}
 
-            {tab === 'pipeline' && (advanced || loading) && (
+            {view === 'pipeline' && (advanced || loading) && (
               <div id="rpt-panel-pipeline" role="tabpanel" aria-labelledby="rpt-tab-pipeline" className="grid items-start gap-5 lg:grid-cols-2">
                 <Card>
-                  <CardHeader className="!px-0 !pt-0" title={t('funnel_title')} subtitle={t('funnel_sub')} icon={FunnelIcon} />
+                  <CardHeader className="!px-0 !pt-0" title={t('funnel_title')} subtitle={[t('funnel_sub'), funnelIn].filter(Boolean).join(' · ')} icon={FunnelIcon} />
                   <div className="mt-3">
                     {loading ? <Skeleton className="h-56" /> : !r.funnel || r.funnel.total === 0 ? (
                       <p className="py-6 text-center text-sm text-muted">{t('funnel_empty')}</p>
@@ -256,7 +269,7 @@ export default function SalesReportsPage() {
               </div>
             )}
 
-            {tab === 'revenue' && (advanced || loading) && (
+            {view === 'revenue' && (advanced || loading) && (
               <div id="rpt-panel-revenue" role="tabpanel" aria-labelledby="rpt-tab-revenue" className="grid items-start gap-5 lg:grid-cols-2">
                 <Card>
                   <CardHeader className="!px-0 !pt-0" title={t('by_source_title')} subtitle={t('by_source_sub')} icon={ChartPieIcon}
@@ -280,6 +293,7 @@ export default function SalesReportsPage() {
                 <Card className="lg:col-span-2">
                   <CardHeader className="!px-0 !pt-0" title={t('by_product_title')} subtitle={t('by_product_sub')} icon={ShoppingCartIcon}
                     action={<Link href="/dashboard/commerce/reports" className="inline-flex items-center gap-1 text-xs font-medium text-link">{t('rel_commerce')}<ArrowTopRightOnSquareIcon className="h-3.5 w-3.5 rtl:-scale-x-100" aria-hidden="true" /></Link>} />
+                  <FilterNote metric="revenue_by_product" filters={r?.filters} />
                   <div className="mt-3">
                     {loading ? <Skeleton className="h-40" /> : !(r.by_product || []).length ? <p className="py-6 text-center text-sm text-muted">{t('by_product_empty')}</p> : (
                       <HBars ranked items={(r.by_product || []).slice(0, 12).map(x => ({ key: x.key, label: x.name, value: x.value, display: f.money(x.value, cur, true), sub: t('qty_n', { n: f.num(x.quantity) }) }))} />
@@ -289,8 +303,9 @@ export default function SalesReportsPage() {
               </div>
             )}
 
-            {tab === 'team' && (advanced || loading) && (
+            {view === 'team' && (advanced || loading) && (
               <div id="rpt-panel-team" role="tabpanel" aria-labelledby="rpt-tab-team" className="flex flex-col gap-5">
+                {teamIgnores.length > 0 && <p className="text-sm text-muted">{t('team_not_filtered', { filters: filterNames(teamIgnores) })}</p>}
                 <div className="grid grid-cols-1 gap-3 min-[460px]:grid-cols-2 sm:gap-3.5 lg:grid-cols-4">
                   <StatCard loading={loading} label={t('k_response')} icon={ClockIcon} value={f.minutes(r?.team_response?.avg_response_min)} sub={r?.team_response ? t('k_response_sub', { n: f.minutes(r.team_response.median_response_min) }) : undefined} />
                   <StatCard loading={loading} label={t('k_answered')} icon={UserGroupIcon} value={f.num(r?.team_response?.answered ?? 0)} sub={r?.team_response?.unanswered ? t('k_unanswered', { n: f.num(r.team_response.unanswered) }) : undefined} subTone="warning" />

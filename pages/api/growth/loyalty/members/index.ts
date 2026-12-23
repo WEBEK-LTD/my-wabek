@@ -1,14 +1,14 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
-import { growthGuard, dbFail, str } from '@/lib/growth/api'
+import { growthGuard, dbFail, pageRange, str } from '@/lib/growth/api'
 import { applyPoints, getOrCreateAccount } from '@/lib/growth/loyalty'
 import { recordPurchase } from '@/lib/growth/purchase'
-import { digits } from '@/lib/growth/core/loyalty-core'
+import { digits, phoneTerm } from '@/lib/growth/core/loyalty-core'
 import { escapeFilterValue } from '@/lib/security'
 
-// GET  /api/growth/loyalty/members?q=  — customers with points
-// POST /api/growth/loyalty/members     — { action: 'adjust', phone, points, note }
-//                                        { action: 'purchase', phone, name?, amount, order_ref?, coupon_code? }
+// GET  /api/growth/loyalty/members?q=&page=&limit=  — customers, the most points first
+// POST /api/growth/loyalty/members                  — { action: 'adjust', phone, points, note }
+//                                                     { action: 'purchase', phone, name?, amount, order_ref?, coupon_code? }
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   const ctx = await growthGuard(req, res, { feature: 'allow_loyalty' })
@@ -16,15 +16,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
   try {
     if (req.method === 'GET') {
-      let q = db.from('loyalty_accounts').select('*').eq('user_id', ctx.ownerId).order('points_balance', { ascending: false }).limit(300)
       const search = str(req.query.q, 60)
-      if (search) {
-        const v = escapeFilterValue(search)
-        q = q.or(`name.ilike.%${v}%,phone.ilike.%${digits(v) || v}%`)
+      const matching = (cols: string, opts?: { count: 'exact'; head: true }) => {
+        const q = db.from('loyalty_accounts').select(cols, opts).eq('user_id', ctx.ownerId)
+        if (!search) return q
+        const v = escapeFilterValue(search), phone = phoneTerm(search)
+        return q.or(`name.ilike.%${v}%${phone && `,phone.ilike.%${phone}%`}`)
       }
-      const { data, error } = await q
-      if (error) throw error
-      return res.status(200).json({ members: data || [] })
+      const [list, count] = await Promise.all([
+        matching('*').order('points_balance', { ascending: false }).order('id').range(...pageRange(req)),
+        matching('id', { count: 'exact', head: true }),
+      ])
+      if (list.error || count.error) throw list.error || count.error
+      return res.status(200).json({ members: list.data || [], total: count.count || 0 })
     }
     const b = (req.body || {}) as Record<string, unknown>
     const phone = digits(b.phone)

@@ -1,13 +1,15 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { memberCan } from '@/lib/auth'
-import { allow, accountTz, check, getSettings, isUuid, moneyFor, people, requirePerson, sendError } from '@/lib/reports/server'
+import { allow, accountTz, getSettings, isUuid, moneyFor, people, requirePerson, sendError } from '@/lib/reports/server'
 import { memberStatement } from '@/lib/reports/goals-server'
 import { periodBounds } from '@/lib/reports/core/goals'
+import { round2 } from '@/lib/reports/core/sales'
 import { localDay } from '@/lib/reports/core/dates'
 import { qs, rangeFromQuery } from '@/lib/reports/api'
 
 /**
- * GET /api/reports/commissions/statement?member_id&from&to   (default: this month, yourself)
+ * GET /api/reports/commissions/statement?member_id&from&to | preset=last_month   (default: this month, yourself)
+ * "This month" is the whole calendar month, so its payouts are found on every day of it.
  * Anyone sees their own statement; other people's need the reports section.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -19,16 +21,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (memberId !== ctx.personId && !canSeeTeam) return res.status(403).json({ error: 'Your team role does not allow this action', code: 'member_forbidden' })
   try {
     const tz = await accountTz(ctx.db, ctx.ownerId)
-    const range = qs(req, 'from') || qs(req, 'preset') ? rangeFromQuery(req, tz, 366) : (() => { const b = periodBounds('month', localDay(Date.now(), tz)); return { from: b.start, to: b.end } })()
+    const month = periodBounds('month', localDay(Date.now(), tz))
+    const preset = qs(req, 'preset')
+    const range = preset === 'mtd' || (!preset && !qs(req, 'from')) ? { from: month.start, to: month.end } : rangeFromQuery(req, tz, 366)
     const team = await people(ctx.db, ctx.ownerId)
     if (!team.some(p => p.id === memberId)) return res.status(404).json({ error: 'Not found' })
     const settings = await getSettings(ctx.db, ctx.ownerId)
     const money = await moneyFor(ctx.db, ctx.ownerId, settings)
-    const st = await memberStatement(ctx.db, ctx.ownerId, memberId, range, tz, money.conv)
-    const payout = check(await ctx.db.from('commission_payouts').select('id, amount, currency, paid_at, note, paid_by')
-      .eq('user_id', ctx.ownerId).eq('member_id', memberId).eq('period_start', range.from).eq('period_end', range.to).maybeSingle())
+    const { payouts, ...st } = await memberStatement(ctx.db, ctx.ownerId, memberId, range, tz, money.conv)
+    const last = payouts[payouts.length - 1]
     return res.status(200).json({
-      range, currency: money.currency, member_id: memberId, statement: st, payout,
+      range, currency: money.currency, member_id: memberId, statement: st, payouts,
+      // App 1.1.0 shows this one: what was paid for the period in all.
+      payout: last ? { ...last, amount: round2(payouts.filter(p => p.currency === last.currency).reduce((s, p) => s + p.amount, 0)) } : null,
       members: canSeeTeam ? team.filter(p => p.active).map(p => ({ id: p.id, name: p.name })) : team.filter(p => p.id === ctx.personId).map(p => ({ id: p.id, name: p.name })),
       can_pay: ctx.role === 'owner' || ctx.role === 'admin',
     })

@@ -65,7 +65,7 @@ If you select none, the member can access **all** inboxes.
 
 ## Performance
 
-**Team → Performance** shows how many messages each member has sent, so you can follow the workload.
+**Team → Performance** shows, for today, the last 7 days or the last 30 days: the conversations each member replied in, the messages they wrote, their response rate and their average response time. Days start at midnight in the account's time zone. Automatic texts (bots, campaigns, ticket status messages) are not counted. Members see only their own figures.
 
 ## AI reviews
 

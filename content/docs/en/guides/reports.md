@@ -41,7 +41,12 @@ Open **CRM → Sales reports**. At the top, choose:
 - **Period** — last 7, 30 or 90 days, this month, last month, this quarter, this year, last 12 months, or custom dates (up to 731 days).
 - **Compare with** — the previous period (the same number of days just before), the same period last year, or no comparison. Each figure then shows its change in %.
 - **Pipeline** — all pipelines or one.
-- **Owner** and **Source** (advanced reports) — one team member's deals, or deals from one source.
+- **Owner** and **Source** (advanced reports) — one team member, or deals from one source.
+
+All deal figures follow every filter. Other figures follow what they can, and the report says next to them which filter does not apply:
+
+- tasks, messages, conversations, first response and satisfaction follow **Owner**, but not **Pipeline** or **Source**;
+- order sales and revenue by product always cover the whole account.
 
 Charts group the period by day (up to 45 days), by week (up to 200 days) or by month.
 
@@ -65,14 +70,14 @@ The advanced reports (Pro and Business) add:
 
 | Section | Meaning |
 |---|---|
-| **Stage conversion** | For deals created in the period in one pipeline: how many reached each stage (or a later one) and what share moved on |
+| **Stage conversion** | For deals created in the period in one pipeline — the chosen one, or else your default pipeline: how many reached each stage (or a later one) and what share moved on |
 | **Time in each stage** | Average and median days before deals left each stage (stage exits in the period), plus the deals waiting in it now |
 | **Revenue by source** | The deal's source, or else the first ad or WhatsApp link that brought the customer |
 | **Revenue by owner** | Revenue won per team member |
 | **Revenue by product** | From confirmed Commerce orders in the period |
 | **Team performance** | Per member: messages sent, conversations, average first response, deals won, revenue and satisfaction (CSAT) |
 
-**Average first response** counts the first reply a person sent to a customer message within 24 hours. Automated replies (bots, AI, flows) are not counted. **CSAT** is the share of 4- and 5-star survey answers.
+**Average first response** counts the first reply a person sent to a customer message within 24 hours. Automated replies (bots, AI, flows, ticket status messages) are not counted. **CSAT** is the share of 4- and 5-star survey answers.
 
 ### Several currencies
 
@@ -82,7 +87,7 @@ Deals in other currencies are converted with the exchange rates of **CRM → Sto
 
 ### Export
 
-**Export** downloads what you see, with the same period and filters:
+**Export** downloads what you see, with the same period and filters. If a figure does not follow a chosen filter, the file names it in the column `not_filtered_by`:
 
 - **CSV** — key figures, revenue by period, pipeline by stage, forecast and lost reasons; with the advanced reports also stage conversion, time in each stage, revenue by source, owner and product, and team performance.
 - **Full report (Excel)** — every section in one workbook (advanced reports).
@@ -91,7 +96,14 @@ Deals in other currencies are converted with the exchange rates of **CRM → Sto
 
 **CRM → Dashboards** builds your own views. **New dashboard** starts from **Key sales figures** (a ready-made layout) or an **Empty dashboard**. Click **Edit layout** to add, resize and drag widgets, then **Save layout**.
 
-A dashboard holds up to 24 widgets. Each widget has a **metric**, a way to **show** it, an optional title and its own filters: period, **Compare with the previous period**, pipeline, owner and source.
+A dashboard holds up to 24 widgets. Each widget has a **metric**, a way to **show** it, an optional title and its own settings. The form offers those the metric can use, and the line under a widget's title says what it covers:
+
+- **Period** — every metric except Open pipeline, Weighted forecast, Open tasks and Overdue tasks, which show the state right now.
+- **Compare with the previous period** — Revenue won, Deals won, New deals, Win rate, Average deal, Sales cycle and Order sales.
+- **Pipeline** and **Source** — the metrics built from deals.
+- **Owner** — the metrics built from deals, tasks, first response time, conversations and customer satisfaction.
+
+Order sales and Revenue by product always cover the whole account.
 
 | Metric | Show as | Needs advanced reports |
 |---|---|---|
@@ -249,7 +261,9 @@ Example with the tiers "from 0: 2%" and "from 10,000: 5%" and 15,000 won in the 
 
 For **per product**, the newest accepted quote of the deal is used, and names are compared ignoring case and extra spaces.
 
-The **statement** lists a member's won deals in the period (default: this month) with the rule and the commission of each, the total and the effective rate. Deals in a currency without an exchange rate are left out, and a notice counts them. The owner or an admin clicks **Mark as paid** to record the payout (and can undo it). Every member can see their own statement.
+The **statement** lists a member's won deals of a calendar month (this month or last month, in the account's time zone) with the rule and the commission of each, the total and the effective rate. Deals in a currency without an exchange rate are left out, and a notice counts them. Every member can see their own statement.
+
+The owner or an admin clicks **Mark as paid** to record a payout of the deals that are still open (and can undo it). A deal is paid once: deals won after a payout stay under **Still to pay** and go into the next payout, and paid deals keep the numbers they were paid with. With tiers, the open deals earn what the month's total earns on top of the part already paid.
 
 ## 6. Report settings
 

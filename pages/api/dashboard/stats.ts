@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { checkPlanFeature } from '@/lib/middleware'
 import { effectivePermissions, levelAllows } from '@/lib/team-permissions'
 import { isMissingDbObject } from '@/lib/db-compat'
+import { TYPED_REPLY } from '@/lib/ai-review-core'
 import { dayKeyInTz, dayStartInTz, monthStartInTz, monthToDateWindows, validTimeZone } from '@/lib/tz-dates'
 
 /**
@@ -63,7 +64,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const rangeStart = dayStartInTz(now, tz, rangeDays - 1).toISOString()
   const prevRangeStart = dayStartInTz(now, tz, 2 * rangeDays - 1).toISOString()
   const chartStart = dayStartInTz(now, tz, 29).toISOString()
-  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
 
   const out = () => db.from('messages').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('direction', 'outbound')
   const sentOk = () => out().or('status.is.null,status.neq.failed')
@@ -179,9 +179,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     db.from('tracked_links').select('short_code, original_url, click_count').eq('user_id', uid).order('click_count', { ascending: false }).limit(5),
     // Last 30 days chart — grouped by day in the user's time zone (migration 041)
     db.rpc('dashboard_daily_messages_tz', { p_user: uid, p_since: chartStart, p_tz: tz }),
-    // Replies in the last 30 days: AI assistant vs the team (head counts only).
-    out().eq('meta->>source', 'ai_assistant').gte('created_at', thirtyDaysAgo),
-    out().not('meta->>sent_by', 'is', null).gte('created_at', thirtyDaysAgo),
+    // Replies in the same 30 days: AI assistant vs the team (head counts only).
+    out().eq('meta->>source', 'ai_assistant').gte('created_at', chartStart),
+    out().not('meta->>sent_by', 'is', null).or(TYPED_REPLY).gte('created_at', chartStart),
   ])
 
   // Link clicks: SQL sum (041); before that, page through the links.

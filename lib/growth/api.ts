@@ -27,6 +27,14 @@ export function dbFail(res: NextApiResponse, err: unknown, what: string) {
 }
 
 export const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+
+/** ?page= (from 1) and ?limit= of a list as a range. Without them the first 300 rows, which app 1.1.0 asks for. */
+export function pageRange(req: NextApiRequest): [from: number, to: number] {
+  const n = (v: unknown, max: number, fallback: number) => { const x = Math.floor(Number(v)); return x >= 1 ? Math.min(x, max) : fallback }
+  const limit = n(req.query.limit, 300, 300), from = (n(req.query.page, 100_000, 1) - 1) * limit
+  return [from, from + limit - 1]
+}
+
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export const idParam = (req: NextApiRequest) => {
   const v = String(req.query.id || '')

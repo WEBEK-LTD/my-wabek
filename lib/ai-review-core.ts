@@ -40,13 +40,17 @@ export interface ParsedReview { summary: string | null; score: number | null; it
 /**
  * The team member who wrote the message in the inbox or as a ticket reply, else null.
  * sent_by alone is not enough: status texts and payment links carry the person whose
- * click sent them. ai_review_pending() (migration 395) has the same rule.
+ * click sent them. ai_review_pending() (migration 395), team_message_stats() (461) and
+ * TYPED_REPLY have the same rule.
  */
-export function writtenBy(m: ReviewMessage): string | null {
+export function writtenBy(m: Pick<ReviewMessage, 'direction' | 'meta'>): string | null {
   const meta = m.meta || {}
   const typed = meta.source === 'live_chat' || (meta.source === 'support_reply' && meta.automated === false)
   return m.direction === 'outbound' && typed && meta.sent_by ? String(meta.sent_by) : null
 }
+
+/** The rule as an or() filter for outbound messages that have a sent_by. */
+export const TYPED_REPLY = 'meta->>source.eq.live_chat,and(meta->>source.eq.support_reply,meta->>automated.eq.false)'
 
 /** `lang`: the language the account uses the dashboard in. */
 export function reviewSystemPrompt(lang: string | null | undefined): string {

@@ -1,8 +1,9 @@
 // Run: node --test tests/growth/*.test.mts  (Node 22.18+: TypeScript types are stripped)
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { computeQuoteTotals, formatQuoteNumber, isExpired, sanitizeItems } from '../../lib/growth/core/quote-math.ts'
-import { checkCoupon, normalizeCode, parseLoyaltyCommand, pointsForPurchase, randomCouponCode } from '../../lib/growth/core/loyalty-core.ts'
+import { computeQuoteTotals, formatQuoteNumber, isExpired, quoteFigures, sanitizeItems } from '../../lib/growth/core/quote-math.ts'
+import { cartReport } from '../../lib/growth/core/cart-report.ts'
+import { checkCoupon, normalizeCode, parseLoyaltyCommand, phoneTerm, pointsForPurchase, randomCouponCode } from '../../lib/growth/core/loyalty-core.ts'
 import {
   daysUntil, isBirthdayToday, isInactive, nextCartReminderAt, parseMonthDay, partsInZone, reviewRoute, sanitizeCartSteps,
 } from '../../lib/growth/core/schedule.ts'
@@ -47,6 +48,31 @@ test('quote number and expiry', () => {
   assert.equal(isExpired(null), false)
 })
 
+test('quote figures: every quote in one status, money per currency', () => {
+  const q = (status: string, currency: string, total: unknown, valid_until: string | null = null, view_count = 0) => ({ status, currency, total, valid_until, view_count })
+  const f = quoteFigures([
+    q('sent', 'SAR', 500, '2026-12-09', 2), q('sent', 'SAR', '1000.10', '2026-12-10'), q('viewed', 'USD', 1000, null, 3),
+    q('accepted', 'SAR', 0.1, '2026-01-01', 1), q('accepted', 'SAR', 0.2), q('draft', 'SAR', 70, null, 4),
+  ], new Date('2026-12-10T12:00:00Z'))
+  assert.deepEqual(f.by_status, { expired: 1, sent: 1, viewed: 1, accepted: 2, draft: 1 })
+  assert.deepEqual([f.total, f.sent, f.viewed], [6, 5, 3])
+  assert.deepEqual(f.by_currency, [{ currency: 'SAR', quotes: 5, open_value: 1000.1, accepted_value: 0.3 }, { currency: 'USD', quotes: 1, open_value: 1000, accepted_value: 0 }])
+})
+
+test('cart report: currencies are never added up, a cart without one counts in the main one', () => {
+  const g = (source: string, currency: string | null, carts: number, value: number, recovered = 0, revenue = 0) => ({ source, currency, carts, value, recovered, revenue, reminded: carts / 2, reminders: carts, open: 1 })
+  const { stats, daily } = cartReport({
+    groups: [g('woocommerce', 'USD', 10, 900, 1, 80), g('wix', 'SAR', 60, 6000, 20, 2000.5), g('api', null, 10, 100, 2, 50)],
+    daily: [{ day: '2026-12-01', currency: 'SAR', revenue: 1000 }, { day: '2026-12-01', currency: null, revenue: 50 }, { day: '2026-12-01', currency: 'USD', revenue: 80 }, { day: '2026-12-02', currency: 'SAR', revenue: 1000.5 }],
+  })
+  assert.deepEqual(stats.revenue_by_currency, [{ currency: 'SAR', value: 2050.5 }, { currency: 'USD', value: 80 }])
+  assert.deepEqual(stats.abandoned_by_currency, [{ currency: 'SAR', value: 6100 }, { currency: 'USD', value: 900 }])
+  assert.deepEqual([stats.abandoned, stats.reminded, stats.recovered, stats.recovery_rate, stats.open], [80, 40, 23, 57.5, 3])
+  assert.deepEqual(stats.by_source.map(s => [s.source, s.carts, s.revenue_by_currency.map(a => a.value)]), [['woocommerce', 10, [0, 80]], ['wix', 60, [2000.5, 0]], ['api', 10, [50, 0]]])
+  assert.deepEqual(daily, [{ date: '2026-12-01', revenue: 1050 }, { date: '2026-12-02', revenue: 1000.5 }])
+  assert.deepEqual(cartReport({ groups: [], daily: [] }).stats.revenue_by_currency, [{ currency: null, value: 0 }])
+})
+
 test('coupon codes and checks', () => {
   assert.equal(normalizeCode(' summer 10 '), 'SUMMER10')
   assert.equal(normalizeCode('a'), null)
@@ -83,6 +109,20 @@ test('loyalty keywords (en / ar / tr / fr, Arabic digits)', () => {
   assert.equal(parseLoyaltyCommand('how many points do I have on my last order please'), null)
   assert.equal(parseLoyaltyCommand('hello'), null)
   assert.deepEqual(parseLoyaltyCommand('stars', { balance: ['Stars'] }), { kind: 'balance' })
+})
+
+test('loyalty: the words an account added mean "balance", however they are written', () => {
+  const own = { balance: ['Stars', 'نجومي', 'مكافأة 5', ' '] }
+  for (const m of ['stars', 'STARS!', ' Stars ', 'نُجُومي', 'نجومى؟', 'مكافاه ٥', 'مـكافأة ۵']) assert.deepEqual(parseLoyaltyCommand(m, own), { kind: 'balance' }, m)
+  for (const m of ['my stars are gone', 'star', 'مكافأة 6', '!']) assert.equal(parseLoyaltyCommand(m, own), null, m)
+  assert.equal(parseLoyaltyCommand('stars'), null)
+  assert.deepEqual(parseLoyaltyCommand('مُكافآت', own), { kind: 'rewards' })
+  assert.deepEqual(parseLoyaltyCommand('استبدال #٢', own), { kind: 'redeem', index: 2 })
+})
+
+test('a phone in a search box, as people write it', () => {
+  assert.deepEqual(['+966 50 000-0001', '00966500000001', '0500000001', '٠٥٠ ٠٠٠'].map(phoneTerm), ['966500000001', '966500000001', '500000001', '50000'])
+  assert.deepEqual(['Sara', 'Shop 24', '000', ''].map(phoneTerm), ['', '', '', ''])
 })
 
 test('cart reminder schedule', () => {

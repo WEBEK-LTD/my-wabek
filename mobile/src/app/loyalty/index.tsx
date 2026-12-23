@@ -1,9 +1,10 @@
 import React, { useState } from 'react'
-import { FlatList, Pressable, RefreshControl, View } from 'react-native'
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, View } from 'react-native'
 import { router } from 'expo-router'
 import { useI18n } from '@/i18n'
 import { useGT, type GrowthKey } from '@/i18n/growth'
 import { api } from '@/lib/api'
+import { usePaged } from '@/lib/paged'
 import { useApi } from '@/lib/useApi'
 import { C } from '@/lib/theme'
 import type { LoyaltyMember, LoyaltyReward, LoyaltyTx } from '@/lib/growth/types'
@@ -67,14 +68,17 @@ function Members({ header, onRefreshAll }: { header: React.ReactElement; onRefre
   const gt = useGT()
   const [search, setSearch] = useState('')
   const q = useDebounced(search.trim())
-  const list = useApi<{ members: LoyaltyMember[] }>('/api/growth/loyalty/members', { query: { q } })
+  const list = usePaged<{ members: LoyaltyMember[]; total?: number }, LoyaltyMember>('/api/growth/loyalty/members', { q }, { pick: r => r.members, style: 'page1', size: 50 })
   return (
     <FlatList
-      data={list.data?.members || []}
+      data={list.items}
       keyExtractor={m => m.id}
       contentContainerStyle={{ paddingBottom: 110, flexGrow: 1 }}
       refreshControl={<RefreshControl refreshing={list.refreshing} onRefresh={() => { void list.refresh(); onRefreshAll() }} tintColor={C.teal} />}
       ListHeaderComponent={<View style={{ gap: 12, paddingBottom: 10 }}>{header}<View style={{ paddingHorizontal: 16 }}><SearchBox value={search} onChange={setSearch} placeholder={gt('gr_l_search')} /></View>{list.loading && !list.data ? <Loader /> : null}</View>}
+      onEndReachedThreshold={0.4}
+      onEndReached={() => void list.loadMore()}
+      ListFooterComponent={list.loadingMore ? <ActivityIndicator color={C.teal} style={{ marginTop: 12 }} /> : undefined}
       renderItem={({ item, index }) => (
         <Pressable accessibilityRole="button" accessibilityLabel={item.name || item.phone} onPress={() => router.push(`/loyalty/${item.id}`)}
           style={({ pressed }) => [{ marginHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingHorizontal: 12, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line, borderTopWidth: index === 0 ? 1 : 0, borderTopLeftRadius: index === 0 ? 18 : 0, borderTopRightRadius: index === 0 ? 18 : 0 }, pressed && { backgroundColor: C.surface2 }]}>

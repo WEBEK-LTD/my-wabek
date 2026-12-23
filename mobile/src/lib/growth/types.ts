@@ -12,6 +12,7 @@ export interface QuoteRow {
 export interface QuoteStats {
   total: number; sent: number; viewed: number; accepted: number; declined: number; accepted_value: number; open_value: number
   currency: string | null; used_this_month: number; limit_month: number
+  by_currency?: { currency: string; open_value: number; accepted_value: number }[]
 }
 
 export interface LoyaltyMember { id: string; phone: string; name: string | null; contact_id: string | null; points_balance: number; lifetime_points: number; total_spent: number; orders_count: number; last_order_at: string | null }

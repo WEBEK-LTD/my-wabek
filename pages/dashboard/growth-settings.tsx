@@ -3,7 +3,7 @@ import { BuildingStorefrontIcon, DocumentTextIcon, PaperAirplaneIcon, PhotoIcon 
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
 import { Button, Card, Field, Input, PageHeader, Select, Skeleton, Switch, Textarea } from '@/components/ui'
-import { GrowthLoadState, SectionHeader, LangTextEditor, LANGS, ViewOnlyNote, useGrowthSettings, useSaveGrowthSettings } from '@/components/growth/shared'
+import { GrowthLoadState, NumberInput, SectionHeader, LangTextEditor, LANGS, ViewOnlyNote, useGrowthSettings, useSaveGrowthSettings } from '@/components/growth/shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/growth/settings'
 import common from '@/locales/dashboard/growth/common'
@@ -87,14 +87,14 @@ export default function GrowthSettingsPage() {
                 <div className="grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
                   <Field label={t('f_prefix')}><Input dir="ltr" value={form.quotes.prefix} maxLength={12} onChange={e => set('quotes', { prefix: e.target.value })} /></Field>
                   <Field label={t('f_next')} hint={t('f_next_hint', { example: formatQuoteNumber(form.quotes.prefix, form.quotes.next_number) })}>
-                    <Input type="number" dir="ltr" min={1} value={form.quotes.next_number} onChange={e => set('quotes', { next_number: Math.max(1, Number(e.target.value) || 1) })} />
+                    <NumberInput min={1} max={1e9} value={form.quotes.next_number} onChange={next_number => set('quotes', { next_number })} />
                   </Field>
                   <Field label={t('f_currency')}>
                     <Select value={form.quotes.currency} onChange={e => set('quotes', { currency: e.target.value })}
                       options={Array.from(new Set([form.quotes.currency, ...CURRENCIES])).map(c => ({ value: c, label: c }))} />
                   </Field>
                   <Field label={t('f_tax')}><Input type="number" dir="ltr" min={0} max={100} step="0.01" value={form.quotes.tax_pct} onChange={e => set('quotes', { tax_pct: Number(e.target.value) || 0 })} /></Field>
-                  <Field label={t('f_valid')}><Input type="number" dir="ltr" min={1} max={365} value={form.quotes.valid_days} onChange={e => set('quotes', { valid_days: Number(e.target.value) || 14 })} /></Field>
+                  <Field label={t('f_valid')}><NumberInput min={1} max={365} value={form.quotes.valid_days} onChange={valid_days => set('quotes', { valid_days })} /></Field>
                   <Field label={t('f_accept')}>
                     <Select value={form.quotes.accept_action} onChange={e => set('quotes', { accept_action: e.target.value as GrowthSettings['quotes']['accept_action'] })}
                       options={[{ value: 'none', label: t('accept_none') }, { value: 'create_order', label: t('accept_order') }, { value: 'win_deal', label: t('accept_deal') }]} />

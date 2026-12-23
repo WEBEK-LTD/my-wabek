@@ -23,9 +23,9 @@ import {
   BUCKET_STATUSES, classifySource, failureSources, isLogSource, messageSourceFilter, preview, statusBucket,
   successRate, type LogSource, type LogTab, type StatusBucket,
 } from './sources'
-import { mergePage, type LogFilters } from './query'
+import { applyCursor, mergePage, type LogFilters } from './query'
 
-export { parseFilters, mergePage, MAX_RANGE_DAYS, CHANNELS } from './query'
+export { parseCursor, parseFilters, mergePage, MAX_RANGE_DAYS, CHANNELS } from './query'
 export type { LogFilters, LogsTab } from './query'
 import { errorFromMeta, failureReason, type FailureReason } from './reasons'
 
@@ -116,11 +116,6 @@ function failureFilters(q: Q, f: LogFilters, s: LogScope): Q {
   if (f.apiKeyId) q = q.eq('api_key_id', f.apiKeyId)
   if (f.q) q = q.like('to_phone', `%${f.q}%`)
   return q
-}
-
-function applyCursor(q: Q, c: LogFilters['cursor']): Q {
-  if (!c) return q
-  return q.or(`created_at.lt."${c.at}",and(created_at.eq."${c.at}",id.lt.${c.id})`)
 }
 
 // ── Rows ─────────────────────────────────────────────────────────────────────

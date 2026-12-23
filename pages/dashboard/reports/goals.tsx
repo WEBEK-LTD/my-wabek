@@ -15,12 +15,17 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/reports/goals'
 import common from '@/locales/dashboard/reports/common'
 import type { Progress } from '@/lib/reports/core/goals'
-import type { CommissionPlan, Statement } from '@/lib/reports/core/commission'
+import type { CommissionPlan } from '@/lib/reports/core/commission'
+import type { MemberStatement, PayoutRow } from '@/lib/reports/goals-server'
 
 type Metric = 'revenue' | 'deals_won' | 'new_leads' | 'messages_sent' | 'conversations'
 const METRICS: Metric[] = ['revenue', 'deals_won', 'new_leads', 'messages_sent', 'conversations']
 interface Goal { id: string; name: string | null; scope: 'member' | 'team'; member_id: string | null; member_name: string | null; metric: Metric; period: string; period_start: string; period_end: string; target: number; progress: Progress }
 interface GoalsResp { today: string; currency: string; members: { id: string; name: string }[]; goals: Goal[] }
+interface StatementResp {
+  range: { from: string; to: string }; currency: string; member_id: string; statement: Omit<MemberStatement, 'payouts'>
+  payouts: PayoutRow[]; members: { id: string; name: string }[]; can_pay: boolean
+}
 type Tab = 'goals' | 'leaderboard' | 'commissions'
 
 const PACE_TONE: Record<Progress['pace'], 'success' | 'brand' | 'warning' | 'danger' | 'neutral'> = { done: 'success', ahead: 'success', on_track: 'brand', behind: 'warning', missed: 'danger', upcoming: 'neutral' }
@@ -184,23 +189,28 @@ export default function GoalsPage() {
 
   // Commissions
   const [cmMember, setCmMember] = useState('')
-  const [cmPeriod, setCmPeriod] = useState<'mtd' | 'last_month'>('mtd')
-  const st = useQuery<{ range: { from: string; to: string }; currency: string; member_id: string; statement: Statement & { unconverted: number }; payout: { id: string; paid_at: string } | null; members: { id: string; name: string }[]; can_pay: boolean }>(
-    ['report-statement', cmMember, cmPeriod], () => axios.get('/api/reports/commissions/statement', { params: { preset: cmPeriod, ...(cmMember ? { member_id: cmMember } : {}) } }).then(r => r.data),
+  const [cmPeriod, setCmPeriod] = useState<'this_month' | 'last_month'>('this_month')
+  const st = useQuery<StatementResp>(
+    ['report-statement', cmMember, cmPeriod], () => axios.get('/api/reports/commissions/statement', { params: { ...(cmPeriod === 'last_month' ? { preset: 'last_month' } : {}), ...(cmMember ? { member_id: cmMember } : {}) } }).then(r => r.data),
     { enabled: tab === 'commissions', keepPreviousData: true })
   const plans = useQuery<{ plans: CommissionPlan[]; members: { id: string; name: string }[]; products: { id: string; name: string }[] }>('report-commission-plans',
     () => axios.get('/api/reports/commissions/plans').then(r => r.data), { enabled: tab === 'commissions' && canWrite })
   const [planModal, setPlanModal] = useState<{ open: boolean; plan: CommissionPlan | null }>({ open: false, plan: null })
   const [delPlan, setDelPlan] = useState<CommissionPlan | null>(null)
   const removePlan = useMutation((id: string) => axios.delete(`/api/reports/commissions/plans/${id}`), { onSuccess: () => { qc.invalidateQueries('report-commission-plans'); qc.invalidateQueries('report-statement'); setDelPlan(null); toast.success(t('plan_deleted')) } })
-  const pay = useMutation(() => axios.post('/api/reports/commissions/payouts', { member_id: st.data!.member_id, from: st.data!.range.from, to: st.data!.range.to }), {
-    onSuccess: () => { qc.invalidateQueries('report-statement'); toast.success(t('paid_ok')) },
-    onError: (e: unknown) => void toast.error(errorCode(e) === 'already_paid' ? t('already_paid') : tc('action_failed')),
+  const pay = useMutation(() => axios.post('/api/reports/commissions/payouts', { member_id: st.data!.member_id, from: st.data!.range.from, to: st.data!.range.to, amount: st.data!.statement.open.commission }), {
+    onSuccess: () => { toast.success(t('paid_ok')) },
+    onError: (e: unknown) => void toast.error(errorCode(e) === 'already_paid' ? t('already_paid') : errorCode(e) === 'statement_changed' ? t('statement_changed') : tc('action_failed')),
+    onSettled: () => qc.invalidateQueries('report-statement'),
   })
-  const unpay = useMutation((id: string) => axios.delete('/api/reports/commissions/payouts', { params: { id } }), { onSuccess: () => qc.invalidateQueries('report-statement') })
+  const unpay = useMutation((id: string) => axios.delete('/api/reports/commissions/payouts', { params: { id } }), {
+    onError: () => void toast.error(tc('action_failed')),
+    onSettled: () => qc.invalidateQueries('report-statement'),
+  })
 
   const cur = goals.data?.currency || st.data?.currency || 'USD'
   const members = goals.data?.members || []
+  const cmMembers = st.data?.members || members
   const nameOfMember = (id: string) => (plans.data?.members || members).find(m => m.id === id)?.name || '—'
   const planSummary = (p: CommissionPlan) => p.kind === 'percent' ? t('summary_rate', { rate: f.num(p.rules.rate ?? 0) }) : p.kind === 'tiered' ? t('summary_tiers', { n: f.num((p.rules.tiers || []).length) }) : t('summary_products', { n: f.num((p.rules.products || []).length), rate: f.num(p.rules.rate ?? 0) })
   const myId = (me as { id?: string } | null)?.id
@@ -300,39 +310,48 @@ export default function GoalsPage() {
               <div role="tabpanel" id="goals-panel-commissions" aria-labelledby="goals-tab-commissions" className="flex flex-col gap-5">
                 <Card padding="none">
                   <div className="grid grid-cols-2 gap-3 px-5 pt-5 sm:flex sm:items-end">
-                    {(st.data?.members.length || 0) > 1 && (
-                      <Field label={t('cm_member')} className="sm:w-56"><Select size="sm" value={cmMember || st.data?.member_id || ''} onChange={e => setCmMember(e.target.value)} options={(st.data?.members || []).map(m => ({ value: m.id, label: m.name }))} /></Field>
+                    {cmMembers.length > 1 && (
+                      <Field label={t('cm_member')} className="sm:w-56"><Select size="sm" value={cmMember || st.data?.member_id || ''} onChange={e => setCmMember(e.target.value)} options={cmMembers.map(m => ({ value: m.id, label: m.name }))} /></Field>
                     )}
-                    <Field label={t('cm_period')} className="sm:w-48"><Select size="sm" value={cmPeriod} onChange={e => setCmPeriod(e.target.value as 'mtd' | 'last_month')} options={[{ value: 'mtd', label: t('cm_this_month') }, { value: 'last_month', label: t('cm_last_month') }]} /></Field>
+                    <Field label={t('cm_period')} className="sm:w-48"><Select size="sm" value={cmPeriod} onChange={e => setCmPeriod(e.target.value as 'this_month' | 'last_month')} options={[{ value: 'this_month', label: t('cm_this_month') }, { value: 'last_month', label: t('cm_last_month') }]} /></Field>
                     {st.data && (
-                      <div className="col-span-2 flex items-center gap-2 sm:ms-auto">
-                        {st.data.payout ? (
-                          <>
-                            <Badge tone="success" icon={CheckBadgeIcon}>{t('paid', { date: fmtDate(st.data.payout.paid_at) })}</Badge>
-                            {st.data.can_pay && <Button size="sm" variant="ghost" onClick={() => unpay.mutate(st.data!.payout!.id)}>{t('undo_paid')}</Button>}
-                          </>
-                        ) : st.data.can_pay && st.data.statement.total_commission > 0 && (
-                          <Button size="sm" icon={CheckBadgeIcon} loading={pay.isLoading} onClick={() => pay.mutate()}>{t('mark_paid')}</Button>
+                      <div className="col-span-2 flex flex-wrap items-center gap-2 sm:ms-auto sm:justify-end">
+                        {st.data.payouts.map(p => (
+                          <span key={p.id} className="inline-flex items-center gap-1">
+                            <Badge tone="success" icon={CheckBadgeIcon}>{t('paid_amount', { date: fmtDate(p.paid_at), amount: f.money(p.amount, p.currency) })}</Badge>
+                            {st.data!.can_pay && <Button size="sm" variant="ghost" disabled={unpay.isLoading} onClick={() => unpay.mutate(p.id)}>{t('undo_paid')}</Button>}
+                          </span>
+                        ))}
+                        {st.data.can_pay && st.data.statement.open.commission > 0 && (
+                          <Button size="sm" icon={CheckBadgeIcon} loading={pay.isLoading} disabled={st.isFetching} onClick={() => pay.mutate()}>{t('mark_paid')}</Button>
                         )}
                       </div>
                     )}
                   </div>
-                  {st.isLoading || !st.data ? <div className="p-5"><Skeleton className="h-40" /></div> : st.isError ? <div className="p-5"><ErrorCard error={st.error} /></div> : (
+                  {st.isError && !st.data ? <div className="p-5"><ErrorCard error={st.error} onRetry={() => st.refetch()} /></div> : !st.data ? <div className="p-5"><Skeleton className="h-40" /></div> : (
                     <>
-                      <dl className="grid grid-cols-3 gap-3 px-5 py-5">
+                      <dl className="grid grid-cols-2 gap-3 px-5 py-5 sm:grid-cols-4">
                         <div><dt className="text-xs text-muted">{t('cm_total_value')}</dt><dd className="tabular mt-1 text-xl font-bold text-ink">{f.money(st.data.statement.total_value, st.data.currency, true)}</dd></div>
                         <div><dt className="text-xs text-muted">{t('cm_total')}</dt><dd className="tabular mt-1 text-xl font-bold text-ink">{f.money(st.data.statement.total_commission, st.data.currency)}</dd></div>
+                        <div><dt className="text-xs text-muted">{t('cm_open')}</dt><dd className="tabular mt-1 text-xl font-bold text-ink">{f.money(st.data.statement.open.commission, st.data.currency)}</dd></div>
                         <div><dt className="text-xs text-muted">{t('cm_rate')}</dt><dd className="tabular mt-1 text-xl font-bold text-ink">{f.pct(st.data.statement.effective_rate)}</dd></div>
                       </dl>
-                      <p className="px-5 pb-3 text-xs text-muted">{st.data.statement.plan_name ? t('cm_plan', { name: st.data.statement.plan_name }) : t('cm_no_plan')}</p>
+                      <p className="px-5 pb-3 text-xs text-muted">
+                        {st.data.statement.plan_name ? t('cm_plan', { name: st.data.statement.plan_name }) : t('cm_no_plan')}
+                        {st.data.statement.kind === 'tiered' && st.data.payouts.length > 0 && st.data.statement.open.count > 0 && <> {t('cm_open_tiers')}</>}
+                      </p>
                       {st.data.statement.unconverted > 0 && <div className="px-5 pb-3"><SectionNote>{t('unconverted', { n: f.num(st.data.statement.unconverted) })}</SectionNote></div>}
+                      {st.data.statement.paid_elsewhere > 0 && <div className="px-5 pb-3"><SectionNote>{t('cm_paid_elsewhere', { n: f.num(st.data.statement.paid_elsewhere) })}</SectionNote></div>}
                       {!st.data.statement.lines.length ? <p className="px-5 pb-6 text-sm text-muted">{t('cm_lines_empty')}</p> : (
                         <Table minWidth={560} dense caption={t('tab_commissions')}>
                           <THead><TR><TH>{t('col_deal')}</TH><TH>{t('col_closed')}</TH><TH align="end">{t('col_value')}</TH><TH>{t('col_rule')}</TH><TH align="end">{t('col_commission')}</TH></TR></THead>
                           <TBody>
                             {st.data.statement.lines.map(l => (
                               <TR key={l.id}>
-                                <TD className="max-w-[240px] truncate font-medium text-ink">{l.title}</TD>
+                                <TD className="max-w-[240px]">
+                                  <span className="block truncate font-medium text-ink">{l.title}</span>
+                                  {l.paid_at && <span className="text-xs text-success">{t('paid', { date: fmtDate(l.paid_at) })}</span>}
+                                </TD>
                                 <TD className="whitespace-nowrap">{fmtDate(l.closed_at)}</TD>
                                 <TD align="end" className="tabular">{f.money(l.value, st.data!.currency)}</TD>
                                 <TD className="text-xs text-muted" dir="ltr">{l.detail}</TD>

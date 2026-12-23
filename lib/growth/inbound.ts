@@ -3,14 +3,14 @@
 // the STOP/START keywords, before the bots. Returns true when it answered the
 // message (the bots then stay quiet for it).
 import { supabaseAdmin } from '@/lib/supabase'
-import { digits, parseLoyaltyCommand } from './core/loyalty-core'
+import { MAX_COMMAND, digits, parseLoyaltyCommand } from './core/loyalty-core'
 import { firstName, renderTemplate } from './core/text'
 import { activeRewards, findAccount, redeemReward } from './loyalty'
 import { textFor, type GrowthLang } from './messages'
 import { getGrowthPlan } from './plan'
 import { REFERRAL_CODE_RE, getOrCreateCode, inviteText, registerReferral } from './referrals'
 import { sendGrowthMessage, findContact } from './send'
-import { customerLang, loadSettings } from './settings'
+import { balanceWords, customerLang, loadSettings } from './settings'
 import { isArabicText } from './core/text'
 
 function langOf(text: string, fallback: GrowthLang): GrowthLang {
@@ -28,7 +28,9 @@ export async function handleGrowthInbound(p: { userId: string; instance: Record<
   const text = p.text.trim()
   const phone = digits(p.from)
   if (phone.length < 7 || phone.length > 15) return false // groups / @lid JIDs are not customers we can key by phone
-  const cmd = parseLoyaltyCommand(text)
+  let cmd = parseLoyaltyCommand(text)
+  const ownWord = !cmd && text.length <= MAX_COMMAND
+  if (ownWord) cmd = parseLoyaltyCommand(text, { balance: await balanceWords(p.userId) })
   const maybeReferral = !cmd && text.length <= 300 && REFERRAL_CODE_RE.test(text)
   if (!cmd && !maybeReferral) return false
 
@@ -49,7 +51,9 @@ export async function handleGrowthInbound(p: { userId: string; instance: Record<
   if (!cmd) return false
 
   const contact = await findContact(p.userId, phone)
-  const lang = langOf(text, customerLang(settings, contact?.variables))
+  const customer = customerLang(settings, contact?.variables)
+  // A word the account chose does not tell the language, only its script does.
+  const lang = ownWord && customer !== 'ar' && !isArabicText(text) ? customer : langOf(text, customer)
   const reply = (body: string, kind: string) => sendGrowthMessage({
     userId: p.userId, phone, text: body, settings, contactId: p.contactId || contact?.id, reply: true, instance: p.instance as never, kind,
   })

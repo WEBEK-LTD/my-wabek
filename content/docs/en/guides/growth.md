@@ -130,10 +130,10 @@ Each runs once a day at the **Send at** hour in your account's time zone, with *
 ## 7. Abandoned-cart recovery
 
 1. Connect your store: Wix carts arrive automatically from the WABEK app; for WooCommerce, turn on **Let WABEK send the reminders** in the WABEK WhatsApp plugin; other shops call `POST /api/v1/growth/carts` and `/api/v1/growth/purchases`.
-2. In **CRM → Cart recovery**, set the **Reminder sequence**: up to three reminders, each at least 15 minutes and at most 14 days after the cart was abandoned, with its own message (placeholders for name, items, total and the cart link).
+2. In **CRM → Cart recovery**, set the **Reminder sequence**: up to three reminders, each later than the one before, at least 15 minutes and at most 14 days after the cart was abandoned, with its own message (placeholders for name, items, total and the cart link).
 3. Set **Stop after** (default 7 days) and the **Stores** to use, then turn on **Send cart reminders**.
 
-Reminders stop as soon as the customer orders. A cart that got at least one reminder and then ordered counts as **Recovered** (with the order amount); one that ordered before any reminder is just **Ordered**. You can **Stop reminders** for any cart. The page shows recovered revenue, recovery rate and results by store.
+Reminders stop as soon as the customer orders. A cart that got at least one reminder and then ordered counts as **Recovered** (with the order amount); one that ordered before any reminder is just **Ordered**. You can **Stop reminders** for any cart. The page shows recovered revenue, recovery rate and results by store. Amounts in different currencies are shown separately.
 
 ## Ads attribution and WhatsApp short links
 

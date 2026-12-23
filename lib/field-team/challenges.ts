@@ -5,13 +5,14 @@
 //   tasks_done     crm_tasks completed in the period (completed_by, else assignee)
 //   csat           helpdesk_surveys CSAT answers in the period (agent_id)
 //   visits         field_visits finished in the period (rep_id)
-//   response_time  minutes to the first human reply (messages.meta.sent_by)
+//   response_time  minutes to the first reply a person typed (messages.meta.sent_by)
 // deals_won / revenue are read from crm/reports (lib/reports/member-metrics.ts,
 // the definitions sales goals use) through adapters.reportsMetricSamples().
 import { insertCodedNotification, type NotificationCode } from '@/lib/notification-codes'
 import { translate } from '@/lib/i18n-local'
 import codeTexts from '@/locales/dashboard/notification-codes'
 import { sendMobilePush } from '@/lib/mobile-push'
+import { SENDER_COLUMNS, typedBy, type SenderColumns } from '@/lib/reports/core/agents'
 import { reportsMetricSamples } from './adapters'
 import {
   METRIC_DEFS, badgesFor, isMetric, leaderKey, phaseOf, prizeWinners, replyTimes, sanitizePrizes, sanitizeTeams, standings,
@@ -92,12 +93,12 @@ export async function metricSamples(db: DB, ownerId: string, metric: Metric, fro
   } else if (metric === 'response_time') {
     // Look back one day so a wait that started just before the period is measured.
     const since = new Date(Date.parse(from) - 86400_000).toISOString()
-    const rows = await page<{ contact_id: string | null; direction: string; created_at: string; sent_by: string | null }>((a, b) => db.from('messages')
-      .select('contact_id, direction, created_at, sent_by:meta->>sent_by').eq('user_id', ownerId).gte('created_at', since).lt('created_at', to)
-      .not('contact_id', 'is', null).is('campaign_id', null).order('created_at').range(a, b), 60000)
+    const rows = await page<SenderColumns & { contact_id: string | null; direction: string; created_at: string }>((a, b) => db.from('messages')
+      .select(`contact_id, direction, created_at, ${SENDER_COLUMNS}`).eq('user_id', ownerId).gte('created_at', since).lt('created_at', to)
+      .not('contact_id', 'is', null).is('campaign_id', null).order('created_at').order('id').range(a, b), 60000)
     const fromMs = Date.parse(from)
     const msgs = rows.filter(r => r.direction === 'inbound' || r.direction === 'outbound').map(r => ({
-      contact: r.contact_id as string, direction: r.direction as 'inbound' | 'outbound', at: r.created_at, sentBy: r.sent_by || null,
+      contact: r.contact_id as string, direction: r.direction as 'inbound' | 'outbound', at: r.created_at, sentBy: typedBy(r),
     }))
     // Only replies inside the period count.
     const replies = replyTimes(msgs)

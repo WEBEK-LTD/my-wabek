@@ -12,7 +12,7 @@ export async function datasetRows(db: DB, ownerId: string, key: DatasetKey, rang
   const cur = money.currency
   if (key === 'deals') {
     const { fromIso, toIso } = rangeBounds(range, tz)
-    const [deals, st, team] = await Promise.all([loadDeals(db, ownerId, fromIso, {}), loadStages(db, ownerId), people(db, ownerId)])
+    const [deals, st, team] = await Promise.all([loadDeals(db, ownerId, fromIso), loadStages(db, ownerId), people(db, ownerId)])
     const stage = new Map(st.stages.map(s => [s.id, s]))
     const pipe = new Map(st.pipelines.map(p => [p.id, p.name]))
     const name = new Map(team.map(p => [p.id, p.name]))

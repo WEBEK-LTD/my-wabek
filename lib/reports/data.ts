@@ -9,7 +9,8 @@ import {
   pipelineSummary, revenueBy, revenueSeries, round2, sourceKey, stageFunnel, stageVelocity, winSummary,
   type DealRow, type StageChange, type StageRow, type Funnel, type PipelineSummary, type StageVelocity, type WinSummary,
 } from './core/sales'
-import { agentStats, csatBy, type MsgRow, type SurveyRow } from './core/agents'
+import { SENDER_COLUMNS, agentStats, csatBy, typedBy, type MsgRow, type SenderColumns, type SurveyRow } from './core/agents'
+import { defaultPipeline } from './core/widgets'
 import { accountTz, moneyFor, people, selectAll, soft, type DB, type Person, type ReportSettings, getSettings } from './server'
 import { toNumber, toBase } from '@/lib/commerce/money'
 
@@ -17,7 +18,7 @@ export interface Filters { pipeline_id?: string | null; owner_id?: string | null
 
 export interface Kpi { value: number | null; prev: number | null; change: number | null }
 export interface SalesReport {
-  range: DayRange; compare: DayRange | null; compare_mode: CompareMode
+  range: DayRange; compare: DayRange | null; compare_mode: CompareMode; filters: Filters
   granularity: Granularity; timezone: string; currency: string; unconverted: number
   advanced: boolean
   kpis: {
@@ -34,7 +35,8 @@ export interface SalesReport {
   by_owner: { key: string; name: string; count: number; value: number }[] | null
   by_product: { key: string; name: string; quantity: number; value: number }[] | null
   agents: AgentRow[] | null
-  team_response: { avg_response_min: number | null; median_response_min: number | null; answered: number; unanswered: number } | null
+  /** unanswered = null for one member: a message nobody answered belongs to nobody. */
+  team_response: { avg_response_min: number | null; median_response_min: number | null; answered: number; unanswered: number | null } | null
   csat: { csat_avg: number | null; csat_pct: number | null; answers: number } | null
   options: { pipelines: { id: string; name: string; currency: string; is_default: boolean }[]; members: { id: string; name: string }[]; sources: string[] }
   stage_names: Record<string, string>
@@ -51,12 +53,9 @@ const kpi = (value: number | null, prev: number | null | undefined, compare: boo
 const DEAL_COLS = 'id, title, pipeline_id, stage_id, value, currency, probability, status, lost_reason, source, owner_member_id, contact_id, created_at, closed_at, stage_changed_at, expected_close_date'
 
 /** Deals that matter for [sinceIso, …): every open deal + those created or closed since. */
-export async function loadDeals(db: DB, ownerId: string, sinceIso: string, f: Filters): Promise<DealRow[]> {
-  let q = db.from('crm_deals').select(DEAL_COLS).eq('user_id', ownerId)
-    .or(`status.eq.open,created_at.gte.${sinceIso},closed_at.gte.${sinceIso}`)
-  if (f.pipeline_id) q = q.eq('pipeline_id', f.pipeline_id)
-  if (f.owner_id) q = q.eq('owner_member_id', f.owner_id)
-  const rows = await selectAll<DealRow>(q.order('created_at'), 50000)
+export async function loadDeals(db: DB, ownerId: string, sinceIso: string): Promise<DealRow[]> {
+  const rows = await selectAll<DealRow>(db.from('crm_deals').select(DEAL_COLS).eq('user_id', ownerId)
+    .or(`status.eq.open,created_at.gte.${sinceIso},closed_at.gte.${sinceIso}`).order('created_at').order('id'), 50000)
   return rows.map(d => ({ ...d, value: toNumber(d.value) }))
 }
 
@@ -73,7 +72,7 @@ export async function loadStageChanges(db: DB, ownerId: string, dealIds: string[
   const out: StageChange[] = []
   for (let i = 0; i < dealIds.length && i < 20000; i += 300) {
     const rows = await selectAll<StageChange>(db.from('crm_deal_activities').select('deal_id, created_at, data')
-      .eq('user_id', ownerId).eq('type', 'stage_changed').in('deal_id', dealIds.slice(i, i + 300)).order('created_at'), 20000)
+      .eq('user_id', ownerId).eq('type', 'stage_changed').in('deal_id', dealIds.slice(i, i + 300)).order('created_at').order('id'), 20000)
     out.push(...rows)
   }
   return out
@@ -96,7 +95,7 @@ async function firstTouch(db: DB, ownerId: string, contactIds: string[]): Promis
 async function ordersRevenue(db: DB, ownerId: string, fromIso: string, toIso: string, commerceBase: string, conv: (a: number, c: string) => number | null, withProducts: boolean): Promise<{ total: number; byProduct: Map<string, { name: string; quantity: number; value: number }> }> {
   const orders = await selectAll<{ id: string; status: string; currency: string; base_currency: string; exchange_rate: number; total: number; subtotal: number }>(
     db.from('commerce_orders').select('id, status, currency, base_currency, exchange_rate, total, subtotal').eq('user_id', ownerId)
-      .gte('created_at', fromIso).lt('created_at', toIso), 30000)
+      .gte('created_at', fromIso).lt('created_at', toIso).order('created_at').order('id'), 30000)
   let total = 0
   const ok = orders.filter(o => o.status !== 'cancelled' && o.status !== 'returned' && o.status !== 'new')
   const factor = new Map<string, number>()
@@ -114,7 +113,8 @@ async function ordersRevenue(db: DB, ownerId: string, fromIso: string, toIso: st
   if (withProducts) {
     const ids = Array.from(factor.keys())
     for (let i = 0; i < ids.length; i += 300) {
-      const items = soft(await db.from('commerce_order_items').select('order_id, product_id, name, quantity, line_total').in('order_id', ids.slice(i, i + 300)), [] as { order_id: string; product_id: string | null; name: string; quantity: number; line_total: number }[])
+      const items = await selectAll<{ order_id: string; product_id: string | null; name: string; quantity: number; line_total: number }>(
+        db.from('commerce_order_items').select('order_id, product_id, name, quantity, line_total').in('order_id', ids.slice(i, i + 300)).order('order_id').order('id'))
       for (const it of items) {
         const k = it.product_id || `name:${it.name}`
         const p = byProduct.get(k) || { name: it.name, quantity: 0, value: 0 }
@@ -130,10 +130,10 @@ async function ordersRevenue(db: DB, ownerId: string, fromIso: string, toIso: st
 async function loadMessages(db: DB, ownerId: string, fromIso: string, toIso: string): Promise<MsgRow[]> {
   // One day of context before the range so a reply early in the range finds its question.
   const ctxFrom = new Date(Date.parse(fromIso) - 86400000).toISOString()
-  const rows = await selectAll<{ contact_id: string | null; direction: 'inbound' | 'outbound'; created_at: string; sent_by: string | null }>(
-    db.from('messages').select('contact_id, direction, created_at, sent_by:meta->>sent_by').eq('user_id', ownerId)
-      .gte('created_at', ctxFrom).lt('created_at', toIso).order('created_at'), 80000)
-  return rows
+  const rows = await selectAll<SenderColumns & { contact_id: string | null; direction: 'inbound' | 'outbound'; created_at: string }>(
+    db.from('messages').select(`contact_id, direction, created_at, ${SENDER_COLUMNS}`).eq('user_id', ownerId)
+      .gte('created_at', ctxFrom).lt('created_at', toIso).order('created_at').order('id'), 80000)
+  return rows.map(r => ({ contact_id: r.contact_id, direction: r.direction, created_at: r.created_at, sent_by: typedBy(r) }))
 }
 
 async function taskCounts(db: DB, ownerId: string, f: Filters): Promise<{ open: number; overdue: number }> {
@@ -155,16 +155,18 @@ export async function buildSalesReport(db: DB, ownerId: string, o: BuildOpts): P
   const g = o.granularity || autoGranularity(o.range)
   const since = prev && prev.fromIso < cur.fromIso ? prev.fromIso : cur.fromIso
 
-  let deals = await loadDeals(db, ownerId, since, o.filters)
-  // Source filter (deal.source, else the contact's first touch).
+  // The filters apply after loading: the source select has to offer every source, not only those of the current choice.
+  const all = await loadDeals(db, ownerId, since)
+  // A deal's source is deal.source, else the contact's first touch.
   const needTouch = o.advanced || !!o.filters.source
-  const touches = needTouch ? await firstTouch(db, ownerId, Array.from(new Set(deals.filter(d => d.contact_id && (!d.source || d.source === 'manual')).map(d => d.contact_id!)))) : new Map<string, string>()
+  const touches = needTouch ? await firstTouch(db, ownerId, Array.from(new Set(all.filter(d => d.contact_id && (!d.source || d.source === 'manual')).map(d => d.contact_id!)))) : new Map<string, string>()
   const srcOf = (d: DealRow) => sourceKey(d.source, d.contact_id ? touches.get(d.contact_id) : null)
-  if (o.filters.source) deals = deals.filter(d => srcOf(d) === o.filters.source)
+  const { pipeline_id: pipelineId, owner_id: memberId, source } = o.filters
+  const deals = all.filter(d => (!pipelineId || d.pipeline_id === pipelineId) && (!memberId || d.owner_member_id === memberId) && (!source || srcOf(d) === source))
 
   const conv = money.conv
   const dayOf = (iso: string) => localDay(iso, tz)
-  const visibleStages = o.filters.pipeline_id ? st.stages.filter(s => s.pipeline_id === o.filters.pipeline_id) : st.stages
+  const visibleStages = pipelineId ? st.stages.filter(s => s.pipeline_id === pipelineId) : st.stages
 
   const win = winSummary(deals, conv, cur.fromIso, cur.toIso)
   const winPrev = prev ? winSummary(deals, conv, prev.fromIso, prev.toIso) : null
@@ -184,7 +186,7 @@ export async function buildSalesReport(db: DB, ownerId: string, o: BuildOpts): P
   const nameOf = new Map(team.map(p => [p.id, p.name]))
   const isCompare = !!cmp
   const report: SalesReport = {
-    range: o.range, compare: cmp, compare_mode: o.compare, granularity: g, timezone: tz, currency: money.currency,
+    range: o.range, compare: cmp, compare_mode: o.compare, filters: o.filters, granularity: g, timezone: tz, currency: money.currency,
     unconverted: win.unconverted + pipeline.unconverted, advanced: o.advanced,
     kpis: {
       revenue: kpi(win.won_value, winPrev?.won_value, isCompare),
@@ -212,11 +214,11 @@ export async function buildSalesReport(db: DB, ownerId: string, o: BuildOpts): P
   if (!o.advanced) return report
 
   const changes = await loadStageChanges(db, ownerId, deals.map(d => d.id))
-  const pid = o.filters.pipeline_id || st.pipelines.find(p => p.is_default)?.id || st.pipelines[0]?.id
+  const pid = pipelineId || defaultPipeline(st.pipelines)?.id
   report.funnel = pid ? stageFunnel(pid, deals, st.stages, changes, cur.fromIso, cur.toIso) : null
   report.velocity = stageVelocity(deals, visibleStages, changes, cur.fromIso, cur.toIso, Date.now())
   report.by_source = revenueBy(deals, conv, cur.fromIso, cur.toIso, srcOf)
-  report.options.sources = Array.from(new Set(deals.map(srcOf))).sort()
+  report.options.sources = Array.from(new Set(all.map(srcOf))).sort()
   report.by_owner = revenueBy(deals, conv, cur.fromIso, cur.toIso, d => d.owner_member_id)
     .map(b => ({ ...b, name: b.key ? nameOf.get(b.key) || '—' : '' }))
   report.by_product = Array.from(orders.byProduct.entries()).map(([key, p]) => ({ key, name: p.name, quantity: p.quantity, value: round2(p.value) }))
@@ -224,12 +226,13 @@ export async function buildSalesReport(db: DB, ownerId: string, o: BuildOpts): P
 
   const [msgs, surveys] = await Promise.all([
     loadMessages(db, ownerId, cur.fromIso, cur.toIso),
-    selectAll<SurveyRow>(db.from('helpdesk_surveys').select('kind, score, agent_id, status').eq('user_id', ownerId).gte('sent_at', cur.fromIso).lt('sent_at', cur.toIso), 20000),
+    selectAll<SurveyRow>(db.from('helpdesk_surveys').select('kind, score, agent_id, status').eq('user_id', ownerId).gte('sent_at', cur.fromIso).lt('sent_at', cur.toIso).order('sent_at').order('id'), 20000),
   ])
   const a = agentStats(msgs, Date.parse(cur.fromIso), Date.parse(cur.toIso))
   const cs = csatBy(surveys)
   const wonBy = new Map((report.by_owner || []).map(b => [b.key, b]))
-  const ids = new Set<string>([...a.agents.map(x => x.member_id), ...Array.from(wonBy.keys()).filter(Boolean), ...team.filter(p => p.active).map(p => p.id)])
+  const ids = memberId ? new Set([memberId])
+    : new Set<string>([...a.agents.map(x => x.member_id), ...Array.from(wonBy.keys()).filter(Boolean), ...team.filter(p => p.active).map(p => p.id)])
   report.agents = Array.from(ids).filter(id => nameOf.has(id) || a.agents.some(x => x.member_id === id)).map(id => {
     const s = a.agents.find(x => x.member_id === id)
     const w = wonBy.get(id)
@@ -242,9 +245,11 @@ export async function buildSalesReport(db: DB, ownerId: string, o: BuildOpts): P
       csat_avg: c?.csat_avg ?? null, csat_pct: c?.csat_pct ?? null, csat_answers: c?.answers || 0,
     }
   }).sort((x, y) => y.revenue - x.revenue || y.conversations - x.conversations)
-  report.team_response = a.team
-  const all = cs.get('*')
-  report.csat = all ? { csat_avg: all.csat_avg, csat_pct: all.csat_pct, answers: all.answers } : { csat_avg: null, csat_pct: null, answers: 0 }
+  const mine = a.agents.find(x => x.member_id === memberId)
+  report.team_response = memberId
+    ? { avg_response_min: mine?.avg_response_min ?? null, median_response_min: mine?.median_response_min ?? null, answered: mine?.replies ?? 0, unanswered: null }
+    : a.team
+  report.csat = cs.get(memberId || '*') || { csat_avg: null, csat_pct: null, answers: 0 }
   return report
 }
 
