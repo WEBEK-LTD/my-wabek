@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { check, requireVoiceVideo, sendError } from '@/lib/voice-video/server'
 import { parseTemplateInput } from '@/lib/voice-video/video/input'
 import { templateSeconds, type TemplateRow } from '@/lib/voice-video/video/jobs'
+import { templateStats } from '@/lib/voice-video/video/stats'
 
 /**
  * GET  /api/ai-videos/templates?archived=1
@@ -16,15 +17,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       let q = db.from('ai_video_templates').select('*').eq('user_id', userId).order('created_at', { ascending: false })
       if (req.query.archived !== '1') q = q.eq('is_archived', false)
       const rows = (check(await q) || []) as TemplateRow[]
-      const ids = rows.map(r => r.id)
-      const { data: vids } = ids.length ? await db.from('ai_videos').select('template_id, status, views').in('template_id', ids).limit(50000) : { data: [] }
-      const stats = new Map<string, { videos: number; sent: number; viewed: number }>()
-      for (const v of (vids || []) as { template_id: string; status: string; views: number }[]) {
-        const s = stats.get(v.template_id) || { videos: 0, sent: 0, viewed: 0 }
-        s.videos++; if (v.status === 'sent') s.sent++; if (v.views > 0) s.viewed++
-        stats.set(v.template_id, s)
-      }
-      return res.status(200).json({ templates: rows.map(t => ({ ...t, seconds: templateSeconds(t), stats: stats.get(t.id) || { videos: 0, sent: 0, viewed: 0 } })) })
+      const stats = await templateStats(db, userId, rows.map(r => r.id))
+      return res.status(200).json({ templates: rows.map(t => ({ ...t, seconds: templateSeconds(t), stats: stats(t.id) })) })
     }
     if (req.method === 'POST') {
       const p = parseTemplateInput((req.body || {}) as Record<string, unknown>, { partial: false })

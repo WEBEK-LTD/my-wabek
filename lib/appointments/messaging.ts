@@ -68,6 +68,8 @@ export async function messageLang(db: DB, userId: string, setting?: string | nul
 const CONNECTED = ['connected', 'active', 'open', 'ready']
 const INSTANCE_COLS = 'id,user_id,instance_type,type,status,phone_number_id,access_token'
 
+export const isConnected = (i: { status?: string | null }) => CONNECTED.includes(String(i.status || ''))
+
 /** The number that sends scheduling messages: the chosen one, else the first connected. */
 export async function pickInstance(db: DB, userId: string, preferredId?: string | null): Promise<Instance | null> {
   if (preferredId) {
@@ -80,7 +82,7 @@ export async function pickInstance(db: DB, userId: string, preferredId?: string 
 
 export const publicUrl = (path: string) => `${appBaseUrl()}${path}`
 
-export interface SendResult { ok: boolean; error?: string; messageId?: string | null }
+export interface SendResult { ok: boolean; error?: string; /** Reason code of the send (lib/message-logs/reasons.ts). */ code?: string; messageId?: string | null }
 
 /**
  * Sends `text` to a customer. `template` = values for the account's
@@ -100,7 +102,7 @@ export async function sendCustomerText(p: {
   try {
     if (resolveProvider(inst) === 'wa_web') {
       const r = await smartSendWAWeb({ userId: p.userId, instanceId: inst.id, to, text: p.text, contactId: p.contactId, source: 'appointments', extraMeta: p.extraMeta })
-      return { ok: !r.error, error: r.error, messageId: r.messageId }
+      return { ok: !r.error, error: r.error, code: r.errorCode, messageId: r.messageId }
     }
     const tpl = p.template?.name ? p.template : null
     const r = await smartSend({
@@ -112,7 +114,7 @@ export async function sendCustomerText(p: {
         templateComponents: [{ type: 'body', parameters: tpl.params.map(text => ({ type: 'text', text })) }],
       } : {}),
     })
-    return { ok: !r.error, error: r.error, messageId: r.messageId }
+    return { ok: !r.error, error: r.error, code: r.errorCode, messageId: r.messageId }
   } catch (e) {
     console.error('[appointments] send failed:', (e as Error)?.message)
     return { ok: false, error: 'send_failed' }

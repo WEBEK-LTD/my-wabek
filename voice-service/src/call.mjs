@@ -4,7 +4,7 @@
 import WebSocket from 'ws'
 import { FORMATS, frames, deepgramUrl } from './audio.mjs'
 
-const SILENCE_MS = 9000
+export const SILENCE_MS = 9000
 
 export class CallSession {
   /**
@@ -13,6 +13,7 @@ export class CallSession {
   constructor(o) {
     this.app = o.app; this.kind = o.kind; this.adapter = o.adapter; this.log = o.log || (() => {})
     this.fetch = o.fetchImpl || fetch; this.WS = o.WS || WebSocket
+    this.silenceMs = o.silenceMs || SILENCE_MS
     this.fmt = FORMATS[o.kind]
     this.callId = null; this.cfg = null; this.dg = null
     this.finals = []; this.busy = false; this.pending = ''
@@ -49,15 +50,21 @@ export class CallSession {
   }
 
   onDeepgram(m) {
-    if (m.type === 'SpeechStarted') { this.disarmSilence(); return }
-    if (m.type === 'UtteranceEnd') { this.flushUtterance(); return }
+    // A sound: maybe a word follows, so wait a little longer, but only once. Noise (a street, a TV) never becomes a word.
+    if (m.type === 'SpeechStarted') { if (this.silenceTimer && !this.waited) { this.armSilence(); this.waited = true } return }
+    if (m.type === 'UtteranceEnd') { this.flushUtterance(); this.listenAgain(); return }
     if (m.type !== 'Results') return
     const text = String(m.channel?.alternatives?.[0]?.transcript || '').trim()
     if (text && this.speaking && text.length > 2) this.bargeIn()
-    if (!text) return
+    if (!text) { if (m.speech_final) { this.flushUtterance(); this.listenAgain() } return }
     this.disarmSilence()
     if (m.is_final) this.finals.push(text)
     if (m.speech_final) this.flushUtterance()
+  }
+
+  /** What sounded like words turned out to be none: the silence timer starts again, or the caller would wait forever. */
+  listenAgain() {
+    if (!this.closed && !this.busy && !this.speaking && !this.silenceTimer) this.armSilence()
   }
 
   flushUtterance() {
@@ -138,7 +145,9 @@ export class CallSession {
 
   armSilence() {
     this.disarmSilence()
+    this.waited = false
     this.silenceTimer = setTimeout(async () => {
+      this.silenceTimer = null
       if (this.closed || this.busy || this.speaking) return
       this.busy = true
       try {
@@ -146,7 +155,7 @@ export class CallSession {
         if (r.ok) await this.handleReply(r.data)
         else this.close()
       } finally { this.busy = false }
-    }, SILENCE_MS)
+    }, this.silenceMs)
   }
 
   disarmSilence() { if (this.silenceTimer) clearTimeout(this.silenceTimer); this.silenceTimer = null }

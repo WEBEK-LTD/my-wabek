@@ -1,13 +1,13 @@
 // Validation of a phone-number setup posted by the dashboard (pure).
 import { hoursComplete, sanitizeWorkingHours, validTz } from '../../appointments/core'
 import { isCallLanguage, TWILIO_VOICES, type CallLanguage } from './languages'
-import { toE164, disclosureLooksValid } from './rules'
+import { toE164, disclosureProblem } from './rules'
 
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 const UUID = /^[0-9a-f-]{36}$/i
 
 export type NumberInput = Record<string, unknown>
-export type NumberParse = { ok: true; values: Record<string, unknown> } | { ok: false; field: string }
+export type NumberParse = { ok: true; values: Record<string, unknown> } | { ok: false; field: string; /** What a refused disclosure lacks. */ reason?: 'ai' | 'recording' }
 
 export function parseNumberInput(b: Record<string, unknown>, opts: { partial: boolean; recordCalls?: boolean }): NumberParse {
   const v: Record<string, unknown> = {}
@@ -32,7 +32,8 @@ export function parseNumberInput(b: Record<string, unknown>, opts: { partial: bo
   if ('disclosure_text' in b) {
     const d = str(b.disclosure_text, 400)
     // A custom disclosure must still say it is an AI (and mention the recording when calls are recorded).
-    if (d && !disclosureLooksValid(d, (('record_calls' in b) ? b.record_calls === true : !!opts.recordCalls))) return { ok: false, field: 'disclosure_text' }
+    const reason = d ? disclosureProblem(d, ('record_calls' in b) ? b.record_calls === true : !!opts.recordCalls) : null
+    if (reason) return { ok: false, field: 'disclosure_text', reason }
     v.disclosure_text = d || null
   }
   if ('timezone' in b) { if (!validTz(b.timezone)) return { ok: false, field: 'timezone' }; v.timezone = b.timezone }

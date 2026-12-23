@@ -36,7 +36,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const recording = call.recording_path ? await signedCrmUrl(call.recording_path, 900) : null
     const { state, recording_url, ...rest } = call
     return res.status(200).json({
-      call: { ...rest, recording: recording ? { url: recording, seconds: call.recording_seconds } : null, recording_pending: !!recording_url && !call.recording_path, agreed_list: Array.isArray(state?.agreed) ? state.agreed : [] },
+      call: { ...rest, /** The number a caller with hidden caller ID gave on the phone. */ caller_phone: state?.caller_phone || null, recording: recording ? { url: recording, seconds: call.recording_seconds } : null, recording_pending: !!recording_url && !call.recording_path, agreed_list: Array.isArray(state?.agreed) ? state.agreed : [] },
       contact: contact.data, number: number.data, appointment: appt.data, task: task.data, deal: deal.data, order: order.data,
     })
   } catch (e) { return sendError(res, e) }

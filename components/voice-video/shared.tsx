@@ -41,6 +41,11 @@ export function errorCode(e: unknown): string | null {
   return (e as { response?: { data?: { code?: string } } })?.response?.data?.code || null
 }
 
+/** The form field an API error is about. */
+export function errorField(e: unknown): string | null {
+  return (e as { response?: { data?: { field?: string } } })?.response?.data?.field || null
+}
+
 /** Message for an API error: the caller's own codes first, then the shared ones, then the app-wide mapping. */
 export function useVvErrorText(extra?: (code: string) => string | null) {
   const { t } = useT(common)

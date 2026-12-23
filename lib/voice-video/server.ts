@@ -69,6 +69,19 @@ export async function requireVoiceVideo(req: NextApiRequest, res: NextApiRespons
   return { user, db: supabaseAdmin(), access, records: await recordAccess(user), userId: user.userId, actorId: user.actualUserId || user.userId }
 }
 
+export interface CallStats { calls: number; minutes: number; resolved: number; booked: number; handed_off: number; avg_seconds: number }
+
+/** Totals of the calls since `since`, limited like the list itself (only the person's own customers). */
+export async function callStats(ctx: Pick<Ctx, 'db' | 'userId' | 'records'>, since: string): Promise<CallStats> {
+  const { scope, branches } = ctx.records
+  const rows = check(await ctx.db.rpc('voice_call_stats', { p_user: ctx.userId, p_since: since, p_owners: scope.mode === 'all' ? null : scope.memberIds, p_branches: branches || null })) as Record<string, unknown>[] | null
+  const n = (k: string) => Number(rows?.[0]?.[k]) || 0
+  return { calls: n('calls'), minutes: n('minutes'), resolved: n('resolved'), booked: n('booked'), handed_off: n('handed_off'), avg_seconds: n('avg_seconds') }
+}
+
+/** First moment of the usage month (UTC, like the quota). */
+export const usageMonthStart = (now = new Date()) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString()
+
 // ── Settings ──────────────────────────────────────────────────────────────────
 
 export interface Settings {

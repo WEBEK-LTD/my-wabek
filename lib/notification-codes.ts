@@ -26,7 +26,7 @@ export type NotificationCode = 'login_verified' | 'gift_redeemed' | 'payment_fai
   | 'field_challenge_started' | 'field_challenge_lead' | 'field_challenge_ended' | 'field_reward_pending' | 'field_reward_approved' | 'field_reward_rejected'
   // a message of a shop tablet that was not sent (lib/field-team/kiosk.ts)
   | 'kiosk_message_failed'
-  | 'vv_voice_usage' | 'vv_video_usage'
+  | 'vv_voice_usage' | 'vv_video_usage' | 'vv_campaign_paused'
   // crm/gaps: customer reply on a portal ticket; delivery job cancelled with its order
   | 'ticket_customer_reply' | 'delivery_cancelled' | 'migration_request_new'
   // a customer's answer to a cash-on-delivery confirmation that only a person can settle (lib/crm-qw/cod.ts)

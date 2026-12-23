@@ -8,6 +8,12 @@ export function timeZones(): string[] {
   return ['UTC', 'Europe/Istanbul', 'Asia/Riyadh', 'Asia/Dubai', 'Africa/Cairo', 'Europe/Paris', 'Europe/London', 'America/New_York']
 }
 
+/** Every zone, and the chosen one when the browser knows it by another name. */
+export const zoneOptions = (current: string) => {
+  const all = timeZones()
+  return (all.includes(current) ? all : [current, ...all]).map(z => ({ value: z, label: z.replace(/_/g, ' ') }))
+}
+
 /** The zone of this browser; '' when it does not say. */
 export function deviceTimeZone(): string {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || '' } catch { return '' }

@@ -10,7 +10,8 @@ import { estimateVoice } from '../costs'
 import { ctext, fmtDuration } from '../texts'
 import { spokenLang } from './languages'
 import { summarizeCall } from '../adapters'
-import { callPageUrl, callLang } from './engine'
+import { sendFailure } from '../video/sending'
+import { callerPhone, callPageUrl, callLang } from './engine'
 import { twilioDownloadRecording, vonageDownloadRecording, type TwilioCreds, type VonageCreds } from './telephony'
 import type { CallRow, NumberRow } from './types'
 
@@ -77,7 +78,7 @@ export async function processCall(db: DB, call: CallRow): Promise<void> {
 
   // 5. Follow-up WhatsApp (what was agreed) to the caller.
   if (call.followup_status === 'pending') {
-    if (!n || !n.followup_enabled || !talked || !call.from_number || call.status === 'failed') {
+    if (!n || !n.followup_enabled || !talked || !callerPhone(call) || call.status === 'failed') {
       patch.followup_status = 'skipped'
     } else {
       const lang = spokenLang(callLang(n))
@@ -87,11 +88,11 @@ export async function processCall(db: DB, call: CallRow): Promise<void> {
       const text = agreed ? ctext(lang, 'followup', { name, business, agreed }) : ctext(lang, 'followup_plain', { name, business })
       const instance = await pickInstance(db, call.user_id, n.followup_instance_id)
       const r = await sendCustomerText({
-        db, userId: call.user_id, instance, phone: call.from_number, text, contactId: call.contact_id,
+        db, userId: call.user_id, instance, phone: callerPhone(call), text, contactId: call.contact_id,
         template: n.followup_template_name ? { name: n.followup_template_name, lang: n.followup_template_lang || 'en', params: [name, (agreed || summary || '-').slice(0, 900)] } : undefined,
       })
       patch.followup_status = r.ok ? 'sent' : 'failed'
-      patch.followup_error = r.ok ? null : (r.error || 'send_failed').slice(0, 200)
+      patch.followup_error = r.ok ? null : sendFailure(r.code, r.error).reason.slice(0, 200)
       patch.followup_message_id = r.messageId || null
     }
   }

@@ -1,10 +1,23 @@
 // Personalised video text (pure): placeholders, overlay spec, WhatsApp caption.
 import { ctext, type Lang } from '../texts'
+import { hexColor } from '../../hex-color'
 
 export interface VideoVars { name?: string | null; offer?: string | null; business?: string | null; link?: string | null }
 
-/** {{name}} / {{offer}} / {{business}} / {{link}} (also single-brace and Arabic-safe). */
+/** The name to greet somebody with: '' when the stored one holds no letter (empty, a phone number, "."). */
+export const personName = (name: string | null | undefined): string => (/\p{L}/u.test(name || '') ? (name || '').trim() : '')
+
+/** The text greets the customer by name. */
+export const usesName = (...texts: (string | null | undefined)[]) => texts.some(s => /\{\{?\s*(name|first_name)\s*\}?\}/.test(s || ''))
+
+/**
+ * {{name}} / {{offer}} / {{business}} / {{link}} (also single-brace and Arabic-safe).
+ * Without a name (and no fallback) its space and comma go too: "Hi {{name}}!" → "Hi!".
+ */
 export function fillVars(tpl: string, v: VideoVars, fallbackName = ''): string {
+  if (!(v.name || '').trim() && !fallbackName) {
+    tpl = String(tpl || '').replace(/^\s*\{\{?\s*(name|first_name)\s*\}?\}\s*[,\u060C!.:]?\s*/, '').replace(/\s*[,\u060C]?\s*\{\{?\s*(name|first_name)\s*\}?\}/g, '')
+  }
   const map: Record<string, string> = {
     name: (v.name || '').trim() || fallbackName,
     first_name: ((v.name || '').trim().split(/\s+/)[0] || fallbackName),
@@ -36,7 +49,10 @@ export interface Overlay {
 
 export const DEFAULT_OVERLAY: Overlay = { headline: 'Hi {{name}}!', subline: '{{offer}}', position: 'bottom', color: '#FFFFFF', box: true, size: 64, start: 0, end: 0 }
 
-const HEX = /^#[0-9a-fA-F]{6}$/
+/** Longest texts of the overlay, in the form, the API and the video (there with the customer's name and offer filled in). */
+export const HEADLINE_MAX = 120
+export const SUBLINE_MAX = 160
+
 const clampNum = (v: unknown, lo: number, hi: number, d: number) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d }
 
 export function sanitizeOverlay(raw: unknown): Overlay {
@@ -44,10 +60,10 @@ export function sanitizeOverlay(raw: unknown): Overlay {
   const start = clampNum(r.start, 0, 600, 0)
   const end = clampNum(r.end, 0, 600, 0)
   return {
-    headline: typeof r.headline === 'string' ? r.headline.slice(0, 120) : DEFAULT_OVERLAY.headline,
-    subline: typeof r.subline === 'string' ? r.subline.slice(0, 160) : DEFAULT_OVERLAY.subline,
+    headline: typeof r.headline === 'string' ? r.headline.slice(0, HEADLINE_MAX) : DEFAULT_OVERLAY.headline,
+    subline: typeof r.subline === 'string' ? r.subline.slice(0, SUBLINE_MAX) : DEFAULT_OVERLAY.subline,
     position: (OVERLAY_POSITIONS as readonly string[]).includes(String(r.position)) ? (r.position as OverlayPosition) : 'bottom',
-    color: typeof r.color === 'string' && HEX.test(r.color) ? r.color.toUpperCase() : '#FFFFFF',
+    color: hexColor(r.color)?.toUpperCase() || '#FFFFFF',
     box: r.box !== false,
     size: Math.round(clampNum(r.size, 24, 140, 64)),
     start,
@@ -55,12 +71,15 @@ export function sanitizeOverlay(raw: unknown): Overlay {
   }
 }
 
+/** The render service cuts there too. */
+const RENDERED_MAX = 240
+
 /** The overlay with this customer's values (what the render service draws). */
 export function renderedOverlay(o: Overlay, v: VideoVars) {
   return {
     ...o,
-    headline: cleanOverlayText(fillVars(o.headline, v), 80),
-    subline: cleanOverlayText(fillVars(o.subline, v), 120),
+    headline: cleanOverlayText(fillVars(o.headline, v), RENDERED_MAX),
+    subline: cleanOverlayText(fillVars(o.subline, v), RENDERED_MAX),
   }
 }
 

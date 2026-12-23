@@ -92,7 +92,7 @@ export async function handleTwilio(db: DB, req: NextApiRequest, token: string, e
       const call = await callByProviderId(db, 'twilio', callSid)
       if (!call) return xml([{ verb: 'hangup' }])
       const d = await dialFinished(db, n, call, String(body.DialCallStatus || ''))
-      return xml(d.answered ? [{ verb: 'hangup' }] : [{ verb: 'say', speech: await speech(d.say) }, { verb: 'hangup' }])
+      return xml(d.answered ? [{ verb: 'hangup' }] : d.listen ? [await gather(d.say)] : [{ verb: 'say', speech: await speech(d.say) }, { verb: 'hangup' }])
     }
     case 'voicemail': {
       const call = await callByProviderId(db, 'twilio', callSid)

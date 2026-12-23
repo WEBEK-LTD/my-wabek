@@ -1,6 +1,6 @@
 // Tickets › SLA & settings: business hours, SLA targets per priority,
 // escalation manager, customer status messages, categories.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
@@ -11,6 +11,7 @@ import { apiError } from '@/components/analytics/format'
 import { CrmErrorState } from '@/components/crm-support/StateViews'
 import { CATEGORY_DOT, useTicketText, type Category, type Person } from './shared'
 import type { BusinessHours, SlaTarget, TicketPriority, TicketStatus } from '@/lib/crm-support/sla'
+import { zoneOptions } from '@/lib/timezones'
 
 interface SettingsResponse {
   business_hours: BusinessHours
@@ -24,14 +25,6 @@ interface SettingsResponse {
 
 const COLORS = ['teal', 'violet', 'amber', 'rose', 'sky', 'lime', 'slate']
 const NOTIFY_STATUSES: TicketStatus[] = ['open', 'pending', 'on_hold', 'resolved', 'closed']
-
-function zones(): string[] {
-  try {
-    const list = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone')
-    if (list?.length) return ['UTC', ...list.filter(z => z !== 'UTC')]
-  } catch { /* old browsers */ }
-  return ['UTC', 'Europe/Istanbul', 'Asia/Riyadh', 'Asia/Dubai', 'Africa/Cairo', 'Europe/Paris', 'Europe/London', 'America/New_York']
-}
 
 /** Minutes ⇄ "hours" input (keeps minute precision under one hour). */
 const toHours = (m: number | null) => (m === null ? '' : m % 60 === 0 ? String(m / 60) : (m / 60).toFixed(2).replace(/\.?0+$/, ''))
@@ -48,7 +41,6 @@ export default function TicketSettings() {
   // Filled once, and again after a save: a category that was added must not undo what was typed here.
   const filled = useRef(false)
   useEffect(() => { if (data && !filled.current) { filled.current = true; setForm(JSON.parse(JSON.stringify(data))) } }, [data])
-  const tzs = useMemo(zones, [])
   const dirty = !!form && !!data && JSON.stringify({ ...form, categories: [], people: [] }) !== JSON.stringify({ ...data, categories: [], people: [] })
 
   const save = useMutation(() => axios.put('/api/crm/tickets/settings', {
@@ -123,7 +115,7 @@ export default function TicketSettings() {
           <div className="flex flex-col gap-4 px-5 py-4 sm:px-6">
             <Field label={t('timezone')}>
               <Select size="sm" value={form.business_hours.timezone} onChange={e => setForm(f => f && ({ ...f, business_hours: { ...f.business_hours, timezone: e.target.value } }))}
-                options={tzs.map(z => ({ value: z, label: z.replace(/_/g, ' ') }))} />
+                options={zoneOptions(form.business_hours.timezone)} />
             </Field>
             <ul className="flex flex-col gap-2">
               {dayOrder.map(i => {

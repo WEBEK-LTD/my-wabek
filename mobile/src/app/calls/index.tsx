@@ -81,8 +81,8 @@ function CallList() {
             <Row
               icon={c.voicemail ? 'mail' : 'call'}
               tone={c.outcome ? OUTCOME_TONE[c.outcome] : c.status === 'failed' ? 'danger' : 'brand'}
-              title={c.contact?.name || c.from_number || o('calls_unknown')}
-              ltrTitle={!c.contact?.name}
+              title={c.contact?.name || c.from_number || o('calls_hidden')}
+              ltrTitle={!c.contact?.name && !!c.from_number}
               subtitle={c.summary || (c.status === 'in_progress' ? o('calls_live') : o('calls_no_summary'))}
               meta={`${fmtRelative(c.started_at)} · ${fmtDuration(c.duration_seconds)}${c.number?.label ? ` · ${c.number.label}` : ''}`}
               right={<View style={{ alignItems: 'flex-end', gap: 4 }}>

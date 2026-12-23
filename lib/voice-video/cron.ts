@@ -8,7 +8,7 @@
 import { insertCodedNotification } from '@/lib/notification-codes'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { processCall, MAX_ATTEMPTS } from './voice/post-call'
-import { submitVideo, pollVideo, retryLater, sendVideo, rollupCampaigns, type VideoRow } from './video/jobs'
+import { closeCutOffSends, submitVideo, pollVideo, retryLater, sendVideo, rollupCampaigns, type SendOutcome, type VideoRow } from './video/jobs'
 import { capsOf, loadSettings, planAccess, usageThisMonth, type DB } from './server'
 import { monthKey, shouldAlert } from './plan'
 import { callEnded } from './voice/engine'
@@ -43,7 +43,9 @@ export async function runVoiceVideoJobs(db: DB): Promise<Record<string, number |
 
     // 3. Videos.
     const nowIso = new Date().toISOString()
-    const running = await runningCampaigns(db)
+    await closeCutOffSends(db)
+    const campaigns = await runningCampaigns(db)
+    const running = campaigns.map(c => c.id)
     const queued = await fairVideos(db, running, 10, seen => {
       const q = db.from('ai_videos').select('*').eq('status', 'queued').or(`next_poll_at.is.null,next_poll_at.lte.${nowIso}`)
       return (seen.length ? q.not('user_id', 'in', `(${seen.join(',')})`) : q).order('created_at')
@@ -60,14 +62,19 @@ export async function runVoiceVideoJobs(db: DB): Promise<Record<string, number |
       if (left() < 6000) break
       try { await pollVideo(db, v); out.polled = Number(out.polled) + 1 } catch (e) { console.error('[ai-videos] poll failed:', (e as Error)?.message) }
     }
-    const ready = await fairVideos(db, running, 15, seen => {
-      const q = db.from('ai_videos').select('*').eq('status', 'ready').eq('send_requested', true)
+    // Campaigns whose number was down lately wait for their next try.
+    const sending = campaigns.filter(c => !c.send_after || Date.parse(c.send_after) <= Date.now()).map(c => c.id)
+    const ready = await fairVideos(db, sending, 15, seen => {
+      const q = db.from('ai_videos').select('*').eq('status', 'ready').eq('send_requested', true).or(`next_poll_at.is.null,next_poll_at.lte.${nowIso}`)
       return (seen.length ? q.not('user_id', 'in', `(${seen.join(',')})`) : q).order('updated_at')
     })
+    const waiting = new Set<string>()
     for (const v of ready) {
       if (left() < 3000) break
-      const r = await sendVideo(db, v).catch(e => ({ ok: false, error: (e as Error)?.message }))
+      if (v.campaign_id && waiting.has(v.campaign_id)) continue
+      const r: SendOutcome = await sendVideo(db, v).catch(e => ({ ok: false, error: (e as Error)?.message }))
       if (r.ok) out.sent = Number(out.sent) + 1
+      else if (r.waiting && v.campaign_id) waiting.add(v.campaign_id)
     }
     out.campaigns = await rollupCampaigns(db, running, () => left() > 1500)
 
@@ -82,10 +89,10 @@ export async function runVoiceVideoJobs(db: DB): Promise<Record<string, number |
 }
 
 /** Campaigns that make videos now, at most 200 a run; with more, each run starts at another place. */
-async function runningCampaigns(db: DB): Promise<string[]> {
-  const { data, error } = await db.from('ai_video_campaigns').select('id').eq('status', 'generating').order('created_at').limit(1000)
+async function runningCampaigns(db: DB): Promise<{ id: string; send_after: string | null }[]> {
+  const { data, error } = await db.from('ai_video_campaigns').select('id, send_after').eq('status', 'generating').order('created_at').limit(1000)
   if (error) throw error
-  const ids = ((data || []) as { id: string }[]).map(c => c.id)
+  const ids = (data || []) as { id: string; send_after: string | null }[]
   const at = ids.length > 200 ? (Math.floor(Date.now() / 60_000) * 200) % ids.length : 0
   return [...ids.slice(at), ...ids.slice(0, at)].slice(0, 200)
 }

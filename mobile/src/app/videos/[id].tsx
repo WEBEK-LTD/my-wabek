@@ -56,8 +56,8 @@ function Body() {
     }
     await run(a, () => api(`/api/ai-videos/campaigns/${x.id}`, { method: 'PATCH', body: { action: a } }), o('videos_done'), () => { c.silentReload(); v.silentReload() })
   }
-  const actions: Action[] = x.status === 'generating' ? ['pause', 'cancel'] : x.status === 'paused' ? ['resume', 'cancel'] : []
-  if (x.counts.ready > 0 && x.status !== 'cancelled') actions.unshift('send_all')
+  const actions: Action[] = x.actions || []
+  const note = x.status === 'paused' ? (x.pause_reason ? 'videos_paused_sending' : x.counts.ready > 0 ? 'videos_paused_ready' : null) : x.status === 'generating' && x.send_blocked_since ? 'videos_sending_waits' : null
 
   const videos = list.all.flatMap(p => p.videos)
 
@@ -86,6 +86,7 @@ function Body() {
                 <Stat value={fmtNumber(x.counts.failed)} label={o('videos_failed')} tone={x.counts.failed ? 'danger' : 'ink'} />
               </View>
               {x.skipped_quota ? <T size={12.5} color={C.warning}>{o('videos_skipped_quota', { n: fmtNumber(x.skipped_quota) })}</T> : null}
+              {note ? <T size={12.5} color={C.warning}>{o(note)}</T> : null}
               {canEdit && actions.length ? (
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                   {actions.map(a => (

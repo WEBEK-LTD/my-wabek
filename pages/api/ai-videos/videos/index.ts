@@ -4,6 +4,7 @@ import { createVideos, type TemplateRow } from '@/lib/voice-video/video/jobs'
 import { findOrCreateContact } from '@/lib/voice-video/server'
 import { toE164 } from '@/lib/voice-video/voice/rules'
 import { applyAccess, branchContact, CUSTOMER_NOT_OPEN, newContactFields, recordVisible } from '@/lib/governance/scope'
+import { newestAfter, nextAfter } from '@/lib/page-cursor'
 
 const STATUSES = ['queued', 'rendering', 'ready', 'sending', 'sent', 'failed', 'cancelled']
 
@@ -20,13 +21,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     if (req.method === 'GET') {
       let query = applyAccess(db.from('ai_videos').select(branchContact('id, campaign_id, template_id, contact_id, phone, customer_name, provider, ai_generated, status, error, size_bytes, views, plays, cta_clicks, first_viewed_at, sent_at, created_at, view_token', records))
-        .eq('user_id', userId), records, 'video').order('created_at', { ascending: false }).limit(61)
+        .eq('user_id', userId), records, 'video')
       if (q.campaign_id && /^[0-9a-f-]{36}$/i.test(q.campaign_id)) query = query.eq('campaign_id', q.campaign_id)
       if (q.status && STATUSES.includes(q.status)) query = query.eq('status', q.status)
-      if (q.before && !Number.isNaN(Date.parse(q.before))) query = query.lt('created_at', new Date(q.before).toISOString())
-      const rows = (check(await query) || []) as any[]
+      const rows = (check(await newestAfter(query as any, 'created_at', q.before).limit(61)) || []) as any[]
       const page = rows.slice(0, 60)
-      return res.status(200).json({ videos: page, next_before: rows.length > 60 ? page[page.length - 1].created_at : null })
+      return res.status(200).json({ videos: page, next_before: rows.length > 60 ? nextAfter(page, 'created_at', 60) : null })
     }
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
     const b = (req.body || {}) as Record<string, unknown>

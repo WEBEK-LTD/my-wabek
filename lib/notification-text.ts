@@ -21,7 +21,7 @@ export const CODES = [
   'google_review_new', 'google_review_negative', 'ai_handoff', 'ai_review_pending', 'crm_no_reply',
   'crm_no_reply_escalated', 'crm_lead_assigned', 'crm_automation_notify', 'team_chat_mention', 'team_chat_dm',
   'delivery_assigned', 'delivery_failed', 'field_challenge_started', 'field_challenge_lead', 'field_challenge_ended',
-  'field_reward_pending', 'field_reward_approved', 'field_reward_rejected', 'kiosk_message_failed', 'vv_voice_usage', 'vv_video_usage',
+  'field_reward_pending', 'field_reward_approved', 'field_reward_rejected', 'kiosk_message_failed', 'vv_voice_usage', 'vv_video_usage', 'vv_campaign_paused',
   'ticket_customer_reply', 'delivery_cancelled', 'delivery_changed', 'migration_request_new', 'support_access', 'cod_order_decide', 'cod_late_answer',
   'campaign_number_down', 'campaign_late', 'campaign_incomplete', 'campaign_interrupted', 'journeys_plan_paused', 'landing_leads_waiting',
   'connector_refused', 'wix_number_down', 'number_connected', 'number_disconnected', 'number_restored', 'number_not_active',

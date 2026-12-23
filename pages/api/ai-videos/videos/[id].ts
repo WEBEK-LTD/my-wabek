@@ -27,8 +27,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const action = String((req.body || {}).action || '')
     if (action === 'send') {
       if (!['ready', 'sent'].includes(v.status)) return res.status(409).json({ error: 'The video is not ready yet', code: 'not_ready' })
-      if (v.status === 'sent') await db.from('ai_videos').update({ status: 'ready' }).eq('id', id)
-      const r = await sendVideo(db, { ...v, status: 'ready' })
+      const r = await sendVideo(db, v, { byHand: true })
       return r.ok ? res.status(200).json({ ok: true }) : res.status(502).json({ error: 'The WhatsApp message could not be sent', code: 'send_failed', detail: r.error })
     }
     if (action === 'retry') {

@@ -19,23 +19,62 @@ export const FONTS = {
 const RTL_RE = /[֐-ࣿיִ-﷿ﹰ-﻿]/
 const HEX = /^#[0-9a-fA-F]{6}$/
 
+/** Longest texts, with the customer's name and offer filled in (the app sends at most this). */
+const MAX_TEXT = 240
+
+/** About how wide a character of the bold fonts is, in font sizes (a little too wide rather than too narrow). */
+const charWidth = c => /[\u064B-\u065F\u0670\u200B-\u200F\u202A-\u202E\uFE0F]/.test(c) ? 0
+  : /[ .,:;!|'ijlI\u0627\u0622\u0623\u0625\u060C]/.test(c) ? 0.34 : /[mwMW%@\u0633\u0634\u0635\u0636\u066A]/.test(c) ? 0.95 : /[A-Z]/.test(c) ? 0.74 : /[\u2E80-\uFFEF]/.test(c) && !RTL_RE.test(c) ? 1 : 0.62
+const textWidth = t => Array.from(t).reduce((n, c) => n + charWidth(c), 0)
+
+/** Breaks a text into lines that fit `width` pixels at `size`; the size shrinks when one word alone is wider, or when there are more than `maxLines`. */
+export function wrapText(text, size, width, maxLines = 4) {
+  const words = String(text || '').split(/\s+/).filter(Boolean)
+  if (!words.length) return { lines: [], size }
+  for (let s = size; ; s = Math.max(12, Math.floor(s * 0.9))) {
+    const room = width / s
+    const lines = []
+    for (const w of words) {
+      const last = lines[lines.length - 1]
+      if (last !== undefined && textWidth(`${last} ${w}`) <= room) lines[lines.length - 1] = `${last} ${w}`
+      else lines.push(w)
+    }
+    if (s <= 12 || (lines.length <= maxLines && lines.every(l => textWidth(l) <= room))) return { lines, size: s }
+  }
+}
+
+const videoWidth = source => Math.max(240, Math.min(720, source || 720))
+/** Height of a line in font sizes (the fonts' own metrics). */
+const lineHeight = font => (font === FONTS.arabic ? 2.11 : font === FONTS.fallback ? 1.17 : 1.37)
+/** The Arabic font leaves a lot of room between lines. */
+const tighter = (size, font) => (font === FONTS.arabic ? Math.round(size * 0.6) : 0)
+
+/** Font sizes of the two texts on the finished video (`size` is meant for a video 1080 pixels wide). */
+export function fontSizes(o, sourceWidth) {
+  const head = Math.round(Math.max(18, Math.min(140, Number(o.size) || 64)) * videoWidth(sourceWidth) / 1080)
+  return { head, sub: Math.round(head * 0.6) }
+}
+
 /** ffmpeg -vf value for the overlay (pure; text comes from files so nothing needs escaping). */
 export function overlayFilter(o, p) {
-  const width = Math.max(240, Math.min(720, p.width || 720))
-  const scale = width / 1080
-  const head = Math.round(Math.max(18, Math.min(140, Number(o.size) || 64)) * scale)
-  const sub = Math.round(head * 0.6)
+  const width = videoWidth(p.width)
+  const { head, sub } = { ...fontSizes(o, p.width), ...p.sizes }
+  const [headLines, subLines] = p.lines || [1, 1]
   const color = HEX.test(o.color || '') ? `0x${o.color.slice(1)}` : 'white'
   const start = Math.max(0, Number(o.start) || 0)
   const end = Number(o.end) > start ? Number(o.end) : 0
   const enable = end ? `between(t\\,${start}\\,${end})` : `gte(t\\,${start})`
   const box = o.box !== false ? `:box=1:boxcolor=black@0.45:boxborderw=${Math.round(head * 0.35)}` : ':shadowcolor=black@0.7:shadowx=2:shadowy=2'
   const gap = Math.round(head * 0.5)
-  const total = head + (p.hasSub ? gap + sub : 0)
+  const height = (size, lines, font) => Math.round(lines === 1 ? size : lines * size * lineHeight(font) - (lines - 1) * tighter(size, font))
+  const headHeight = height(head, headLines, p.headFont)
+  const total = headHeight + (p.hasSub ? gap + height(sub, subLines, p.subFont) : 0)
+  // Several lines: centred under each other in one box.
+  const multi = (lines, size, font) => (lines > 1 ? `:text_align=C:line_spacing=${0 - tighter(size, font)}` : '')
   const top = o.position === 'top' ? `h*0.08` : o.position === 'center' ? `(h-${total})/2` : `h*0.86-${total}`
   const parts = [`scale=${width}:-2`]
-  parts.push(`drawtext=fontfile='${p.headFont}':textfile='${p.headFile}':expansion=none:fontsize=${head}:fontcolor=${color}:x=(w-text_w)/2:y=${top}${box}:enable='${enable}'`)
-  if (p.hasSub) parts.push(`drawtext=fontfile='${p.subFont}':textfile='${p.subFile}':expansion=none:fontsize=${sub}:fontcolor=${color}:x=(w-text_w)/2:y=${top}+${head + gap}${box}:enable='${enable}'`)
+  parts.push(`drawtext=fontfile='${p.headFont}':textfile='${p.headFile}':expansion=none:fontsize=${head}:fontcolor=${color}${multi(headLines, head, p.headFont)}:x=(w-text_w)/2:y=${top}${box}:enable='${enable}'`)
+  if (p.hasSub) parts.push(`drawtext=fontfile='${p.subFont}':textfile='${p.subFile}':expansion=none:fontsize=${sub}:fontcolor=${color}${multi(subLines, sub, p.subFont)}:x=(w-text_w)/2:y=${top}+${headHeight + gap}${box}:enable='${enable}'`)
   return parts.join(',')
 }
 
@@ -87,13 +126,18 @@ export async function renderOverlay(job, { fetchImpl = fetch, fontExists } = {})
   await pipeline(Readable.fromWeb(r.body), createWriteStream(src))
   const info = await probe(src)
   const headFile = join(dir, 'h.txt'), subFile = join(dir, 's.txt')
-  const headline = arabicPunctuation(String(job.overlay?.headline || '').slice(0, 80))
-  const subline = arabicPunctuation(String(job.overlay?.subline || '').slice(0, 120))
-  await writeFile(headFile, bidiText(headline) || ' ')
-  await writeFile(subFile, bidiText(subline) || ' ')
+  const headline = arabicPunctuation(String(job.overlay?.headline || '').slice(0, MAX_TEXT))
+  const subline = arabicPunctuation(String(job.overlay?.subline || '').slice(0, MAX_TEXT))
+  // 88 % of the width: the box has a border too.
+  const room = videoWidth(info.width) * 0.88
+  const sizes = fontSizes(job.overlay || {}, info.width)
+  const head = wrapText(headline, sizes.head, room), sub = wrapText(subline, sizes.sub, room)
+  const textFile = w => w.lines.map(bidiText).join('\n') || ' '
+  await writeFile(headFile, textFile(head))
+  await writeFile(subFile, textFile(sub))
   const exists = fontExists || (() => true)
   const vf = overlayFilter(job.overlay || {}, {
-    width: info.width, hasSub: !!subline, headFile, subFile, headFont: fontFor(headline, exists), subFont: fontFor(subline, exists),
+    width: info.width, sizes: { head: head.size, sub: sub.size }, lines: [head.lines.length || 1, sub.lines.length || 1], hasSub: !!subline, headFile, subFile, headFont: fontFor(headline, exists), subFont: fontFor(subline, exists),
   })
   const rate = targetBitrate(info.duration)
   await run('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-i', src, '-vf', vf,

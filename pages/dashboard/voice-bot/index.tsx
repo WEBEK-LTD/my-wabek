@@ -54,7 +54,7 @@ function Body({ o, tab, setTab }: { o: VvOverview; tab: Tab; setTab: (t: Tab) =>
 
       <NumberEditor open={creating || !!editing} number={editing} o={o}
         onClose={() => { setCreating(false); setEditing(null) }}
-        onSaved={n => { if (creating) { setCreating(false); setEditing(n) } }} />
+        onSaved={n => { if (creating) { setCreating(false); setEditing(n) } else if (editing && editing.phone_number !== n.phone_number) setEditing(n) }} />
     </div>
   )
 }

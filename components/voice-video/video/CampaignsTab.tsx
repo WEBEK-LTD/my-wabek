@@ -9,6 +9,7 @@ import { LoadError } from '@/components/analytics/LoadError'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/voice-video/video'
 import common from '@/locales/dashboard/voice-video/common'
+import { sendErrorText } from '@/lib/send-error-text'
 import { useUsd, useVvErrorText, type VvOverview } from '../shared'
 import { campaignTone, type VideoCampaign } from './types'
 
@@ -18,7 +19,7 @@ export function CampaignsTab({ o, q, canEdit, hasTemplates, onNew, onNewTemplate
   o: VvOverview; q: UseQueryResult<{ campaigns: VideoCampaign[] }>; canEdit: boolean; hasTemplates: boolean
   onNew: () => void; onNewTemplate: () => void; onShowVideos: (campaignId: string) => void
 }) {
-  const { t, fmtNumber, fmtDate } = useT(messages)
+  const { t, lang, fmtNumber, fmtDate } = useT(messages)
   const { t: tc } = useT(common)
   const usd = useUsd()
   const qc = useQueryClient()
@@ -28,6 +29,7 @@ export function CampaignsTab({ o, q, canEdit, hasTemplates, onNew, onNewTemplate
     onSuccess: () => { toast.success(t('action_done')); setCancel(null); qc.invalidateQueries('ai-campaigns'); qc.invalidateQueries('ai-videos') },
     onError: (e: unknown) => { toast.error(err(e)) },
   })
+  const busy = (c: VideoCampaign, action: string) => act.isLoading && act.variables?.id === c.id && act.variables.action === action
   const list = q.data?.campaigns || []
   const usage = o.usage!.videos
   const sent = list.reduce((s, c) => s + c.counts.sent, 0)
@@ -51,7 +53,7 @@ export function CampaignsTab({ o, q, canEdit, hasTemplates, onNew, onNewTemplate
         ) : (
           <div className="grid gap-3">
             {list.map(c => {
-              const done = c.counts.sent + c.counts.failed + (c.send_when_ready ? 0 : c.counts.ready)
+              const done = c.counts.sent + c.counts.failed + c.counts.unsent
               const total = Math.max(c.counts.total, 1)
               return (
                 <Card key={c.id} className="flex flex-col gap-4">
@@ -67,14 +69,18 @@ export function CampaignsTab({ o, q, canEdit, hasTemplates, onNew, onNewTemplate
                     </div>
                     {canEdit && (
                       <div className="flex shrink-0 flex-wrap gap-2">
-                        {c.counts.ready > 0 && !c.send_when_ready && c.status !== 'cancelled' && <Button size="sm" variant="secondary" icon={PaperAirplaneIcon} onClick={() => act.mutate({ id: c.id, action: 'send_all' })}>{t('send_all')}</Button>}
-                        {c.status === 'generating' && <Button size="sm" variant="ghost" icon={PauseIcon} onClick={() => act.mutate({ id: c.id, action: 'pause' })}>{t('pause')}</Button>}
-                        {c.status === 'paused' && <Button size="sm" variant="ghost" icon={PlayIcon} onClick={() => act.mutate({ id: c.id, action: 'resume' })}>{t('resume')}</Button>}
-                        {(c.status === 'generating' || c.status === 'paused') && <Button size="sm" variant="ghost" icon={XMarkIcon} onClick={() => setCancel(c)}>{t('cancel_campaign')}</Button>}
+                        {c.actions.includes('send_all') && <Button size="sm" variant="secondary" icon={PaperAirplaneIcon} loading={busy(c, 'send_all')} onClick={() => act.mutate({ id: c.id, action: 'send_all' })}>{t('send_all')}</Button>}
+                        {c.actions.includes('pause') && <Button size="sm" variant="ghost" icon={PauseIcon} loading={busy(c, 'pause')} onClick={() => act.mutate({ id: c.id, action: 'pause' })}>{t('pause')}</Button>}
+                        {c.actions.includes('resume') && <Button size="sm" variant={c.pause_reason || c.counts.ready > 0 ? 'secondary' : 'ghost'} icon={PlayIcon} loading={busy(c, 'resume')} onClick={() => act.mutate({ id: c.id, action: 'resume' })}>{t('resume')}</Button>}
+                        {c.actions.includes('cancel') && <Button size="sm" variant="ghost" icon={XMarkIcon} onClick={() => setCancel(c)}>{t('cancel_campaign')}</Button>}
                       </div>
                     )}
                   </div>
-                  <ProgressBar value={done} max={total} size="sm" label={t('of_total', { done: fmtNumber(done), total: fmtNumber(c.counts.total) })} showValue valueText={t('of_total', { done: fmtNumber(done), total: fmtNumber(c.counts.total) })} />
+                  {c.status === 'paused' && (c.pause_reason || c.counts.ready > 0) && (
+                    <p className="rounded-xl bg-warning-bg px-3 py-2 text-sm text-warning">{c.pause_reason ? `${sendErrorText(c.pause_reason, lang)} ${t('paused_sending')}` : t('paused_ready')}</p>
+                  )}
+                  {c.status === 'generating' && c.send_blocked_since && <p className="rounded-xl bg-warning-bg px-3 py-2 text-sm text-warning">{t('sending_waits')}</p>}
+                  <ProgressBar value={done} max={total} size="sm" label={t('of_total', { done: fmtNumber(done), total: fmtNumber(c.counts.total) })} showValue={false} />
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted">
                     {c.counts.queued > 0 && <span>{t('p_queued', { n: fmtNumber(c.counts.queued) })}</span>}
                     {c.counts.rendering > 0 && <span className="text-brand-ink">{t('p_rendering', { n: fmtNumber(c.counts.rendering) })}</span>}

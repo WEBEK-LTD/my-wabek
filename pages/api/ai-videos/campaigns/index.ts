@@ -1,17 +1,19 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { capsOf, check, loadSettings, ratesOf, requireVoiceVideo, sendError, usageThisMonth } from '@/lib/voice-video/server'
 import { parseCampaignInput, type AudienceInput } from '@/lib/voice-video/video/input'
-import { resolveAudience } from '@/lib/voice-video/video/audience'
+import { MAX_AUDIENCE, newOnesFirst, resolveAudience } from '@/lib/voice-video/video/audience'
 import { createVideos, templateSeconds, type TemplateRow } from '@/lib/voice-video/video/jobs'
 import { estimateVideos } from '@/lib/voice-video/costs'
 import { remaining } from '@/lib/voice-video/plan'
-import { campaignCounts } from '@/lib/voice-video/video/stats'
+import { withCounts } from '@/lib/voice-video/video/stats'
+import { personName, usesName } from '@/lib/voice-video/video/text'
 import { getAllowedInstances } from '@/lib/inbox-access'
 import { ownAudience } from '@/lib/governance/scope'
 
 /**
  * GET  /api/ai-videos/campaigns
  * POST /api/ai-videos/campaigns   { name, template_id, audience, offer?, delivery, send_when_ready, instance_id?, wa_template_name? }
+ *      skip_unnamed: leave out contacts without a name (when the template greets by name)
  *      with { preview: true } → audience size, quota left and cost estimate (nothing is created)
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -21,11 +23,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     if (req.method === 'GET') {
       const rows = (check(await db.from('ai_video_campaigns').select('*').eq('user_id', userId).order('created_at', { ascending: false }).limit(100)) || []) as any[]
-      const counts = await campaignCounts(db, rows.map(r => r.id))
       const tIds = Array.from(new Set(rows.map(r => r.template_id).filter(Boolean)))
       const { data: tpls } = tIds.length ? await db.from('ai_video_templates').select('id, name, kind, provider').in('id', tIds) : { data: [] }
       const tMap = new Map(((tpls || []) as any[]).map(t => [t.id, t]))
-      return res.status(200).json({ campaigns: rows.map(r => ({ ...r, template: tMap.get(r.template_id) || null, counts: counts.get(r.id) || { total: 0, queued: 0, rendering: 0, ready: 0, sent: 0, failed: 0, viewed: 0 } })) })
+      return res.status(200).json({ campaigns: (await withCounts(db, userId, rows)).map(r => ({ ...r, template: tMap.get(r.template_id) || null })) })
     }
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
     const b = (req.body || {}) as Record<string, unknown>
@@ -47,14 +48,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       v.instance_id = first[0].id
     }
     const audience = ownAudience(ctx.records, v.audience as AudienceInput)
-    const targets = await resolveAudience(db, userId, audience)
+    const all = await resolveAudience(db, userId, audience)
+    const named = usesName(...(t.kind === 'avatar' ? [t.script] : [String(t.overlay?.headline ?? ''), String(t.overlay?.subline ?? '')])) ? all.filter(x => personName(x.name)) : all
+    const found = b.skip_unnamed === true ? named : all
     const settings = await loadSettings(db, userId)
     const cap = capsOf(access, settings).videos
     const used = (await usageThisMonth(db, userId)).videos.quantity
     const left = remaining(cap, used)
+    const targets = found.length > left ? await newOnesFirst(db, userId, t.id, found) : found
     const est = estimateVideos(ratesOf(settings), t.provider, Math.min(targets.length, left === Infinity ? targets.length : left), templateSeconds(t))
     if (b.preview === true) {
-      return res.status(200).json({ audience: targets.length, quota_left: left === Infinity ? -1 : left, will_create: left === Infinity ? targets.length : Math.min(left, targets.length), estimate: est, enabled: settings.video_enabled })
+      return res.status(200).json({ audience: targets.length, audience_more: all.length >= MAX_AUDIENCE, no_name: all.length - named.length, quota_left: left === Infinity ? -1 : left, will_create: left === Infinity ? targets.length : Math.min(left, targets.length), estimate: est, enabled: settings.video_enabled })
     }
     if (!targets.length) return res.status(400).json({ error: 'No contact with a WhatsApp number in this audience', code: 'empty_audience' })
     if (!settings.video_enabled) return res.status(409).json({ error: 'Switch personalised videos on first', code: 'video_disabled' })

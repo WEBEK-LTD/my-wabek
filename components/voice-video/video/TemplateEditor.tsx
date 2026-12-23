@@ -4,13 +4,14 @@ import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import { ArrowUpTrayIcon, FilmIcon, SparklesIcon, VideoCameraIcon } from '@heroicons/react/24/outline'
-import { Badge, Button, Field, Input, Modal, ProgressBar, Select, Switch, Textarea, cn } from '@/components/ui'
+import { Badge, Button, Field, Input, Modal, NumberInput, ProgressBar, Select, Switch, Textarea, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/voice-video/video'
 import common from '@/locales/dashboard/voice-video/common'
-import { DEFAULT_OVERLAY, fillVars, type Overlay } from '@/lib/voice-video/video/text'
+import { DEFAULT_OVERLAY, fillVars, HEADLINE_MAX, SUBLINE_MAX, type Overlay } from '@/lib/voice-video/video/text'
+import { hexColor } from '@/lib/hex-color'
 import { scriptSeconds } from '@/lib/voice-video/costs'
-import { OVERVIEW_KEY, useVvErrorText, type VvOverview } from '../shared'
+import { errorField, OVERVIEW_KEY, useVvErrorText, type VvOverview } from '../shared'
 import type { VideoTemplate } from './types'
 
 type M = typeof messages.en
@@ -21,20 +22,36 @@ const blank = (lang: string): Draft => ({
   language: (['en', 'ar', 'fr', 'tr'].includes(lang) ? lang : 'en') as VideoTemplate['language'], default_offer: '', caption: '', cta_label: '', cta_url: '',
 })
 
-/** Live overlay preview over the uploaded base video (or an empty frame). */
-function OverlayPreview({ url, overlay, name, offer, aspect }: { url: string | null; overlay: Overlay; name: string; offer: string; aspect: string }) {
+/** Live overlay preview over the uploaded base video (or an empty frame), in the video's own shape and with the text in its real proportion. */
+function OverlayPreview({ url, overlay, name, offer }: { url: string | null; overlay: Overlay; name: string; offer: string }) {
+  const [shape, setShape] = useState<{ w: number; h: number } | null>(null)
+  const [width, setWidth] = useState(0)
+  const frame = useRef<HTMLDivElement>(null)
+  useEffect(() => { setShape(null) }, [url])
+  useEffect(() => {
+    const el = frame.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const o = new ResizeObserver(() => setWidth(el.clientWidth))
+    o.observe(el)
+    return () => o.disconnect()
+  }, [])
   const vars = { name: name || '{{name}}', offer: offer || '{{offer}}' }
   const head = fillVars(overlay.headline, vars)
   const sub = fillVars(overlay.subline, vars)
   const pos = overlay.position === 'top' ? 'top-[8%]' : overlay.position === 'center' ? 'top-1/2 -translate-y-1/2' : 'bottom-[14%]'
-  const box = overlay.box ? 'bg-black/45 px-3 py-1.5 rounded' : '[text-shadow:0_2px_4px_rgba(0,0,0,.7)]'
+  // The size is meant for a video 1080 pixels wide.
+  const size = (overlay.size * (width || 220)) / 1080
+  const box = overlay.box ? 'bg-black/45' : '[text-shadow:0_1px_2px_rgba(0,0,0,.7)]'
+  const line = (px: number): React.CSSProperties => ({ fontSize: px, lineHeight: 1.36, padding: overlay.box ? size * 0.35 : 0 })
+  const ratio = shape ? shape.w / shape.h : 9 / 16
   return (
-    <div className={cn('relative mx-auto w-full max-w-[220px] overflow-hidden rounded-xl border border-line bg-deep-hero', aspect === '16:9' ? 'aspect-video max-w-[320px]' : aspect === '1:1' ? 'aspect-square' : 'aspect-[9/16]')}>
-      {url ? <video src={url} className="absolute inset-0 h-full w-full object-cover" muted playsInline loop autoPlay preload="metadata" /> :
+    <div ref={frame} style={{ aspectRatio: String(ratio), maxWidth: ratio > 1 ? 320 : 220 }} className="relative mx-auto w-full overflow-hidden rounded-xl border border-line bg-deep-hero">
+      {url ? <video src={url} className="absolute inset-0 h-full w-full object-cover" muted playsInline loop autoPlay preload="metadata"
+        onLoadedMetadata={e => { const v = e.currentTarget; if (v.videoWidth && v.videoHeight) setShape({ w: v.videoWidth, h: v.videoHeight }) }} /> :
         <div className="absolute inset-0 flex items-center justify-center text-deep-muted"><VideoCameraIcon className="h-10 w-10 opacity-40" aria-hidden="true" /></div>}
-      <div className={cn('absolute inset-x-2 flex flex-col items-center gap-1.5 text-center', pos)} style={{ color: overlay.color }}>
-        {head && <span dir="auto" className={cn('font-bold leading-tight', box)} style={{ fontSize: Math.max(11, overlay.size / 4.2) }}>{head}</span>}
-        {sub && <span dir="auto" className={cn('font-bold leading-tight', box)} style={{ fontSize: Math.max(9, (overlay.size * 0.6) / 4.2) }}>{sub}</span>}
+      <div className={cn('absolute inset-x-[4%] flex flex-col items-center text-center font-bold', pos)} style={{ color: hexColor(overlay.color) || '#FFFFFF', gap: overlay.box ? 1 : size * 0.4 }}>
+        {head && <span dir="auto" className={cn('max-w-full break-words', box)} style={line(size)}>{head}</span>}
+        {sub && <span dir="auto" className={cn('max-w-full break-words', box)} style={line(size * 0.6)}>{sub}</span>}
       </div>
     </div>
   )
@@ -109,7 +126,7 @@ export function TemplateEditor({ open, onClose, template, o }: { open: boolean; 
     const body: Record<string, unknown> = {
       name: d.name, language: d.language, default_offer: d.default_offer || null, caption: d.caption || null, cta_label: d.cta_label || null, cta_url: d.cta_url || null,
     }
-    if (d.kind === 'overlay') body.overlay = d.overlay
+    if (d.kind === 'overlay') body.overlay = { ...d.overlay, color: hexColor(d.overlay.color) || '#FFFFFF' }
     else Object.assign(body, { avatar_id: d.avatar_id, voice_id: d.voice_id || null, script: d.script, aspect: d.aspect, background: d.background || null })
     if (id) return (await axios.put(`/api/ai-videos/templates/${id}`, body)).data.template as VideoTemplate
     return (await axios.post('/api/ai-videos/templates', { ...body, kind: d.kind, provider: d.kind === 'overlay' ? 'render' : d.provider })).data.template as VideoTemplate
@@ -120,7 +137,7 @@ export function TemplateEditor({ open, onClose, template, o }: { open: boolean; 
       onClose()
     },
     onError: (e: unknown) => {
-      const f = (e as { response?: { data?: { field?: string } } })?.response?.data?.field
+      const f = errorField(e)
       if (f) setBad(f)
       toast.error(err(e, tc('save_failed')))
     },
@@ -129,13 +146,14 @@ export function TemplateEditor({ open, onClose, template, o }: { open: boolean; 
   const creds = new Set((o.credentials || []).map(c => c.provider))
   const providerMissing = d.kind === 'avatar' && d.provider && d.provider !== 'render' && !creds.has(d.provider)
   const serviceMissing = d.kind === 'overlay' && !o.service?.configured
+  const colorOk = !!hexColor(d.overlay.color)
   const errFor = (k: string) => (bad === k ? tc('err_invalid_field') : undefined)
   const baseUrl = detail.data?.base_video_url || null
   const secs = useMemo(() => scriptSeconds(d.script || ''), [d.script])
 
   return (
     <Modal open={open} onClose={onClose} size="xl" icon={FilmIcon} title={id ? t('te_edit') : t('te_new')}
-      footer={<><Button variant="secondary" onClick={onClose}>{savedId ? tc('close') : tc('cancel')}</Button><Button loading={save.isLoading} disabled={!d.name?.trim()} onClick={() => save.mutate()}>{tc('save')}</Button></>}>
+      footer={<><Button variant="secondary" onClick={onClose}>{savedId ? tc('close') : tc('cancel')}</Button><Button loading={save.isLoading} disabled={!d.name?.trim() || (d.kind === 'overlay' && !colorOk)} onClick={() => save.mutate()}>{tc('save')}</Button></>}>
       <div className="flex flex-col gap-5">
         {!id && (
           <div className="grid gap-2 sm:grid-cols-2">
@@ -173,7 +191,7 @@ export function TemplateEditor({ open, onClose, template, o }: { open: boolean; 
                 {!id ? <p className="text-xs text-muted">{t('base_hint')}</p> : (
                   <>
                     <p className="text-xs text-muted">{detail.data?.template.base_video_path ? `${((detail.data.template.base_video_bytes || 0) / 1048576).toFixed(1)} MB${detail.data.template.base_video_seconds ? ` · ${t('secs', { n: Math.round(detail.data.template.base_video_seconds) })}` : ''}` : t('base_missing')}</p>
-                    {upload.pct !== null ? <ProgressBar value={upload.pct} max={100} size="sm" label={t('uploading', { pct: upload.pct })} showValue valueText={t('uploading', { pct: upload.pct })} /> : (
+                    {upload.pct !== null ? <ProgressBar value={upload.pct} max={100} size="sm" label={t('uploading', { pct: upload.pct })} showValue={false} /> : (
                       <Button size="sm" variant="secondary" icon={ArrowUpTrayIcon} className="self-start" onClick={() => fileRef.current?.click()}>{detail.data?.template.base_video_path ? t('replace') : t('upload')}</Button>
                     )}
                     <input ref={fileRef} type="file" accept="video/mp4" className="sr-only" aria-label={t('upload')} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload.run(f) }} />
@@ -182,27 +200,28 @@ export function TemplateEditor({ open, onClose, template, o }: { open: boolean; 
               </div>
               <p className="text-xs text-muted">{t('placeholders')}</p>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label={t('f_headline')}><Input value={d.overlay.headline} onChange={e => setO('headline', e.target.value)} maxLength={120} dir="auto" /></Field>
-                <Field label={t('f_subline')}><Input value={d.overlay.subline} onChange={e => setO('subline', e.target.value)} maxLength={160} dir="auto" /></Field>
+                <Field label={t('f_headline')}><Input value={d.overlay.headline} onChange={e => setO('headline', e.target.value)} maxLength={HEADLINE_MAX} dir="auto" /></Field>
+                <Field label={t('f_subline')}><Input value={d.overlay.subline} onChange={e => setO('subline', e.target.value)} maxLength={SUBLINE_MAX} dir="auto" /></Field>
                 <Field label={t('f_position')}>
                   <Select value={d.overlay.position} onChange={e => setO('position', e.target.value as Overlay['position'])}
                     options={[{ value: 'top', label: t('pos_top') }, { value: 'center', label: t('pos_center') }, { value: 'bottom', label: t('pos_bottom') }]} />
                 </Field>
-                <Field label={t('f_color')}>
+                <Field label={t('f_color')} error={colorOk ? undefined : t('bad_color')}>
                   <div className="flex items-center gap-2">
-                    <input type="color" aria-label={t('f_color')} value={d.overlay.color} onChange={e => setO('color', e.target.value.toUpperCase())} className="h-10 w-12 cursor-pointer rounded-field border border-line-strong bg-surface" />
+                    <input type="color" aria-label={t('f_color')} value={hexColor(d.overlay.color) || '#ffffff'} onChange={e => setO('color', e.target.value.toUpperCase())} className="h-10 w-12 cursor-pointer rounded-field border border-line-strong bg-surface" />
                     <Input dir="ltr" value={d.overlay.color} onChange={e => setO('color', e.target.value)} size="sm" wrapperClassName="flex-1" />
                   </div>
                 </Field>
-                <Field label={t('f_size')}><Input type="number" min={24} max={140} dir="ltr" value={d.overlay.size} onChange={e => setO('size', Math.max(24, Math.min(140, parseInt(e.target.value, 10) || 64)))} /></Field>
+                <Field label={t('f_size')} hint={t('f_size_hint')}><NumberInput min={24} max={140} value={d.overlay.size} onChange={n => setO('size', Math.round(n))} /></Field>
                 <div className="flex items-end pb-2"><Switch checked={d.overlay.box} onChange={v => setO('box', v)} label={t('f_box')} /></div>
-                <Field label={t('f_start')}><Input type="number" min={0} step="0.5" dir="ltr" value={d.overlay.start} onChange={e => setO('start', Math.max(0, Number(e.target.value) || 0))} /></Field>
-                <Field label={t('f_end')}><Input type="number" min={0} step="0.5" dir="ltr" value={d.overlay.end} onChange={e => setO('end', Math.max(0, Number(e.target.value) || 0))} /></Field>
+                <Field label={t('f_start')}><NumberInput min={0} max={600} step="0.5" value={d.overlay.start} onChange={n => setO('start', n)} /></Field>
+                <Field label={t('f_end')} error={d.overlay.end > 0 && d.overlay.end <= d.overlay.start ? t('bad_end') : undefined}><NumberInput min={0} max={600} step="0.5" value={d.overlay.end} onChange={n => setO('end', n)} /></Field>
               </div>
             </div>
             <div className="flex flex-col gap-3">
               <span className="text-sm font-medium text-ink">{t('preview_title')}</span>
-              <OverlayPreview url={baseUrl} overlay={d.overlay} name={previewName} offer={d.default_offer || ''} aspect="9:16" />
+              <OverlayPreview url={baseUrl} overlay={d.overlay} name={previewName} offer={d.default_offer || ''} />
+              <p className="text-xs text-muted">{t('preview_note')}</p>
               <Field label={t('preview_as')}><Input size="sm" value={previewName} onChange={e => setPreviewName(e.target.value)} placeholder="{{name}}" dir="auto" /></Field>
             </div>
           </div>

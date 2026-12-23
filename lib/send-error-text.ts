@@ -7,7 +7,8 @@ import dict from '@/locales/dashboard/send-errors'
 
 export function sendErrorText(error: unknown, lang: string): string {
   const raw = String(error ?? '').trim()
-  if (raw === 'stale') return translate(dict, lang, raw)
+  // Already a reason of the dictionary (stored that way, or "stale").
+  if (Object.prototype.hasOwnProperty.call(dict.en, raw)) return translate(dict, lang, raw as keyof typeof dict.en)
   const reason = failureReason(raw, raw)
   const text = translate(dict, lang, reason)
   // Nothing more precise is known: the raw code lets support find the cause.

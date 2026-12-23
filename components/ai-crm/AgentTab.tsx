@@ -12,7 +12,7 @@ import { Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Field, Inpu
 import { LoadError } from '@/components/analytics/LoadError'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/ai-crm/agent'
-import { timeZones } from '@/components/crm-automation/shared'
+import { zoneOptions } from '@/lib/timezones'
 import { AiNotMigrated, AiPlanLock } from './shared'
 
 type Key = keyof typeof messages.en
@@ -41,12 +41,6 @@ interface AgentResp {
 }
 
 const browserZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } catch { return 'UTC' } }
-/** Every zone, and the chosen one when the browser knows it by another name. */
-const zoneOptions = (current: string) => {
-  const all = timeZones()
-  return (all.includes(current) ? all : [current, ...all]).map(z => ({ value: z, label: z.replace(/_/g, ' ') }))
-}
-
 function defaults(instanceId: string): Config {
   const nine = [{ start: '09:00', end: '18:00' }]
   return {

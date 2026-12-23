@@ -6,7 +6,7 @@ import { kbForMessage } from '@/lib/crm-support/kb'
 import { spokenLang, type CallLanguage } from './languages'
 import { speakable, systemPrompt, historyMessages, type Msg } from './prompt'
 export { speakable, systemPrompt, historyMessages }
-import { availableTools, runTool, type Effects, type ToolCtx } from './tools'
+import { availableTools, learnPhone, runTool, type Effects, type ToolCtx } from './tools'
 import type { TranscriptEntry } from './rules'
 import { ctext } from '../texts'
 
@@ -40,7 +40,7 @@ export async function aiTurn(i: TurnInput): Promise<TurnOutput> {
     return { say: ctext(lang, 'trouble'), action: 'handoff', handoffReason: 'ai_unavailable', aiFailed: true }
   }
   const tools = await availableTools(i.ctx)
-  const messages: Msg[] = [{ role: 'system', content: systemPrompt({ ...i, done: i.effects.agreed }, kb) }, ...historyMessages(i.transcript, i.utterance)]
+  const messages: Msg[] = [{ role: 'system', content: systemPrompt({ ...i, done: i.effects.agreed, phoneKnown: !!i.ctx.callerPhone, canHandOff: i.ctx.canHandOff }, kb) }, ...historyMessages(i.transcript, i.utterance)]
   let useTools = true
   for (let round = 0; round <= MAX_ROUNDS; round++) {
     let choice: any
@@ -69,6 +69,7 @@ export async function aiTurn(i: TurnInput): Promise<TurnOutput> {
       let args: Record<string, unknown> = {}
       try { args = JSON.parse(call.function.arguments || '{}') } catch { /* empty */ }
       if (call.function.name === 'transfer_to_human') {
+        if (!i.ctx.callerPhone && args.customer_phone) await learnPhone(i.ctx, i.effects, args.customer_phone)
         return { say: speakable(choice?.content || '') || '', action: 'handoff', handoffReason: String(args.reason || 'caller_request').slice(0, 300) }
       }
       if (call.function.name === 'end_call') {

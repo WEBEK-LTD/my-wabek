@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { signBody, verifyBody, signedHeaders } from '../src/sign.mjs'
 import { frames, deepgramUrl, FORMATS, twilioMedia } from '../src/audio.mjs'
-import { overlayFilter, targetBitrate, renderOverlay, fontFor, bidiText, arabicPunctuation, cleanup } from '../src/render.mjs'
+import { overlayFilter, wrapText, fontSizes, targetBitrate, renderOverlay, fontFor, bidiText, arabicPunctuation, cleanup } from '../src/render.mjs'
 import { CallSession } from '../src/call.mjs'
 
 test('signature matches the app scheme and rejects tampering / stale timestamps', () => {
@@ -64,6 +64,24 @@ test('font per script and WhatsApp-sized bitrate', () => {
   assert.ok(r * 60 + 96000 * 60 < 16 * 1024 * 1024 * 8)
 })
 
+test('long texts are broken into lines that fit, or get smaller', () => {
+  const room = 720 * 0.88
+  assert.deepEqual(wrapText('Hi Ahmed!', 43, room), { lines: ['Hi Ahmed!'], size: 43 })
+  const long = wrapText('Hello Ahmed, this week you get twenty percent off everything in our new shop', 43, room)
+  assert.ok(long.lines.length > 1 && long.lines.length <= 4)
+  assert.equal(long.lines.join(' '), 'Hello Ahmed, this week you get twenty percent off everything in our new shop')
+  const word = wrapText('Donaudampfschifffahrtsgesellschaftskapitaen', 93, room)
+  assert.equal(word.lines.length, 1)
+  assert.ok(word.size < 93)
+  const max = wrapText('a much longer text '.repeat(12), 93, room)
+  assert.ok(max.lines.length <= 4 && max.size >= 12)
+  assert.deepEqual(wrapText('', 40, room), { lines: [], size: 40 })
+  assert.deepEqual(fontSizes({ size: 64 }, 1920), { head: 43, sub: 26 })
+  const vf = overlayFilter({ position: 'bottom' }, { width: 1080, hasSub: true, lines: [2, 1], headFile: 'h', subFile: 's', headFont: 'a', subFont: 'b' })
+  assert.match(vf, /fontcolor=white:text_align=C:line_spacing=0:x=/)
+  assert.equal((vf.match(/text_align/g) || []).length, 1)
+})
+
 test('renders an Arabic + Latin overlay on a real video with ffmpeg', { skip: !hasFfmpeg() }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'vvt-'))
   const src = join(dir, 'src.mp4')
@@ -104,6 +122,42 @@ test('call session: final transcript → app turn → TTS frames → mark → en
   s.onMark(mark)
   assert.equal(closed, true)
   assert.deepEqual(calls[1][0], 'end')
+})
+
+test('noise without words: the bot still asks "are you there?"', async () => {
+  let asked = 0
+  const app = {
+    session: async () => ({ ok: true, data: { max_seconds: 60, stt: { api_key: 'k', language: 'ar' }, tts: { api_key: 't', voice_id: 'v1', model: 'm' } } }),
+    turn: async () => ({ ok: true, data: { next: 'listen', say: '' } }),
+    silence: async () => { asked++; return { ok: true, data: { next: 'listen', say: '' } } }, end: async () => ({ ok: true }),
+  }
+  class FakeWS { constructor() { this.readyState = 1 } on() {} send() {} close() {} }
+  const start = async () => {
+    const s = new CallSession({ app, kind: 'twilio', WS: FakeWS, silenceMs: 40, adapter: { sendAudio() {}, clear() {}, mark() {}, close() {} } })
+    await s.start('00000000-0000-0000-0000-000000000002')
+    return s
+  }
+  const wait = ms => new Promise(r => setTimeout(r, ms))
+  const said = (transcript, more = {}) => ({ type: 'Results', channel: { alternatives: [{ transcript }] }, ...more })
+  // A street: sounds all the time, never a word.
+  const a = await start()
+  for (let i = 0; i < 12; i++) { a.onDeepgram({ type: 'SpeechStarted' }); a.onDeepgram(said('', { is_final: true })); await wait(10) }
+  assert.equal(asked, 1)
+  a.close()
+  // A guess that is taken back: interim words, then nothing.
+  asked = 0
+  const b = await start()
+  b.onDeepgram({ type: 'SpeechStarted' }); b.onDeepgram(said('mm')); b.onDeepgram(said('', { is_final: true, speech_final: true }))
+  await wait(60)
+  assert.equal(asked, 1)
+  b.close()
+  // Somebody who is speaking is not interrupted.
+  asked = 0
+  const c = await start()
+  c.onDeepgram({ type: 'SpeechStarted' }); c.onDeepgram(said('I would like'))
+  await wait(60)
+  assert.equal(asked, 0)
+  c.close()
 })
 
 function hasFfmpeg() { try { execFileSync('ffmpeg', ['-version']); return existsSync('/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf') } catch { return false } }

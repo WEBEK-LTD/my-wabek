@@ -1,5 +1,6 @@
 // Voice bot rules (pure): opening decision, handoff, limits, transcript.
 import { sanitizeWorkingHours, withinWorkingHours, validTz, type WorkingHours } from '../../appointments/core'
+import { toLatinDigits } from '../../bot-text'
 import { ctext, type Lang } from '../texts'
 
 export type TranscriptRole = 'bot' | 'caller' | 'system'
@@ -41,6 +42,27 @@ const norm = (s: string) => s.toLowerCase()
   .replace(/[\u0625\u0623\u0622]/g, '\u0627').replace(/\u0629/g, '\u0647').replace(/\u0649/g, '\u064A')
   .replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim()
 
+// What the providers send as the caller of a call with a hidden number: a word, or
+// (Twilio) that word on a phone keypad: ANONYMOUS, RESTRICTED, BLOCKED, UNKNOWN, PRIVATE, UNAVAILABLE.
+const HIDDEN = new Set(['266696687', '7378742833', '2562533', '8656696', '7748483', '86282452253'])
+
+/** The number a call comes from ("+…"), or null when the caller hides it. */
+export function callerNumber(raw: unknown): string | null {
+  const s = String(raw ?? '').replace(/[\s().-]/g, '')
+  const digits = s.replace(/^\+/, '')
+  return /^\d{7,15}$/.test(digits) && !HIDDEN.has(digits) ? s : null
+}
+
+/** The phone number inside a spoken answer ("it's 010 1234 5678"), as digits. */
+export const spokenNumber = (text: string): string => {
+  const groups = toLatinDigits(text).replace(/(\d)[\s().,-]+(?=\d)/g, '$1').match(/\+?\d{7,15}/g) || []
+  return groups[0] || ''
+}
+
+/** Why the call was handed to the team, when the system (not the AI in its own words) gave the reason. */
+export const handoffCode = (reason: string | null | undefined): 'caller_request' | 'ai_trouble' | 'no_answer' | null =>
+  reason === 'caller_request' ? 'caller_request' : /^ai(_\w+)?$/.test(reason || '') ? 'ai_trouble' : /^forward_/.test(reason || '') ? 'no_answer' : null
+
 /** The caller asked for a person (one of the number's handoff keywords as a whole word / phrase). */
 export function wantsHuman(text: string, keywords: string[]): boolean {
   const t = ` ${norm(text)} `
@@ -79,14 +101,21 @@ export function openingLine(lang: Lang, p: { business: string; disclosure?: stri
   return `${disclosure} ${greeting}`.trim()
 }
 
-/** A custom disclosure must still say it is an AI (and mention recording when on). */
-export function disclosureLooksValid(text: string, recording: boolean): boolean {
-  const t = norm(text)
-  const ai = /\b(ai|a i|artificial|bot|robot|ia|yapay|zeka|zekâ|\u0630\u0643\u0627\u0621|\u0627\u0635\u0637\u0646\u0627\u0639\u064A|\u0627\u0644\u064A|\u0622\u0644\u064A|\u0631\u0648\u0628\u0648\u062A)\b/u.test(t) || /\u0630\u0643\u0627\u0621|\u0627\u0635\u0637\u0646\u0627\u0639\u064A|yapay zek/u.test(t)
-  if (!ai) return false
-  if (!recording) return true
-  return /(record|enregistr|kayd|kayıt|\u0645\u0633\u062C\u0644|\u062A\u0633\u062C\u064A\u0644|\u0645\u0633\u062C\u0644\u0647)/u.test(t)
+const AI_WORDS = ['ai', 'a i', 'ia', 'i a', 'artificial', 'artificiel', 'artificielle', 'bot', 'chatbot', 'robot', 'yapay zeka', 'yapay zek\u00E2',
+  // Arabic, as norm() writes it. A lone "\u0627\u0644\u064A" is mostly the word "to", so "automatic" counts with its article or its noun.
+  '\u0630\u0643\u0627\u0621 \u0627\u0635\u0637\u0646\u0627\u0639\u064A', '\u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A', '\u0628\u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A', '\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A',
+  '\u0631\u0648\u0628\u0648\u062A', '\u0627\u0644\u0631\u0648\u0628\u0648\u062A', '\u0628\u0648\u062A', '\u0627\u0644\u0628\u0648\u062A', '\u0627\u0644\u0627\u0644\u064A', '\u0627\u0644\u0627\u0644\u064A\u0647',
+  '\u0645\u0633\u0627\u0639\u062F \u0627\u0644\u064A', '\u0631\u062F \u0627\u0644\u064A', '\u0646\u0638\u0627\u0645 \u0627\u0644\u064A', '\u0645\u062C\u064A\u0628 \u0627\u0644\u064A']
+
+/** What a custom disclosure lacks: it must say that an AI speaks, and that the call is recorded when it is. */
+export function disclosureProblem(text: string, recording: boolean): 'ai' | 'recording' | null {
+  // Turkish attaches endings to the word ("yapay zekayla", "robotuyla"); the Arabic "\u0622\u0644\u064A" with its madda can only mean "automatic".
+  const t = ` ${norm(text)} `
+  const ai = AI_WORDS.some(w => t.includes(` ${w} `)) || /yapay zek|robotu/.test(t) || /(^|\s)\u0622\u0644\u064A/.test(text)
+  if (!ai) return 'ai'
+  return recording && !/(record|enregistr|kayd|kay\u0131t|kayit|\u0633\u062C\u0644|\u062A\u0633\u062C\u064A\u0644)/.test(t) ? 'recording' : null
 }
+export const disclosureLooksValid = (text: string, recording: boolean): boolean => !disclosureProblem(text, recording)
 
 /** Plain summary when the AI is unavailable: the caller's first lines. */
 export function fallbackSummary(transcript: TranscriptEntry[], max = 400): string {

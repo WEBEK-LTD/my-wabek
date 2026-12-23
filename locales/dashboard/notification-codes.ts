@@ -172,6 +172,8 @@ export default defineMessages({
     vv_voice_usage_body: '{used} of {cap} minutes. At 100% the bot stops answering until next month.',
     vv_video_usage_title: 'AI videos: {pct}% of this month’s quota used',
     vv_video_usage_body: '{used} of {cap} videos. At 100% new videos are skipped until next month.',
+    vv_campaign_paused_title: 'Video campaign paused: {name}',
+    vv_campaign_paused_body: 'Nothing could be sent on WhatsApp for 24 hours. Check your number, then press Resume.',
   },
   ar: {
     wix_number_down_title: 'رسائل متجرك على Wix لا تُرسل',
@@ -342,6 +344,8 @@ export default defineMessages({
     vv_voice_usage_body: '{used} من {cap} دقيقة. عند 100% يتوقف المساعد عن الرد حتى الشهر القادم.',
     vv_video_usage_title: 'فيديوهات الذكاء الاصطناعي: تم استخدام {pct}% من حصة هذا الشهر',
     vv_video_usage_body: '{used} من {cap} فيديو. عند 100% يتم تخطي الفيديوهات الجديدة حتى الشهر القادم.',
+    vv_campaign_paused_title: 'توقفت حملة الفيديو مؤقتًا: {name}',
+    vv_campaign_paused_body: 'تعذّر الإرسال على واتساب لمدة 24 ساعة. تحقق من رقمك ثم اضغط استئناف.',
   },
   fr: {
     wix_number_down_title: 'Vos messages Wix ne partent pas',
@@ -512,6 +516,8 @@ export default defineMessages({
     vv_voice_usage_body: '{used} sur {cap} minutes. À 100 %, l’assistant ne répond plus jusqu’au mois prochain.',
     vv_video_usage_title: 'Vidéos IA : {pct} % du quota du mois utilisé',
     vv_video_usage_body: '{used} sur {cap} vidéos. À 100 %, les nouvelles vidéos sont ignorées jusqu’au mois prochain.',
+    vv_campaign_paused_title: 'Campagne vidéo en pause : {name}',
+    vv_campaign_paused_body: 'Aucun envoi WhatsApp possible depuis 24 heures. Vérifiez votre numéro, puis appuyez sur Reprendre.',
   },
   tr: {
     wix_number_down_title: 'Wix mesajlarınız gönderilmiyor',
@@ -682,5 +688,7 @@ export default defineMessages({
     vv_voice_usage_body: '{cap} dakikanın {used} kadarı. %100 olduğunda asistan gelecek aya kadar yanıt vermez.',
     vv_video_usage_title: 'Yapay zekâ videoları: bu ayın kotasının %{pct} kadarı kullanıldı',
     vv_video_usage_body: '{cap} videonun {used} kadarı. %100 olduğunda yeni videolar gelecek aya kadar atlanır.',
+    vv_campaign_paused_title: 'Video kampanyası duraklatıldı: {name}',
+    vv_campaign_paused_body: '24 saat boyunca WhatsApp’tan gönderim yapılamadı. Numaranızı kontrol edin, ardından Sürdür’e basın.',
   },
 })
