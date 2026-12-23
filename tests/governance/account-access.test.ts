@@ -163,3 +163,33 @@ test('the app takes its phone off the list after its session has ended', async (
   assert.equal((await call('mobile/push-token', null, { method: 'DELETE', body: { token } })).code, 200)
   assert.deepEqual(tokens(), [])
 })
+
+test('single sign-on: only the owner in person sets the identity provider, and hears of it', async () => {
+  const o = user({ language: 'en' })
+  const { m: admin } = member(o, 'admin')
+  const agency = user()
+  agencyLink(agency, o, 'admin')
+  const put = async (u: Row, body: unknown, claims = {}) => call('governance/security/sso', await sign(u, claims), { method: 'PUT', body })
+  const theirs = { sso_provider: 'oidc', issuer: 'https://id.attacker.example', sso_client_id: 'x', client_secret: 'y', sso_domains: '' }
+
+  for (const [who, claims] of [[admin, {}], [agency, { ws: o.id }]] as const) {
+    for (const [field, value] of Object.entries(theirs)) {
+      const r = await put(who, { [field]: value }, claims)
+      assert.deepEqual([r.code, r.body.code], [403, 'member_forbidden'], field)
+    }
+  }
+  assert.equal(tables.governance_settings.length, 0)
+
+  const mine = { sso_provider: 'oidc', issuer: 'https://id.example.com', sso_client_id: 'client', client_secret: 'secret', sso_domains: 'example.com' }
+  const saved = await put(o, mine)
+  assert.equal(saved.code, 200)
+  assert.equal(JSON.stringify(saved.body).includes('secret_enc'), false)
+  assert.deepEqual(mails.map(x => x.to), [o.email])
+  assert.match(mails[0].text, /https:\/\/id\.example\.com/)
+
+  // The switches stay with the admins, and are no change of the provider.
+  assert.equal((await put(admin, { sso_enabled: true })).code, 200)
+  assert.equal(tables.governance_settings[0].sso_enabled, true)
+  assert.equal(mails.length, 1)
+})
+

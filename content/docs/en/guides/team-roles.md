@@ -51,6 +51,7 @@ Roles are enforced by the server, not only hidden in the interface. A blocked ch
 These actions are available only to the account owner, whatever the member's role:
 
 - Seeing, replacing or disabling the default API key.
+- Setting up single sign-on: the identity provider, client ID, secret and domains.
 - Managing sub-accounts.
 - Reseller program and payout settings.
 

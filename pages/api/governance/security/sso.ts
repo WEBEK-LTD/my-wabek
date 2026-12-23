@@ -4,12 +4,20 @@ import { loadGov, saveGov, publicSettings } from '@/lib/governance/settings'
 import { SSO_PROVIDERS, issuerFor, normalizeDomains, tenantFromIssuer, type SsoProvider } from '@/lib/governance/oidc-logic'
 import { SsoError, canonicalIssuer, discover, sealClientSecret, ssoRedirectUri } from '@/lib/governance/sso'
 import { auditChange } from '@/lib/governance/audit'
+import { sendGovEmail, appUrl } from '@/lib/governance/emails'
+import { supabaseAdmin } from '@/lib/supabase'
+
+/** Whoever controls the identity provider can sign in as the owner, so only the owner in person sets it. */
+const OWNER_ONLY = ['sso_provider', 'issuer', 'tenant', 'sso_client_id', 'client_secret', 'sso_domains'] as const
+const IDENTITY = ['sso_provider', 'sso_issuer', 'sso_client_id', 'sso_client_secret_enc', 'sso_domains'] as const
 
 /**
- * GET  /api/governance/security/sso → { settings, redirect_uri, tenant }
+ * GET  /api/governance/security/sso → { settings, redirect_uri, tenant, can_edit }
  * PUT  /api/governance/security/sso { sso_enabled?, sso_enforced?, sso_provider?, issuer?|tenant?, sso_client_id?, client_secret?, sso_domains? }
  * POST /api/governance/security/sso { test: true } → checks the issuer's discovery document
  * Owner / team admin; plan allow_sso (Business). The client secret is write-only.
+ * A team admin or an agency reads the settings and switches SSO on / off; the provider, client and domains
+ * are the owner's (403 member_forbidden), who also gets an email when they change.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const c = await requireGov(req, res, { feature: 'allow_sso', adminOnly: true, methods: ['GET', 'PUT', 'POST'] })
@@ -17,7 +25,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const { raw } = await loadGov(c.ownerId, { fresh: true })
     if (req.method === 'GET') {
-      return res.status(200).json({ settings: publicSettings(raw), redirect_uri: ssoRedirectUri(), tenant: tenantFromIssuer(raw.sso_issuer) })
+      return res.status(200).json({ settings: publicSettings(raw), redirect_uri: ssoRedirectUri(), tenant: tenantFromIssuer(raw.sso_issuer), can_edit: !c.user.actualUserId })
     }
     if (req.method === 'POST') {
       if (!raw.sso_issuer) return res.status(400).json({ error: 'Save the identity provider first', code: 'sso_not_configured' })
@@ -29,6 +37,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
     }
     const b = bodyOf(req)
+    if (c.user.actualUserId && OWNER_ONLY.some(k => b[k] !== undefined)) {
+      return res.status(403).json({ error: 'Only the account owner can do this', code: 'member_forbidden' })
+    }
     const patch: Record<string, unknown> = {}
     const provider = (b.sso_provider ?? raw.sso_provider) as SsoProvider | null
     if (b.sso_provider !== undefined && !(SSO_PROVIDERS as readonly string[]).includes(String(b.sso_provider))) return res.status(400).json({ error: 'Invalid provider', code: 'invalid_provider' })
@@ -69,7 +80,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const saved = await saveGov(c.ownerId, patch)
     const { sso_client_secret_enc: _s, ...auditable } = patch
     await auditChange(req, c.user, 'security', 'sso', raw as unknown as Record<string, unknown>, { ...auditable, ...(_s ? { client_secret: 'changed' } : {}) }, { summary: 'single sign-on' })
-    return res.status(200).json({ settings: publicSettings(saved), redirect_uri: ssoRedirectUri(), tenant: tenantFromIssuer(saved.sso_issuer) })
+    if (IDENTITY.some(k => k in patch && JSON.stringify(patch[k]) !== JSON.stringify(raw[k]))) {
+      const { data: owner } = await supabaseAdmin().from('users').select('email, language').eq('id', c.ownerId).maybeSingle()
+      if (owner?.email) await sendGovEmail('sso', owner.email, appUrl('/dashboard/security?tab=sso'), { issuer: saved.sso_issuer || '—' }, owner.language).catch(() => false)
+    }
+    return res.status(200).json({ settings: publicSettings(saved), redirect_uri: ssoRedirectUri(), tenant: tenantFromIssuer(saved.sso_issuer), can_edit: !c.user.actualUserId })
   } catch (e) {
     return govFail(res, 'sso', e)
   }

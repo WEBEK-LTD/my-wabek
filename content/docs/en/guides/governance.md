@@ -71,6 +71,8 @@ Team members sign in with their company account. They must be invited to your te
 2. Enter the client ID, client secret (stored encrypted) and your email domains, then **Test connection**.
 3. Turn on **Allow sign-in with SSO**. Optionally **Require SSO for team members**: members can then no longer use a password, Google or a magic link. The owner always can, so you cannot lock yourself out.
 
+Only the account owner can enter or change the provider, client ID, client secret and domains, from their own workspace. Team admins can see these settings (never the secret), test the connection and turn SSO on or off. The owner gets an email whenever the provider settings change.
+
 On the sign-in page people choose **Sign in with SSO** and enter their work email. SAML is not available yet; Google Workspace and Microsoft Entra ID both support OpenID Connect.
 
 ## Backups, recycle bin and retention
