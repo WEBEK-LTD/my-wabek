@@ -6,6 +6,7 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/inbox'
 import type { MessageKey as InboxCopyKey } from '@/locales/dashboard/inbox'
 import { formatTime, isAiMessage, previewText } from './utils'
+import { formerNumberName } from '@/components/numbers/former-number'
 import { ChannelBadge, ChannelDot, CHANNEL_ICON } from '@/components/channels/ChannelBadge'
 import channelMessages from '@/locales/dashboard/channels/inbox'
 import { displayPhone, isChannel, type Channel } from '@/lib/channels/types'
@@ -87,6 +88,12 @@ export function ConversationItem({ conv, active, unread, showInboxBadge, onClick
             <span className="inline-flex max-w-[110px] items-center gap-1 truncate rounded-full border border-line px-2 py-0.5 text-[10.5px] text-muted">
               <DevicePhoneMobileIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
               <span className="truncate">{inbox.display_name || inbox.phone_number}</span>
+            </span>
+          )}
+          {conv.former_number && (
+            <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-warning-bg px-2 py-0.5 text-[10.5px] font-medium text-warning">
+              <DevicePhoneMobileIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span className="truncate">{t('former_number', { name: formerNumberName(conv.former_number) })}</span>
             </span>
           )}
         </span>

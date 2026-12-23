@@ -13,6 +13,7 @@ import {
 import {
   ACTIONS, AutomationDraft, AutomationFlowModal, AutomationNode, AutomationTrigger, TRIGGERS,
 } from '@/components/automation/AutomationFlowModal'
+import { formerNumberName, type FormerNumber } from '@/components/numbers/former-number'
 import { LoadError } from '@/components/analytics/LoadError'
 import { apiError } from '@/components/analytics/format'
 import { useT } from '@/lib/i18n-local'
@@ -20,9 +21,11 @@ import messages from '@/locales/dashboard/automation'
 import common from '@/locales/dashboard/common-a'
 
 interface Flow {
-  id: string; name: string; instance_id: string | null; trigger_type: AutomationTrigger; trigger_value: string | null
-  is_active: boolean; trigger_count: number | null; nodes: AutomationNode[] | null; created_at: string
+  id: string; name: string; instance_id: string | null; former_instance_id?: string | null; former_number?: FormerNumber | null
+  trigger_type: AutomationTrigger; trigger_value: string | null; is_active: boolean; trigger_count: number | null; nodes: AutomationNode[] | null; created_at: string
 }
+
+const numberDeleted = (f: Flow) => !f.instance_id && !!f.former_instance_id
 
 const NODE_ICON: Record<string, React.ElementType> = { send_message: ChatBubbleLeftEllipsisIcon, delay: ClockIcon, tag_contact: TagIcon }
 
@@ -71,12 +74,13 @@ export default function AutomationPage() {
     const code = (e as { response?: { data?: { code?: string } } })?.response?.data?.code
     if (code === 'plan_feature') return t('err_upgrade_automation')
     if (code === 'keywords_required') return t('err_keywords')
+    if (code === 'number_removed') return tc('err_number_removed')
     return apiError(e, fallback)
   }
 
   const saveMut = useMutation(
     (d: AutomationDraft) => {
-      const body = { name: d.name, instance_id: d.instance_id || null, trigger_type: d.trigger_type, trigger_value: d.trigger_value || null, nodes: d.nodes }
+      const body = { name: d.name, instance_id: d.instance_id, trigger_type: d.trigger_type, trigger_value: d.trigger_value || null, nodes: d.nodes }
       return d.id ? axios.put(`/api/automation/${d.id}`, body) : axios.post('/api/automation', { ...body, is_active: true })
     },
     {
@@ -103,12 +107,13 @@ export default function AutomationPage() {
 
   const openNew = () => { setEditing(null); setModalOpen(true) }
   const openEdit = (f: Flow) => {
-    setEditing({ id: f.id, name: f.name, instance_id: f.instance_id, trigger_type: f.trigger_type, trigger_value: f.trigger_value, nodes: f.nodes || [] })
+    setEditing({ id: f.id, name: f.name, instance_id: numberDeleted(f) ? undefined : f.instance_id, former_number: f.former_number, trigger_type: f.trigger_type, trigger_value: f.trigger_value, nodes: f.nodes || [] })
     setModalOpen(true)
   }
-  const instanceName = (id: string | null) => {
-    if (!id) return t('all_numbers')
-    const i = allInstances.find(x => x.id === id)
+  const instanceName = (f: Flow) => {
+    if (numberDeleted(f)) return <span className="text-warning">{tc('former_number', { name: formerNumberName(f.former_number) })}</span>
+    if (!f.instance_id) return t('all_numbers')
+    const i = allInstances.find(x => x.id === f.instance_id)
     return i?.display_name || i?.phone_number || t('specific_number')
   }
 
@@ -170,7 +175,7 @@ export default function AutomationPage() {
                         <Badge tone={f.is_active ? 'success' : 'neutral'} dot>{f.is_active ? t('active') : t('paused')}</Badge>
                         <span className="tabular">{t('runs_n', { n: formatNumber(f.trigger_count || 0) })}</span>
                         <span aria-hidden="true">·</span>
-                        <span>{instanceName(f.instance_id)}</span>
+                        <span>{instanceName(f)}</span>
                       </div>
                       <div className="flex items-center">
                         <Button size="icon-sm" variant="ghost" icon={PencilSquareIcon} aria-label={t('edit_x', { name: f.name })} onClick={() => openEdit(f)} />

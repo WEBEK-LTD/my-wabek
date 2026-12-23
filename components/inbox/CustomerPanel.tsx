@@ -10,6 +10,7 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/inbox'
 import { STATUS_KEYS } from './ConversationList'
 import { dateTime } from './utils'
+import { formerNumberName } from '@/components/numbers/former-number'
 import { ConversationDeals } from '@/components/crm/ConversationDeals'
 import { ContactAiCard } from '@/components/ai-crm/ContactAiCard'
 import ConversationTickets from '@/components/crm-support/tickets/ConversationTickets'
@@ -122,6 +123,9 @@ export function CustomerPanel(p: CustomerPanelProps) {
               <li className="flex items-center gap-2.5"><EnvelopeIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><span className="truncate text-ink" dir="ltr">{contact.email || '—'}</span></li>
               {inbox && (
                 <li className="flex items-center gap-2.5"><InboxIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><span className="truncate text-ink">{inbox.display_name || <bdi dir="ltr">{inbox.phone_number}</bdi>}</span></li>
+              )}
+              {p.conv.former_number && (
+                <li className="flex items-center gap-2.5"><InboxIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><span className="min-w-0 text-warning">{t('former_number', { name: formerNumberName(p.conv.former_number) })}</span></li>
               )}
             </ul>
           )}

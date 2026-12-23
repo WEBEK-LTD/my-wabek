@@ -1,31 +1,21 @@
 import React from 'react'
 import {
   CloudIcon, DevicePhoneMobileIcon, EllipsisHorizontalIcon, QrCodeIcon, TrashIcon,
-  ClipboardDocumentIcon, StarIcon, WrenchScrewdriverIcon,
+  ClipboardDocumentIcon, StarIcon, WrenchScrewdriverIcon, KeyIcon, SignalSlashIcon,
 } from '@heroicons/react/24/outline'
 import toast from 'react-hot-toast'
 import { Badge, Button, Card, Dropdown, StatusPill, cn } from '@/components/ui'
 import type { Tone } from '@/components/ui'
 import { CopyField } from '@/components/settings/Shared'
 import { copyText } from '@/components/settings/format'
+import { numberState } from '@/lib/number-state'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/instances'
+import healthTexts from '@/locales/dashboard/number-health/common'
+import { CloudIssues } from './CloudIssues'
+import { isNeverLinked, isWebInstance, numberName, receiveProblem, type Instance } from './instance'
 
-export interface Instance {
-  id: string
-  phone_number: string
-  display_name: string | null
-  status: string
-  instance_type?: string | null
-  phone_number_id?: string | null
-  waba_id?: string | null
-  webhook_url?: string | null
-  qr_code?: string | null
-  is_default?: boolean | null
-  created_at?: string
-}
-
-/** Instance status → dictionary key (locales/dashboard/instances.ts) + tone. */
+/** Number state (lib/number-state.ts) → dictionary key (locales/dashboard/instances.ts) + tone. */
 export const STATUS_META: Record<string, { label: keyof typeof messages.en; tone: Tone; pulse?: boolean }> = {
   connected:    { label: 'status_connected', tone: 'success' },
   disconnected: { label: 'status_disconnected', tone: 'danger' },
@@ -33,14 +23,16 @@ export const STATUS_META: Record<string, { label: keyof typeof messages.en; tone
   qr_pending:   { label: 'status_qr_pending', tone: 'warning', pulse: true },
   initializing: { label: 'status_initializing', tone: 'brand', pulse: true },
   banned:       { label: 'status_banned', tone: 'danger' },
+  reconnecting: { label: 'status_reconnecting', tone: 'warning', pulse: true },
+  unregistered: { label: 'status_unregistered', tone: 'warning' },
+  activating:   { label: 'status_activating', tone: 'warning', pulse: true },
 }
 
-export const isWebInstance = (i: Instance) => i.instance_type === 'wa_web'
-
-export function NumberCard({ inst, onDelete, onReconnect, reconnecting, onSetDefault, onFixWebhook, fixingWebhook }: {
+export function NumberCard({ inst, onDelete, onReconnect, reconnecting, onSetDefault, onFixWebhook, fixingWebhook, onShowPin }: {
   inst: Instance
   /** Omitted for view-only team members. */
   onDelete?: (inst: Instance) => void
+  /** QR numbers: link the phone again. Cloud API: new token or IDs. */
   onReconnect?: (inst: Instance) => void
   reconnecting?: boolean
   /** Make this the account's default sending number. */
@@ -48,23 +40,28 @@ export function NumberCard({ inst, onDelete, onReconnect, reconnecting, onSetDef
   /** Cloud API: (re)subscribe the app to the WABA's webhooks. */
   onFixWebhook?: (inst: Instance) => void
   fixingWebhook?: boolean
+  /** Cloud API, account owner only: the two-step PIN of the number. */
+  onShowPin?: (inst: Instance) => void
 }) {
   const { t, fmtDate } = useT(messages)
+  const { t: th } = useT(healthTexts)
   const web = isWebInstance(inst)
-  const known = STATUS_META[inst.status]
-  const meta = known ? { ...known, label: t(known.label) } : { label: inst.status, tone: 'neutral' as Tone, pulse: false }
-  const phone = web && inst.phone_number === 'pending' ? '' : inst.phone_number
-  const title = inst.display_name || phone || (web ? t('waWeb') : t('waNumber'))
+  const state = numberState(inst)
+  const known = STATUS_META[state]
+  const meta = known ? { ...known, label: t(known.label) } : { label: state, tone: 'neutral' as Tone, pulse: false }
+  const phone = isNeverLinked(inst) ? '' : inst.phone_number
+  const title = numberName(inst) || (web ? t('waWeb') : t('waNumber'))
   const TypeIcon = web ? DevicePhoneMobileIcon : CloudIcon
-  const canReconnect = web && ['disconnected', 'qr_pending', 'initializing'].includes(inst.status)
-  const connected = inst.status === 'connected'
+  const canReconnect = !web || ['disconnected', 'reconnecting', 'qr_pending', 'initializing', 'pending'].includes(state)
+  const connected = state === 'connected'
+  const metaKey = `st_${inst.meta_status}` as keyof typeof healthTexts.en
 
   const copyId = async () => {
     if (await copyText(inst.id)) toast.success(t('idCopied'))
   }
 
   return (
-    <Card padding="none" interactive className="group flex flex-col overflow-hidden">
+    <Card padding="none" interactive id={`number-${inst.id}`} className="group flex flex-col overflow-hidden">
       {/* Top accent: gradient when connected */}
       <div aria-hidden="true" className={cn('h-1 w-full', connected ? 'bg-brand-gradient-x' : meta.tone === 'danger' ? 'bg-danger/60' : 'bg-line')} />
       <div className="flex items-start gap-3.5 p-5">
@@ -84,6 +81,7 @@ export function NumberCard({ inst, onDelete, onReconnect, reconnecting, onSetDef
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
             <StatusPill tone={meta.tone} pulse={meta.pulse} size="sm">{meta.label}</StatusPill>
             <Badge tone={web ? 'warning' : 'brand'} size="sm">{web ? 'WhatsApp Web' : 'Cloud API'}</Badge>
+            {receiveProblem(inst) && <Badge tone="danger" size="sm" icon={SignalSlashIcon}>{t('noReceive')}</Badge>}
           </div>
         </div>
         <Dropdown
@@ -94,11 +92,14 @@ export function NumberCard({ inst, onDelete, onReconnect, reconnecting, onSetDef
             { label: t('copyId'), icon: ClipboardDocumentIcon, onClick: copyId },
             ...(!inst.is_default && onSetDefault ? [{ label: t('setDefault'), icon: StarIcon, onClick: () => onSetDefault(inst) }] : []),
             ...(!web && inst.waba_id && onFixWebhook ? [{ label: t('fixWebhook'), icon: WrenchScrewdriverIcon, onClick: () => onFixWebhook(inst) }] : []),
-            ...(canReconnect && onReconnect ? [{ label: inst.status === 'qr_pending' ? t('showQr') : t('reconnect'), icon: QrCodeIcon, onClick: () => onReconnect(inst) }] : []),
+            ...(!web && inst.has_register_pin && onShowPin ? [{ label: t('showPin'), icon: KeyIcon, onClick: () => onShowPin(inst) }] : []),
+            ...(canReconnect && onReconnect ? [{ label: state === 'qr_pending' ? t('showQr') : t('reconnect'), icon: web ? QrCodeIcon : KeyIcon, onClick: () => onReconnect(inst) }] : []),
             ...(onDelete ? [{ label: t('deleteNumber'), icon: TrashIcon, danger: true, divider: true, onClick: () => onDelete(inst) }] : []),
           ]}
         />
       </div>
+
+      {!web && <CloudIssues inst={inst} onReconnect={onReconnect} onFixWebhook={onFixWebhook} fixingWebhook={fixingWebhook} />}
 
       <div className="mt-auto space-y-2 border-t border-line-soft bg-surface-2/50 px-5 py-4">
         <CopyField label={t('numberId')} value={inst.id} />
@@ -106,19 +107,19 @@ export function NumberCard({ inst, onDelete, onReconnect, reconnecting, onSetDef
           <>
             <CopyField label={t('phoneNumberIdLabel')} value={inst.phone_number_id || ''} copyable={!!inst.phone_number_id} />
             {inst.webhook_url && <CopyField label={t('webhookShort')} value={inst.webhook_url} />}
+            {inst.meta_status && (
+              <p className="flex items-center justify-between gap-3 px-3 text-xs text-muted">
+                {t('metaStatus')}
+                <span className="font-medium text-ink">{metaKey in healthTexts.en ? th(metaKey) : inst.meta_status.toLowerCase().replace(/_/g, ' ')}</span>
+              </p>
+            )}
           </>
         )}
         <div className="flex items-center justify-between gap-3 pt-1">
           <span className="text-xs text-muted">{inst.created_at ? t('addedOn', { date: fmtDate(inst.created_at) }) : ''}</span>
-          {!web && !inst.waba_id && <span className="text-xs text-warning">{t('noWabaWarn')}</span>}
-          {!web && inst.waba_id && onFixWebhook && (
-            <Button size="sm" variant="ghost" icon={WrenchScrewdriverIcon} loading={fixingWebhook} onClick={() => onFixWebhook(inst)}>
-              {t('fixWebhook')}
-            </Button>
-          )}
-          {canReconnect && onReconnect && (
-            <Button size="sm" variant={inst.status === 'qr_pending' ? 'primary' : 'secondary'} icon={QrCodeIcon} loading={reconnecting} onClick={() => onReconnect(inst)}>
-              {inst.status === 'qr_pending' ? t('showQr') : t('reconnect')}
+          {web && canReconnect && onReconnect && (
+            <Button size="sm" variant={state === 'qr_pending' ? 'primary' : 'secondary'} icon={QrCodeIcon} loading={reconnecting} onClick={() => onReconnect(inst)}>
+              {state === 'qr_pending' ? t('showQr') : t('reconnect')}
             </Button>
           )}
         </div>

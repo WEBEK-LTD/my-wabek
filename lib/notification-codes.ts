@@ -28,6 +28,8 @@ export type NotificationCode = 'login_verified' | 'gift_redeemed' | 'payment_fai
   | 'support_access'
   // a campaign the system paused (lib/campaign-hold.ts)
   | 'campaign_number_down' | 'campaign_late' | 'campaign_incomplete' | 'campaign_interrupted'
+  // WhatsApp numbers (lib/notifications.ts)
+  | 'number_connected' | 'number_disconnected' | 'number_restored' | 'number_not_active'
 
 type NotifType = 'info' | 'success' | 'warning' | 'error' | 'message' | 'campaign' | 'system'
 

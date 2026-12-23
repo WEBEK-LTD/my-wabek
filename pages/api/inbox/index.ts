@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { escapeFilterValue, phoneSearch } from '@/lib/security'
 import { getAllowedInstances, canUseInstance, ownsContact, isValidAssignee, saveConversationAssignment } from '@/lib/inbox-access'
 import { unreadByConversation } from '@/lib/inbox-unread'
+import { ofFormerNumber, withFormerNumbers } from '@/lib/number-removal'
 import { v4 as uuidv4 } from 'uuid'
 import { isChannel, isExtraChannel } from '@/lib/channels/types'
 import { channelEnrichment } from '@/lib/channels/inbox'
@@ -149,6 +150,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         .eq('user_id', ownerId).eq('contact_id', conv.contact_id).eq('channel', conv.channel || 'whatsapp')
       if (isExtraChannel(conv.channel)) q = conv.channel_account_id ? q.eq('channel_account_id', conv.channel_account_id) : q.is('channel_account_id', null)
       else if (conv.instance_id) q = q.eq('instance_id', conv.instance_id)
+      else if (conv.former_instance_id) q = q.or(ofFormerNumber(conv.former_instance_id))
       const { data: m } = await q.order('created_at', { ascending: false }).limit(1)
       if (!m?.[0]) return null
       const { source, ...last } = m[0]
@@ -174,7 +176,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Channel conversations: the connected account and the customer's handle there.
     const channelInfo = await channelEnrichment(db, ownerId, rows)
 
-    const conversations = rows.map((conv, i) => ({
+    // Conversations of a deleted number keep their history; there is no number to reply from.
+    const conversations = (await withFormerNumbers(db, ownerId, rows)).map((conv, i) => ({
       ...conv,
       ...(conv.channel_account_id ? channelInfo(conv) : {}),
       last_message:       lastMessages[i] || null,

@@ -36,7 +36,7 @@ export interface WebhookRow {
 export interface LogSummary { total: number; success: number; pending: number; failed: number; rejected: number; success_rate: number | null }
 
 export interface LogOptions {
-  instances: { id: string; name: string; phone: string | null }[]
+  instances: { id: string; name: string; phone: string | null; deleted?: boolean }[]
   api_keys: { id: string; name: string }[]
   /** Plan flags of the Email / Groups & Channels tabs (absent when the plan could not be read). */
   features?: { email: boolean; groups: boolean; channels: boolean }

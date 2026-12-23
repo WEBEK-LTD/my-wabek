@@ -22,8 +22,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { data: rawInstances } = await db.from('whatsapp_instances').select('*').eq('user_id', id)
     // Never ship tokens/session blobs to the browser.
     const instances = (rawInstances || []).map(i => {
-      const { access_token, session_data, qr_code, webhook_secret, verify_token, webhook_verify_token, ...rest } = i as Record<string, unknown>
-      void access_token; void session_data; void qr_code; void webhook_secret; void verify_token; void webhook_verify_token
+      const { access_token, session_data, qr_code, webhook_secret, verify_token, webhook_verify_token, register_pin, ...rest } = i as Record<string, unknown>
+      void access_token; void session_data; void qr_code; void webhook_secret; void verify_token; void webhook_verify_token; void register_pin
       return rest
     })
     const { count: msgCount } = await db.from('messages').select('*', { count: 'exact', head: true }).eq('user_id', id)

@@ -39,6 +39,8 @@ export function SendModal({ open, onClose, instanceId, groups, initial, remainin
 
   const shown = q.trim() ? usable.filter(g => groupName(g).toLowerCase().includes(q.trim().toLowerCase())) : usable
   const toggle = (id: string) => setPicked(p => p.includes(id) ? p.filter(x => x !== id) : p.length >= MAX_GROUPS_PER_SEND ? p : [...p, id])
+  // What the search shows, on top of the groups picked before.
+  const selectShown = () => setPicked(p => Array.from(new Set([...p, ...shown.map(g => g.id)])).slice(0, MAX_GROUPS_PER_SEND))
   const pick = async (f: File | undefined) => {
     if (!f) return
     setUploading(true)
@@ -69,7 +71,7 @@ export function SendModal({ open, onClose, instanceId, groups, initial, remainin
             <div className="flex flex-wrap items-center gap-2 border-b border-line-soft p-2">
               <SearchInput size="sm" value={q} onChange={setQ} placeholder={t('search_groups')} aria-label={t('search_groups')} wrapperClassName="min-w-[160px] flex-1" />
               <span className="text-xs text-muted">{t('selected_n', { n: fmtNumber(picked.length) })}</span>
-              <Button size="xs" variant="ghost" onClick={() => setPicked(usable.slice(0, MAX_GROUPS_PER_SEND).map(g => g.id))}>{t('select_all')}</Button>
+              <Button size="xs" variant="ghost" onClick={selectShown}>{t('select_all')}</Button>
               {picked.length > 0 && <Button size="xs" variant="ghost" onClick={() => setPicked([])}>{t('clear')}</Button>}
             </div>
             <ul className="max-h-56 divide-y divide-line-soft overflow-y-auto">

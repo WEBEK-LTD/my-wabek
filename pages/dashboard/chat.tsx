@@ -26,6 +26,7 @@ import KbSuggestions from '@/components/crm-support/kb/KbSuggestions'
 import { CustomerPanel } from '@/components/inbox/CustomerPanel'
 import { TemplatesModal, type InboxTemplate, type TemplateParams } from '@/components/inbox/TemplatesModal'
 import { apiErrorText, dayLabel, isAiMessage, isolate, windowState, type WindowState } from '@/components/inbox/utils'
+import { formerNumberName } from '@/components/numbers/former-number'
 // Unified inbox: Instagram / Messenger / Telegram / SMS / email (lib/channels)
 import { ChannelBadge } from '@/components/channels/ChannelBadge'
 import { ChannelComposerNote, ChannelCounter, useChannelInbox, isChannelConv, channelThreadState } from '@/components/channels/inbox'
@@ -52,18 +53,24 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const sameChannel = (conv: any, m: any) =>
   (conv.channel || 'whatsapp') === (m.channel || 'whatsapp') && (conv.channel_account_id || null) === (m.channel_account_id || null)
 
-/** Same thread = same contact on the same number (a conversation without a number matches any). */
+/** Same number (a conversation that never had one matches any; one whose number was deleted only its own history). */
+const sameNumber = (conv: any, m: any) =>
+  !conv.instance_id && conv.former_instance_id ? (m.former_instance_id || m.instance_id) === conv.former_instance_id
+    : !conv.instance_id || !m.instance_id || m.instance_id === conv.instance_id
+
+/** Same thread = same contact on the same number. */
 const sameThread = (conv: any, m: any) =>
-  !!conv && m.contact_id === conv.contact_id && sameChannel(conv, m) && (!conv.instance_id || !m.instance_id || m.instance_id === conv.instance_id)
+  !!conv && m.contact_id === conv.contact_id && sameChannel(conv, m) && sameNumber(conv, m)
 
 /** The listed conversation a message belongs to. */
 const convMatches = (c: any, m: any) =>
-  c.contact_id === m.contact_id && sameChannel(c, m) && (!m.instance_id || !c.instance_id || c.instance_id === m.instance_id)
+  c.contact_id === m.contact_id && sameChannel(c, m) && sameNumber(c, m)
 
 /** Request for the messages of a conversation: one contact on one channel, and there on one number or account. */
 const threadParams = (conv: any): Record<string, string | number> => ({
   contact_id: conv.contact_id, limit: 50, channel: conv.channel || 'whatsapp',
-  ...(conv.channel_account_id ? { channel_account_id: conv.channel_account_id } : conv.instance_id ? { instance_id: conv.instance_id } : {}),
+  ...(conv.channel_account_id ? { channel_account_id: conv.channel_account_id } : conv.instance_id ? { instance_id: conv.instance_id }
+    : conv.former_instance_id ? { former_instance_id: conv.former_instance_id } : {}),
 })
 
 /** Header / list title: name, the channel handle, the phone — never a placeholder phone. */
@@ -991,6 +998,7 @@ export default function ChatPage() {
                     {activeConv.whatsapp_instances && (
                       <span className="hidden truncate lg:inline">· {activeConv.whatsapp_instances.display_name || <bdi dir="ltr">{activeConv.whatsapp_instances.phone_number}</bdi>}</span>
                     )}
+                    {activeConv.former_number && <span className="truncate text-warning">· {t('former_number', { name: formerNumberName(activeConv.former_number) })}</span>}
                   </p>
                 </div>
                 <div className={cn('hidden shrink-0', !(isWide && showDetails) && 'sm:block')}>

@@ -17,6 +17,7 @@ import { LoadError } from '@/components/analytics/LoadError'
 import { DeliveryBar, funnel } from '@/components/campaigns/DeliveryBar'
 import { Funnel } from '@/components/campaigns/Funnel'
 import { CampaignSendOptions } from '@/components/number-health/CampaignSendOptions'
+import { DeletedNumberNotice } from '@/components/campaigns/DeletedNumberNotice'
 import { WhatsAppPreview } from '@/components/campaigns/WhatsAppPreview'
 import { CampaignTextDialog } from '@/components/campaigns/CampaignTextDialog'
 import {
@@ -261,7 +262,7 @@ export default function CampaignDetailPage() {
           }
           actions={canManage ? (
             <>
-              {startable && (
+              {startable && campaign.instance_id && (
                 <Button icon={PlayIcon} loading={busy === 'start'} disabled={!!busy} onClick={() => runAction('start')}>
                   {campaign.status === 'paused' ? t('resume') : campaign.status === 'scheduled' ? t('start_now') : t('start')}
                 </Button>
@@ -287,6 +288,7 @@ export default function CampaignDetailPage() {
         )}
         {loadError && <Notice tone="warning">{t('stale_note', { error: friendlyError(loadError) })}</Notice>}
         {meta.error && <Notice tone="danger" title={t('stopped_title')}>{meta.error === 'Campaign stopped due to an internal error' ? t('stopped_internal') : translateServerMessage(String(meta.error))}</Notice>}
+        {startable && !campaign.instance_id && <DeletedNumberNotice campaign={campaign} canManage={canManage} onSaved={load} />}
         {campaign.status === 'paused' && meta.paused_reason === 'plan_limit' && (
           <Notice tone="danger" icon={ExclamationTriangleIcon} title={t('paused_limit_title')}
             action={canManage ? <Button size="sm" variant="secondary" href="/dashboard/billing">{t('upgrade')}</Button> : undefined}>
@@ -296,7 +298,7 @@ export default function CampaignDetailPage() {
         {campaign.status === 'paused' && meta.paused_reason === 'account_suspended' && (
           <Notice tone="danger" icon={ExclamationTriangleIcon} title={t('paused_suspended_title')}>{t('paused_suspended_body')}</Notice>
         )}
-        {campaign.status === 'paused' && meta.paused_reason !== 'plan_limit' && !trouble && processed > 0 && (
+        {campaign.status === 'paused' && meta.paused_reason !== 'plan_limit' && !trouble && campaign.instance_id && processed > 0 && (
           <Notice tone="warning" icon={PauseIcon}>{t('paused_note', { done: fmtNum(processed), total: fmtNum(f.total) })}</Notice>
         )}
         {trouble && trouble !== 'hold_open_placeholders' && (

@@ -11,6 +11,7 @@ import { useT } from '@/lib/i18n-local'
 import common from '@/locales/dashboard/common-a'
 import messages from '@/locales/dashboard/automation'
 import { splitList } from '@/lib/bot-text'
+import { formerNumberName, type FormerNumber } from '@/components/numbers/former-number'
 
 type Key = keyof typeof messages.en
 
@@ -28,7 +29,9 @@ export interface AutomationNode { id: string; type: AutomationNodeType; data: Re
 export interface AutomationDraft {
   id?: string
   name: string
-  instance_id: string | null
+  /** null = all numbers, undefined = not chosen since its number was deleted (`former_number`) */
+  instance_id: string | null | undefined
+  former_number?: FormerNumber | null
   trigger_type: AutomationTrigger
   trigger_value: string | null
   nodes: AutomationNode[]
@@ -119,9 +122,12 @@ export function AutomationFlowModal({ open, initial, instances, saving, onClose,
           <Field label={t('name')} required error={touched ? errors.name || undefined : undefined}>
             <Input value={d.name} maxLength={200} placeholder={t('name_ph')} onChange={e => setD(x => ({ ...x, name: e.target.value }))} />
           </Field>
-          <Field label={t('number')}>
-            <Select value={d.instance_id || ''} onChange={e => setD(x => ({ ...x, instance_id: e.target.value || null }))}
-              options={[{ value: '', label: t('all_numbers') }, ...instances.map(i => ({ value: i.id, label: i.display_name || i.phone_number || i.id }))]} />
+          <Field label={t('number')} hint={d.instance_id === undefined ? tc('former_number_hint') : undefined}>
+            <Select value={d.instance_id === undefined ? 'former' : d.instance_id || ''} onChange={e => setD(x => ({ ...x, instance_id: e.target.value || null }))}
+              options={[
+                ...(d.instance_id === undefined ? [{ value: 'former', label: tc('former_number', { name: formerNumberName(d.former_number) }), disabled: true }] : []),
+                { value: '', label: t('all_numbers') }, ...instances.map(i => ({ value: i.id, label: i.display_name || i.phone_number || i.id })),
+              ]} />
           </Field>
         </div>
 

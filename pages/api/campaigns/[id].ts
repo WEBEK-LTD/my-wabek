@@ -29,6 +29,7 @@ import {
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { v4 as uuidv4 } from 'uuid'
 import { createCampaignGate, type CampaignGate, type GateDecision, type SendOverride } from '@/lib/number-health/server/campaign-gate'
+import { withFormerNumbers } from '@/lib/number-removal'
 
 export const config = {
   api: {
@@ -146,7 +147,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       console.error(`[Campaign] blanks not checked id=${id}: ${(e as Error)?.message}`)
       return []
     }) : []
-    return res.status(200).json({ campaign, open_placeholders: open })
+    return res.status(200).json({ campaign: (await withFormerNumbers(db, userId, [campaign]))[0], open_placeholders: open })
   }
 
   if (req.method === 'PUT') {
@@ -156,7 +157,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const prevMeta = (campaign.meta as Meta) || {}
     // Also a campaign the system paused because its text has blanks: filling them in is the only way on.
     const editable = campaign.status === 'paused' && prevMeta.paused_reason === 'open_placeholders' ? ['paused'] : ['draft', 'scheduled']
-    if (!editable.includes(campaign.status)) return res.status(400).json({ error: 'Cannot edit running campaign' })
+    // Any other paused campaign cannot be edited, but one whose number was deleted may continue from another number.
+    const newNumber = campaign.status === 'paused' && !campaign.instance_id && !!b.instance_id && Object.keys(b).length === 1
+    if (!newNumber && !editable.includes(campaign.status)) return res.status(400).json({ error: 'Cannot edit running campaign' })
 
     const { data: inst } = await db.from('whatsapp_instances').select('*')
       .eq('id', b.instance_id || campaign.instance_id).eq('user_id', userId).maybeSingle()
@@ -171,6 +174,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     // A new rev: a sender that already read the old text cannot claim the campaign.
     const nextMeta: Record<string, unknown> = { ...prevMeta, rev: (Number(prevMeta.rev) || 0) + 1 }
+    if (b.instance_id && nextMeta.paused_reason === 'number_removed') nextMeta.paused_reason = undefined
     if (b.template_language !== undefined) nextMeta.template_language = b.template_language || undefined
     if (b.template_param_names !== undefined) nextMeta.template_param_names = b.template_param_names?.length ? b.template_param_names : undefined
     if (b.template_variables !== undefined) nextMeta.template_variables_explicit = Array.isArray(b.template_variables) || undefined
@@ -194,13 +198,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { data, error } = await writeCampaignCompat({
       name: b.name, message: b.message, media_url: b.media_url, scheduled_at: scheduledAt,
       delay_seconds: b.delay_seconds,
-      ...(b.instance_id ? { instance_id: b.instance_id } : {}),
+      ...(b.instance_id ? { instance_id: b.instance_id, ...(campaign.former_instance_id ? { former_instance_id: null } : {}) } : {}),
       ...(b.template_name !== undefined ? { template_name: b.template_name || null } : {}),
       ...(b.template_language !== undefined ? { template_language: b.template_language || null } : {}),
       ...(b.template_variables !== undefined ? { template_variables: b.template_variables ?? null } : {}),
       meta: JSON.parse(JSON.stringify(nextMeta)),
       updated_at: new Date().toISOString(),
-    }, row => db.from('campaigns').update(row).eq('id', id).eq('user_id', userId).in('status', editable).select().maybeSingle())
+    }, row => db.from('campaigns').update(row).eq('id', id).eq('user_id', userId).in('status', newNumber ? ['paused'] : editable).select().maybeSingle())
     if (error) {
       console.error('[Campaign] update error:', error.message)
       return res.status(500).json({ error: 'Failed to update campaign' })
@@ -330,6 +334,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (await isAccountSuspended(userId, { fresh: true })) {
       await stopSuspendedAccount(userId)
       return res.status(403).json(ACCOUNT_SUSPENDED_ERROR)
+    }
+    if (!campaign.instance_id && !isSystemCall) {
+      return res.status(400).json({ error: 'The WhatsApp number of this campaign was deleted. Connect it again or choose another number.', code: 'number_removed' })
     }
 
     // Not sendable as it is: told to the person who starts it; a campaign that

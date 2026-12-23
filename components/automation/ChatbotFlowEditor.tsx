@@ -11,6 +11,8 @@ import {
 } from './chatbotNodes'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/chatbot'
+import common from '@/locales/dashboard/common-a'
+import { formerNumberName, type FormerNumber } from '@/components/numbers/former-number'
 
 type Key = keyof typeof messages.en
 
@@ -19,7 +21,9 @@ export interface ChatbotFlowDraft {
   name: string
   trigger_type: string
   trigger_keywords: string[]
-  instance_id: string
+  /** '' = all numbers, undefined = not chosen since its number was deleted (`former_number`) */
+  instance_id: string | undefined
+  former_number?: FormerNumber | null
   nodes: FlowNode[]
   edges: FlowEdge[]
 }
@@ -118,10 +122,11 @@ function NodeFields({ node, teamMembers, onChange }: { node: FlowNode; teamMembe
  */
 export function ChatbotFlowEditor({ initial, instances, teamMembers, saving, onBack, onSave, onTest }: Props) {
   const { t } = useT(messages)
+  const { t: tc } = useT(common)
   const [name, setName] = useState(initial.name)
   const [triggerType, setTriggerType] = useState(initial.trigger_type || 'keyword')
   const [keywords, setKeywords] = useState<string[]>(initial.trigger_keywords || [])
-  const [instanceId, setInstanceId] = useState(initial.instance_id || '')
+  const [instanceId, setInstanceId] = useState(initial.instance_id)
   const [nodes, setNodes] = useState<FlowNode[]>(initial.nodes)
   const [edges, setEdges] = useState<FlowEdge[]>(initial.edges)
   const [openId, setOpenId] = useState<string | null>(null)
@@ -303,9 +308,12 @@ export function ChatbotFlowEditor({ initial, instances, teamMembers, saving, onB
               <KeywordInput value={keywords} onChange={v => { setKeywords(v); setKeywordsError(false) }} placeholder={t('e_keywords_ph')} />
             </Field>
           )}
-          <Field label={t('e_number')} className="mt-4">
-            <Select value={instanceId} onChange={e => setInstanceId(e.target.value)}
-              options={[{ value: '', label: t('e_all_numbers') }, ...instances.map(i => ({ value: i.id, label: i.display_name || i.phone_number || i.id }))]} />
+          <Field label={t('e_number')} hint={instanceId === undefined ? tc('former_number_hint') : undefined} className="mt-4">
+            <Select value={instanceId ?? 'former'} onChange={e => setInstanceId(e.target.value)}
+              options={[
+                ...(instanceId === undefined ? [{ value: 'former', label: tc('former_number', { name: formerNumberName(initial.former_number) }), disabled: true }] : []),
+                { value: '', label: t('e_all_numbers') }, ...instances.map(i => ({ value: i.id, label: i.display_name || i.phone_number || i.id })),
+              ]} />
           </Field>
         </Card>
 

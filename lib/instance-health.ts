@@ -3,7 +3,8 @@
 // a notification, instead of staying "connected" while every send fails.
 // Server-side only.
 import { supabaseAdmin } from './supabase'
-import { getPhoneNumberInfo } from './whatsapp'
+import { checkCloudNumber } from './cloud-number'
+import { UNREGISTERED_META } from './number-state'
 import { notifyInstanceDisconnected } from './notifications'
 
 type MetaErr = { response?: { status?: number; data?: { error?: { code?: number; type?: string } } } }
@@ -46,36 +47,40 @@ export async function markCloudInstanceAuthFailed(instanceId: string, userId: st
 }
 
 /**
- * Periodic check (cron, every 30 min): one cheap Graph call per connected
- * Cloud API number (GET /{phone_number_id}?fields=display_phone_number,…).
- * Only auth failures change the status; network errors / rate limits do not.
+ * Periodic check (cron, every 30 min) of the Cloud API numbers, the ones not
+ * checked for longest first: is the token still valid, is the number registered
+ * with Meta, can customers' messages arrive. Network errors and rate limits
+ * change nothing.
  */
-export async function checkCloudInstancesHealth(limit = 200): Promise<{ checked: number; disconnected: number }> {
+export async function checkCloudInstancesHealth(limit = 200, budgetMs = 20_000): Promise<{ checked: number; disconnected: number }> {
+  const deadline = Date.now() + budgetMs
   const db = supabaseAdmin()
-  const { data: rows } = await db.from('whatsapp_instances')
-    .select('id, user_id, phone_number_id, access_token, instance_type, type, status')
-    .eq('status', 'connected')
+  const { data: rows, error } = await db.from('whatsapp_instances').select('*')
+    // A number that is not registered is looked at again until it is.
+    .or(`status.eq.connected,meta_status.in.(${UNREGISTERED_META.join(',')})`)
     .not('phone_number_id', 'is', null)
-    .order('updated_at', { ascending: true })
+    .order('meta_checked_at', { ascending: true, nullsFirst: true })
     .limit(limit)
+  if (error) throw new Error(error.message)
   const cloud = (rows || []).filter(r => {
     const t = String(r.instance_type || r.type || 'cloud_api')
     return t !== 'wa_web' && t !== 'baileys' && r.access_token && r.phone_number_id
   })
-  let disconnected = 0
+  let checked = 0, disconnected = 0
   // Small concurrency: this runs inside a cron request.
-  for (let i = 0; i < cloud.length; i += 10) {
+  for (let i = 0; i < cloud.length && Date.now() < deadline; i += 10) {
     await Promise.all(cloud.slice(i, i + 10).map(async r => {
+      checked++
       try {
-        await getPhoneNumberInfo(String(r.phone_number_id), String(r.access_token))
+        await checkCloudNumber(r)
       } catch (e) {
         if (isMetaAuthError(e)) {
           recent.delete(r.id)
           await markCloudInstanceAuthFailed(r.id, r.user_id, (e as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message)
           disconnected++
-        }
+        } else if (!(e as MetaErr)?.response) console.error(`[instance-health] check of ${r.id} failed:`, (e as Error)?.message)
       }
     }))
   }
-  return { checked: cloud.length, disconnected }
+  return { checked, disconnected }
 }

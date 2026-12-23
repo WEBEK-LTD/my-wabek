@@ -20,6 +20,7 @@ import { getAllowedInstances } from '../inbox-access'
 import { recordScopeFor } from '../governance/scope'
 import { getUserPlanOrThrow } from '../middleware'
 import { isMissingDbObject } from '../db-compat'
+import { ofFormerNumber, removedNumbers } from '../number-removal'
 import {
   BUCKET_STATUSES, classifySource, failureSources, isLogSource, messageSourceFilter, preview, statusBucket,
   successRate, type LogSource, type LogTab, type StatusBucket,
@@ -89,7 +90,7 @@ function messageFilters(q: Q, f: LogFilters, s: LogScope, phoneIds: string[] | n
   if (opts.status !== false && f.status) q = q.in('status', BUCKET_STATUSES[f.status] as string[])
   if (f.channel === 'whatsapp') q = q.or('channel.is.null,channel.eq.whatsapp')
   else if (f.channel) q = q.eq('channel', f.channel)
-  if (f.instanceId) q = q.eq('instance_id', f.instanceId)
+  if (f.instanceId) q = q.or(ofFormerNumber(f.instanceId))
   if (s.instances) q = q.in('instance_id', s.instances.length ? s.instances : [NONE])
   if (s.contacts) q = q.in('contact_id', s.contacts.length ? s.contacts : [NONE])
   if (f.apiKeyId) q = q.eq('meta->>api_key_id', f.apiKeyId)
@@ -144,7 +145,7 @@ export interface LogRow {
   http_status: number | null
 }
 
-type MsgRow = { id: string; created_at: string; to_phone: string | null; contact_id: string | null; channel: string | null; instance_id: string | null; type: string | null; content: string | null; caption: string | null; status: string | null; campaign_id: string | null; meta: Record<string, unknown> | null; contacts?: { id: string; name: string | null; phone: string | null } | null }
+type MsgRow = { id: string; created_at: string; to_phone: string | null; contact_id: string | null; channel: string | null; instance_id: string | null; former_instance_id?: string | null; type: string | null; content: string | null; caption: string | null; status: string | null; campaign_id: string | null; meta: Record<string, unknown> | null; contacts?: { id: string; name: string | null; phone: string | null } | null }
 type FailRow = { id: string; created_at: string; to_phone: string | null; channel: string | null; instance_id: string | null; source: string; content_preview: string | null; error_code: string | null; error_message: string | null; campaign_id: string | null; api_key_id: string | null; endpoint: string | null; http_status: number | null }
 
 export function messageToRow(m: MsgRow): LogRow {
@@ -156,7 +157,7 @@ export function messageToRow(m: MsgRow): LogRow {
     kind: 'message', id: m.id, created_at: m.created_at,
     to: m.to_phone || m.contacts?.phone || null,
     contact: m.contacts ? { id: m.contacts.id, name: m.contacts.name } : null,
-    channel: m.channel || 'whatsapp', instance_id: m.instance_id,
+    channel: m.channel || 'whatsapp', instance_id: m.instance_id || m.former_instance_id || null,
     source: classifySource(meta, m.campaign_id),
     content: preview(m.content || m.caption || (m.type && m.type !== 'text' ? `[${m.type}]` : '')),
     type: m.type, status: bucket, raw_status: String(m.status || ''),
@@ -178,7 +179,7 @@ export function failureToRow(r: FailRow): LogRow {
   }
 }
 
-const MSG_COLS = 'id, created_at, to_phone, contact_id, channel, instance_id, type, content, caption, status, campaign_id, meta, contacts(id, name, phone)'
+const MSG_COLS = 'id, created_at, to_phone, contact_id, channel, instance_id, former_instance_id, type, content, caption, status, campaign_id, meta, contacts(id, name, phone)'
 const FAIL_COLS = 'id, created_at, to_phone, channel, instance_id, source, content_preview, error_code, error_message, campaign_id, api_key_id, endpoint, http_status'
 
 let failuresTableMissing = false
@@ -260,15 +261,19 @@ export async function webhookRows(db: Db, f: LogFilters, s: LogScope, limit = PA
 }
 
 // ── Filter options ───────────────────────────────────────────────────────────
-export async function filterOptions(db: Db, s: LogScope): Promise<{ instances: { id: string; name: string; phone: string | null }[]; api_keys: { id: string; name: string }[] }> {
+export async function filterOptions(db: Db, s: LogScope): Promise<{ instances: { id: string; name: string; phone: string | null; deleted?: boolean }[]; api_keys: { id: string; name: string }[] }> {
   let iq = db.from('whatsapp_instances').select('id, name:display_name, phone_number').eq('user_id', s.ownerId).order('created_at', { ascending: true }).limit(100)
   if (s.instances) iq = iq.in('id', s.instances.length ? s.instances : [NONE])
-  const [i, k] = await Promise.all([
+  const [i, k, gone] = await Promise.all([
     iq,
     s.accountWide ? db.from('api_keys').select('id, name').eq('user_id', s.ownerId).order('created_at', { ascending: false }).limit(100) : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+    s.instances ? null : removedNumbers(db, s.ownerId),
   ])
   return {
-    instances: ((i.data || []) as { id: string; name: string | null; phone_number: string | null }[]).map(r => ({ id: r.id, name: r.name || r.phone_number || r.id.slice(0, 8), phone: r.phone_number })),
+    instances: [
+      ...((i.data || []) as { id: string; name: string | null; phone_number: string | null }[]).map(r => ({ id: r.id, name: r.name || r.phone_number || r.id.slice(0, 8), phone: r.phone_number })),
+      ...Array.from(gone?.values() || []).map(r => ({ id: r.id, name: r.display_name || r.phone_number || r.id.slice(0, 8), phone: r.phone_number, deleted: true })),
+    ],
     api_keys: ((k.data || []) as { id: string; name: string | null }[]).map(r => ({ id: r.id, name: r.name || r.id.slice(0, 8) })),
   }
 }
@@ -290,7 +295,7 @@ export async function detail(db: Db, s: LogScope, kind: string, id: string): Pro
   }
   const { data } = await db.from('messages').select(`${MSG_COLS}, wa_message_id, media_url, direction, from_phone`).eq('id', id).eq('user_id', s.ownerId).eq('direction', 'outbound').maybeSingle()
   if (!data) return null
-  if (s.instances && !s.instances.includes(data.instance_id as string)) return null
+  if (s.instances && !s.instances.includes((data.instance_id || data.former_instance_id) as string)) return null
   if (s.contacts && (!data.contact_id || !s.contacts.includes(data.contact_id as string))) return null
   const row = messageToRow(data as unknown as MsgRow)
   const [campaign, conv] = await Promise.all([

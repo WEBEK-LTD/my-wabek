@@ -3,6 +3,8 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess } from '@/lib/auth'
 import { checkInstanceCreateAllowed } from '@/lib/wa-smart-send'
 import { callWAServer, isValidInstanceId } from '@/lib/wa-web'
+import { disconnectWAWeb, markWebConnected, requestWebQr, syncWebNumber } from '@/lib/wa-web-state'
+import { removeNumber } from '@/lib/number-removal'
 import { getAllowedInstances, memberMayUseInstance } from '@/lib/inbox-access'
 import { v4 as uuidv4 } from 'uuid'
 
@@ -39,11 +41,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (allowed) await db.from('team_member_instances').insert({ member_user_id: user.actualUserId, instance_id: id })
   }
 
-  /** Drop a never-linked WA Web row (phone still 'pending') and its server session. */
-  const removeUnlinked = async (id: string) => {
-    if (WA_SERVER) { try { await callWAServer(`/instance/${id}/disconnect`, {}) } catch {} }
-    await db.from('whatsapp_instances').delete()
-      .eq('id', id).eq('user_id', user.userId).eq('instance_type', 'wa_web').eq('phone_number', 'pending').neq('status', 'connected')
+  /**
+   * Drop a never-linked WA Web row (phone still 'pending') and its server
+   * session. The phone may have accepted the code a moment ago: the server is
+   * asked first, and without its answer the row stays.
+   */
+  const removeUnlinked = async (id: string): Promise<boolean> => {
+    if (WA_SERVER) {
+      const live = await syncWebNumber(id)
+      if (!live || live.connected || live.linked) return false
+    }
+    return !!(await removeNumber({ ownerId: user.userId, instanceId: id, byUserId: user.actualUserId || user.userId }))
   }
 
   /**
@@ -59,7 +67,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         .in('status', ['qr_pending', 'initializing', 'pending', 'disconnected'])
         .lt('created_at', cutoff)
         .limit(20)
-      for (const r of stale || []) await removeUnlinked(r.id as string)
+      await Promise.all((stale || []).map(r => removeUnlinked(r.id as string)))
     } catch (e) {
       console.error('[wa-web] stale cleanup failed:', e instanceof Error ? e.message : e)
     }
@@ -74,14 +82,25 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!instance) return res.status(404).json({ error: 'Instance not found' })
 
     // If Railway server configured, get fresh status
-    if (WA_SERVER && instance.status !== 'connected') {
-      try {
-        const fresh = await callWAServer(`/instance/${instance.id}/status`) as { qrCode?: string; status?: string; phoneNumber?: string }
-        if (fresh?.qrCode) {
-          await db.from('whatsapp_instances').update({ qr_code: fresh.qrCode, status: fresh.status }).eq('id', instance.id).eq('user_id', user.userId)
-          return res.status(200).json({ instanceId: instance.id, status: fresh.status, qrCode: fresh.qrCode, phoneNumber: fresh.phoneNumber })
-        }
-      } catch {}
+    if (WA_SERVER && instance.status !== 'connected' && instance.instance_type === 'wa_web') {
+      const fresh = await syncWebNumber(instance.id)
+      if (fresh?.connected) {
+        return res.status(200).json({ instanceId: instance.id, status: 'connected', qrCode: null, phoneNumber: fresh.phoneNumber || instance.phone_number, displayName: instance.display_name })
+      }
+      if (fresh?.qrCode) {
+        return res.status(200).json({ instanceId: instance.id, status: 'qr_pending', qrCode: fresh.qrCode, phoneNumber: instance.phone_number, displayName: instance.display_name })
+      }
+      return res.status(200).json({
+        instanceId: instance.id,
+        status: instance.status,
+        // The server has stopped making codes: the last one cannot be scanned any more.
+        qrCode: fresh?.status === 'not_found' ? null : instance.qr_code,
+        expired: fresh?.status === 'not_found',
+        // Linked, only offline: the server is getting the connection back.
+        reconnecting: !!fresh?.linked,
+        phoneNumber: instance.phone_number,
+        displayName: instance.display_name,
+      })
     }
 
     return res.status(200).json({
@@ -156,7 +175,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         }
         // Railway server unreachable
         console.error('[wa-web] create: WA server error:', msg)
-        await db.from('whatsapp_instances').delete().eq('id', newId)
+        await removeNumber({ ownerId: user.userId, instanceId: newId })
         return res.status(503).json({
           error: 'Cannot connect to WA Web server',
           code: 'wa_server_unreachable',
@@ -171,16 +190,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!instance) return res.status(404).json({ error: 'Instance not found' })
 
       try {
-        const data = await callWAServer(`/instance/${instance.id}/qr`, { instanceId: instance.id }) as Record<string, unknown>
-        if (data?.qrCode) {
-          await db.from('whatsapp_instances').update({ qr_code: data.qrCode, status: 'qr_pending' }).eq('id', instance.id).eq('user_id', user.userId)
-        }
+        const r = await requestWebQr(instance.id, user.userId, req.body?.fresh === true)
         return res.status(200).json({
-          instanceId: instance.id,
-          qrCode: data?.qrCode || null,
-          connected: data?.connected,
-          phoneNumber: data?.phoneNumber,
-          status: data?.status,
+          instanceId: instance.id, qrCode: r.qrCode, connected: r.connected, phoneNumber: r.phoneNumber, status: r.status, reconnecting: r.linked && !r.connected,
         })
       } catch (err) {
         console.error('[wa-web] request_qr failed:', err instanceof Error ? err.message : err)
@@ -226,13 +238,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
       try {
         const r = await callWAServer(`/instance/${instance.id}/pair`, { phone: digits }) as { pairingCode?: string; connected?: boolean; phoneNumber?: string; expiresIn?: number }
-        if (r?.connected) return res.status(200).json({ instance, status: 'connected', phoneNumber: r.phoneNumber })
+        if (r?.connected) {
+          await markWebConnected(instance.id, r)
+          return res.status(200).json({ instance, status: 'connected', phoneNumber: r.phoneNumber })
+        }
         if (!r?.pairingCode) throw new Error('no pairing code')
         await db.from('whatsapp_instances').update({ status: 'qr_pending', qr_code: null }).eq('id', instance.id).eq('user_id', user.userId)
         return res.status(created ? 201 : 200).json({ instance, pairingCode: r.pairingCode, expiresIn: r.expiresIn || 60, status: 'pairing' })
       } catch (err) {
         console.error('[wa-web] pair failed:', err instanceof Error ? err.message : err)
-        if (created) await db.from('whatsapp_instances').delete().eq('id', instance.id).eq('user_id', user.userId)
+        if (created) await removeNumber({ ownerId: user.userId, instanceId: instance.id })
         return res.status(502).json({ error: 'Could not get a linking code. Try again or use the QR code.', code: 'pairing_failed' })
       }
     }
@@ -245,17 +260,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (instance.instance_type !== 'wa_web' || instance.status === 'connected' || instance.phone_number !== 'pending') {
         return res.status(200).json({ success: true, removed: false })
       }
-      await removeUnlinked(instance.id)
-      return res.status(200).json({ success: true, removed: true })
+      return res.status(200).json({ success: true, removed: await removeUnlinked(instance.id) })
     }
 
     if (action === 'disconnect' && instanceId) {
       const instance = await ownInstance(instanceId)
       if (!instance) return res.status(404).json({ error: 'Instance not found' })
-      if (WA_SERVER) {
-        try { await callWAServer(`/instance/${instance.id}/disconnect`, {}) } catch {}
+      try {
+        await disconnectWAWeb(instance.id)
+      } catch (err) {
+        console.error('[wa-web] disconnect failed:', err instanceof Error ? err.message : err)
+        return res.status(503).json({ error: 'Cannot reach WA Web server', code: 'wa_server_unreachable' })
       }
-      await db.from('whatsapp_instances').update({ status: 'disconnected', qr_code: null }).eq('id', instance.id).eq('user_id', user.userId)
       return res.status(200).json({ success: true })
     }
 

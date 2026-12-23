@@ -6,6 +6,8 @@ import { GRAPH_BASE_URL } from '@/lib/whatsapp'
 import { consumeMetaOAuthState } from '@/lib/meta-oauth'
 import { saveMetaInstance } from '@/lib/meta-instance'
 
+export const config = { maxDuration: 26 }
+
 /** The WABEK account (owner id for team members) of the wabek_token cookie, or ''. */
 async function cookieOwnerId(req: NextApiRequest): Promise<string> {
   const token = req.cookies?.wabek_token
@@ -106,7 +108,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     if (wixInstance) return res.redirect(wixRedirect('connected=1'))
-    return res.redirect(`${appUrl}/dashboard/instances?success=connected`)
+    // Not registered yet: the page opens the step that is missing.
+    return res.redirect(`${appUrl}/dashboard/instances?${saved.registration ? `reconnect=${saved.instanceId}` : 'success=connected'}`)
 
   } catch (err: unknown) {
     console.error('[META] callback error:', err)

@@ -1,6 +1,6 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
-import { requestQRCode } from '@/lib/wa-web'
+import { requestWebQr } from '@/lib/wa-web-state'
 import { checkInstanceCreateAllowed } from '@/lib/wa-smart-send'
 import { requireWixCaller } from '@/lib/wix-auth'
 import { v4 as uuidv4 } from 'uuid'
@@ -59,8 +59,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   // Request QR — reuses existing Baileys session if available
   try {
-    const result = await requestQRCode(instanceId, userId)
+    const result = await requestWebQr(instanceId, userId)
 
+    if (result.connected) {
+      return res.status(200).json({ qr: null, instance_id: instanceId, status: 'connected', phone_number: result.phoneNumber })
+    }
     if (result.qrCode) {
       return res.status(200).json({ qr: result.qrCode, instance_id: instanceId })
     }
@@ -68,7 +71,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(200).json({
       qr:          null,
       instance_id: instanceId,
-      message:     result.message,
+      message:     'Waiting for QR code from WA server…',
     })
   } catch (err: unknown) {
     console.error('[wix generate-qr] error:', (err as Error)?.message)

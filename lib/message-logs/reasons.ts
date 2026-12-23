@@ -275,7 +275,7 @@ const GROUP_CODES: Record<string, GroupReason> = {
   admins_only: 'group_not_admin', not_admin: 'group_not_admin',
   not_in_group: 'group_left', left: 'group_left',
   group_not_found: 'group_not_found', not_found: 'group_not_found',
-  not_connected: 'group_disconnected', session_missing: 'group_disconnected', instance_not_found: 'group_disconnected',
+  not_connected: 'group_disconnected', session_missing: 'group_disconnected', instance_not_found: 'group_disconnected', number_removed: 'group_disconnected',
   wa_server_unreachable: 'group_server_unreachable', wa_server_missing: 'group_server_unreachable', wa_server_error: 'group_server_unreachable', wa_server_outdated: 'group_server_unreachable',
   media_too_large: 'group_media_too_large', media_error: 'group_media_error', invalid_media: 'group_media_error',
   rate_limited: 'group_rate_limited', daily_cap: 'group_daily_cap',

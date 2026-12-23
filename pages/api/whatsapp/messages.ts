@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess } from '@/lib/auth'
 import { getAllowedInstances } from '@/lib/inbox-access'
 import { isChannel } from '@/lib/channels/types'
+import { ofFormerNumber } from '@/lib/number-removal'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -13,6 +14,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * `channel_account_id` = the thread on one channel account; `channel` alone =
  * the thread of that channel whose account was removed ('whatsapp': no messages
  * of other channels). Without both, every message of the contact / number.
+ * `former_instance_id` instead of `instance_id`: the thread of a deleted number.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   // Members whose inbox level is 'none' may not read conversations.
@@ -25,6 +27,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Unified inbox (migration 250): a channel conversation's thread.
     const channelAccountId = typeof req.query.channel_account_id === 'string' && UUID_RE.test(req.query.channel_account_id) ? req.query.channel_account_id : null
     const channel = isChannel(req.query.channel) ? req.query.channel : null
+    const formerId = typeof req.query.former_instance_id === 'string' && UUID_RE.test(req.query.former_instance_id) ? req.query.former_instance_id : null
     const pageNum = Math.max(1, parseInt(page as string) || 1)
     const limitNum = Math.min(Math.max(1, parseInt(limit as string) || 50), 100)
     const offset = (pageNum - 1) * limitNum
@@ -51,6 +54,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (channel && channel !== 'whatsapp') query = query.is('channel_account_id', null)
       if (instance_id) query = query.eq('instance_id', instance_id as string)
       else if (allowed) query = query.in('instance_id', allowed)
+      else if (formerId) query = query.or(ofFormerNumber(formerId))
     }
 
     const { data, error, count } = await query

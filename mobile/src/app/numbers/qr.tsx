@@ -9,6 +9,7 @@ import { C, shadow } from '@/lib/theme'
 import { Btn, ErrorView, Loader, Screen, T, TopBar } from '@/components/ui'
 import { Icon } from '@/components/Icon'
 import { PulseDot } from '@/components/Floating'
+import { useAbandon } from '@/lib/numbers'
 
 export default function Qr() {
   const p = useLocalSearchParams<{ instanceId?: string }>()
@@ -19,16 +20,21 @@ export default function Qr() {
   const [error, setError] = useState<unknown>(null)
   const [linked, setLinked] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [expired, setExpired] = useState(false)
+  const [reconnecting, setReconnecting] = useState(false)
   const started = useRef(false)
+  useAbandon(instanceId, linked)
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (fresh = false) => {
     setError(null)
     setBusy(true)
     try {
       if (instanceId) {
-        const r = await api<{ qrCode?: string | null; status?: string }>('/api/whatsapp/wa-web', { method: 'POST', body: { action: 'request_qr', instanceId } })
+        const r = await api<{ qrCode?: string | null; status?: string; reconnecting?: boolean }>('/api/whatsapp/wa-web', { method: 'POST', body: { action: 'request_qr', instanceId, ...(fresh ? { fresh } : {}) } })
         if (r.status === 'connected') setLinked(true)
-        if (r.qrCode) setQr(r.qrCode)
+        setQr(r.qrCode || null)
+        setReconnecting(!!r.reconnecting)
+        setExpired(false)
       } else {
         const r = await api<{ instance?: { id: string }; qrCode?: string }>('/api/whatsapp/wa-web', { method: 'POST', body: { action: 'create' } })
         if (r.instance?.id) setInstanceId(r.instance.id)
@@ -52,9 +58,11 @@ export default function Qr() {
     if (!instanceId || linked) return
     const id = setInterval(async () => {
       try {
-        const r = await api<{ status?: string; qrCode?: string | null }>('/api/whatsapp/wa-web', { query: { instanceId } })
-        if (r.status === 'connected') setLinked(true)
-        else if (r.qrCode) setQr(r.qrCode)
+        const r = await api<{ status?: string; qrCode?: string | null; expired?: boolean; reconnecting?: boolean }>('/api/whatsapp/wa-web', { query: { instanceId } })
+        if (r.status === 'connected') { setLinked(true); return }
+        if (r.qrCode || r.expired) setQr(r.qrCode || null)
+        setExpired(!!r.expired)
+        setReconnecting(!!r.reconnecting)
       } catch { /* keep polling */ }
     }, 3000)
     return () => clearInterval(id)
@@ -71,13 +79,15 @@ export default function Qr() {
             <Btn title={t('done')} variant="teal" onPress={() => router.replace('/numbers')} style={{ alignSelf: 'stretch' }} />
           </View>
         ) : error ? (
-          <ErrorView message={errText(error)} onRetry={start} />
+          <ErrorView message={errText(error)} onRetry={() => void start()} />
         ) : (
           <>
             <T size={14} color={C.muted}>{t('qr_step')}</T>
             <View style={[{ alignSelf: 'center', width: 290, height: 290, borderRadius: 26, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' }, shadow.card]}>
               {qr ? (
                 <Image source={{ uri: qr }} style={{ width: 260, height: 260 }} contentFit="contain" accessibilityLabel={t('qr_title')} />
+              ) : (expired && !busy) || reconnecting ? (
+                <T size={14} color={C.muted} style={{ textAlign: 'center', paddingHorizontal: 24 }} accessibilityLiveRegion="polite">{t(reconnecting ? 'qr_reconnecting' : 'qr_expired')}</T>
               ) : (
                 <View style={{ alignItems: 'center', gap: 10 }}><Loader /><T size={13} color={C.muted}>{t('qr_loading')}</T></View>
               )}
@@ -86,7 +96,7 @@ export default function Qr() {
               <PulseDot color={C.teal} />
               <T size={13} color={C.muted}>{t('waiting_link')}</T>
             </View>
-            <Btn title={t('qr_refresh')} icon="refresh" variant="outline" size="md" onPress={start} loading={busy} />
+            <Btn title={t(reconnecting || expired ? 'new_code' : 'qr_refresh')} icon="refresh" variant={expired ? 'teal' : 'outline'} size="md" onPress={() => void start(true)} loading={busy} />
           </>
         )}
       </ScrollView>

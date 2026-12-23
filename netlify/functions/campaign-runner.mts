@@ -34,7 +34,7 @@ export default async () => {
     console.error('Campaign runner error:', (e as Error).message)
   }
 
-  // Every 5 minutes: mark QR numbers whose session is gone as disconnected
+  // Every 5 minutes: correct the status of QR numbers and finish deleted numbers
   if (new Date().getUTCMinutes() % 5 === 0) {
     try {
       const r = await fetch(`${baseUrl}/api/whatsapp/wa-web-reconcile`, {

@@ -26,6 +26,7 @@ export interface CampaignRowData {
   completed_at?: string | null
   template_name?: string | null
   meta?: Record<string, any> | null
+  instance_id?: string | null
 }
 
 export type CampaignRowAction = 'start' | 'pause' | 'cancel' | 'duplicate'
@@ -50,6 +51,7 @@ export function CampaignRow({ c, canWrite, busy, onAction, onDelete }: {
   const pausedText = c.status !== 'paused' ? null : c.meta?.paused_reason === 'plan_limit' ? tc('err_month_limit')
     : c.meta?.paused_reason === 'account_suspended' ? t('row_suspended') : null
   const trouble = campaignTrouble(c)
+  const numberDeleted = startable && c.instance_id === null
   const href = `/dashboard/campaigns/${c.id}`
 
   return (
@@ -74,7 +76,10 @@ export function CampaignRow({ c, canWrite, busy, onAction, onDelete }: {
             {pausedText && (
               <span className="flex items-center gap-1 text-danger"><ExclamationTriangleIcon className="h-3.5 w-3.5" aria-hidden="true" />{pausedText}</span>
             )}
-            {trouble && (
+            {numberDeleted && (
+              <span className="flex items-center gap-1 text-danger"><ExclamationTriangleIcon className="h-3.5 w-3.5" aria-hidden="true" />{t('row_number_deleted')}</span>
+            )}
+            {trouble && !numberDeleted && (
               <span className="flex items-center gap-1 text-warning"><ExclamationTriangleIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{t(trouble)}</span>
             )}
             {c.template_name && (
@@ -99,7 +104,7 @@ export function CampaignRow({ c, canWrite, busy, onAction, onDelete }: {
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          {canWrite && startable && (
+          {canWrite && startable && !numberDeleted && (
             <Button size="sm" icon={PlayIcon} loading={busy} onClick={() => onAction('start')}>
               {c.status === 'paused' ? t('row_resume') : c.status === 'scheduled' ? t('row_start_now') : t('row_start')}
             </Button>

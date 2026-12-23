@@ -195,6 +195,7 @@ export const IMPERSONATION_BLOCKS: readonly BlockRule[] = [
   { id: 'login_security', group: 'credentials', methods: W, path: '/api/governance/security' },
   { id: 'sso', group: 'credentials', methods: W, path: '/api/governance/security/sso' },
   { id: 'ip_recovery', group: 'credentials', methods: '*', path: '/api/governance/security/ip-recovery' },
+  { id: 'number_pin', group: 'credentials', methods: ['GET'], path: '/api/whatsapp/instances/*/register' },
 
   // Deleting the account (web + app). The whole mobile API is web-only-excluded below.
   { id: 'delete_account', group: 'account_deletion', methods: '*', path: '/api/settings/delete-account' },
