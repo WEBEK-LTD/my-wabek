@@ -230,8 +230,10 @@ export function useReviewNow({ onStart, onBatch }) {
     else if (last.status === 'unavailable') toast.error(t('reviewUnavailable'))
     else if (last.status === 'limit') toast.error(t('reviewLimit'))
     else if (last.status === 'provider_error') toast.error(t('reviewProviderError'))
+    // The rest is being reviewed by another run at this moment.
+    else if (last.running && !last.reviewed && !last.partial && !last.failed) toast(t('reviewBusy'))
     else if (failing) toast.error(t(failing === 1 ? 'reviewFailedOne' : 'reviewFailedMany', { n: fmtNumber(failing) }))
-    else if (!reviewed) toast(t(last.running ? 'reviewBusy' : 'reviewNothingNew'))
+    else if (!reviewed) toast(t('reviewNothingNew'))
   }
   return { run, start }
 }
