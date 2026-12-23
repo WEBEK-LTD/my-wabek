@@ -25,6 +25,9 @@ export const DEFAULT_CONFIG: Record<AutoKind, AutoCampaignConfig> = {
   winback: { messages: {}, send_hour: 11, field: '', days_before: [], inactive_days: 60, basis: 'order', coupon: { enabled: true, discount_type: 'percent', discount_value: 15, valid_days: 21 }, max_per_run: 200 },
 }
 
+/** What could not be sent at the send hour is tried again until this hour of the day (24 = midnight). */
+export const retryUntilHour = (sendHour: number): number => Math.min(24, Math.max(21, sendHour + 3))
+
 const num = (v: unknown, min: number, max: number, fb: number) => {
   const x = Number(v)
   return Number.isFinite(x) ? Math.min(max, Math.max(min, x)) : fb

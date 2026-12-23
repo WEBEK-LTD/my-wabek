@@ -1,4 +1,5 @@
-// Starting and sending campaigns: node scripts/run-ts-tests.mjs tests/number-health
+// Starting and sending campaigns, and the automatic ones (birthday, renewal,
+// win-back): node scripts/run-ts-tests.mjs tests/number-health
 import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:http'
@@ -15,12 +16,13 @@ const down = new Set<string>()
 let db: FakeDb, wa: Server, app: Server
 let startCampaign: (req: unknown, res: unknown) => Promise<unknown>
 let scheduler: (req: unknown, res: unknown) => Promise<unknown>
+let auto: typeof import('../../lib/growth/auto-campaigns')
 /** Messages the QR server was asked to send; `answer` is what it says. */
 const sends: string[] = []
 const texts: string[] = []
 let answer: { status: number; body: unknown } | null = null
 let duringSend: (() => void) | null = null
-/** Campaigns the scheduler asked to start. */
+/** Campaigns the scheduler asked to start, and automatic campaigns whose next batch was asked for. */
 const kicked: string[] = []
 
 const listen = async (handler: Parameters<typeof createServer>[1]) => {
@@ -32,7 +34,15 @@ const listen = async (handler: Parameters<typeof createServer>[1]) => {
 before(async () => {
   db = await startFakeDb(tables, {
     down,
+    unique: { auto_campaign_sends: ['campaign_id', 'phone', 'period_key'] },
     rpc: {
+      // Like migration 429: who had no message since they went quiet, and whose date looks like the one asked for.
+      auto_winback_targets: args => tables.contacts
+        .filter(c => !tables.auto_campaign_sends.some(s => s.phone === c.phone && !(s.status === 'failed' && (args.p_retry as string[]).includes(String(s.error)))))
+        .slice(0, Number(args.p_limit)).map(c => ({ id: c.id, phone: c.phone, name: c.name, variables: c.variables, last_at: QUIET_SINCE })),
+      auto_date_contacts: args => tables.contacts
+        .filter(c => (args.p_patterns as string[]).some(p => new RegExp(`^${p.replace(/%/g, '.*').replace(/_/g, '.')}$`).test(String((c.variables as Row)[String(args.p_field)]))))
+        .map(c => ({ id: c.id, phone: c.phone, name: c.name, variables: c.variables, in_window: false })),
       increment_campaign_counters: args => {
         const c = tables.campaigns.find(x => x.id === args.p_campaign) as Record<string, number> | undefined
         for (const k of ['sent', 'failed', 'delivered', 'read']) if (c) c[`${k}_count`] = (c[`${k}_count`] || 0) + (Number(args[`p_${k}`]) || 0)
@@ -52,7 +62,13 @@ before(async () => {
     })
   })
   wa = qr.server
-  const web = await listen((req, res) => { kicked.push(String(req.url).split('/').pop()!); res.writeHead(200, { 'Content-Type': 'application/json' }).end('{}') })
+  const web = await listen((req, res) => {
+    let raw = ''
+    req.on('data', c => { raw += c }).on('end', () => {
+      kicked.push(JSON.parse(raw || '{}').campaign || String(req.url).split('/').pop()!)
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end('{}')
+    })
+  })
   app = web.server
   Object.assign(process.env, {
     NEXT_PUBLIC_SUPABASE_URL: db.url, SUPABASE_SERVICE_ROLE_KEY: 'service-role-test', CRON_SECRET: 'cron-test', CAMPAIGN_SELF_CHAIN: '0',
@@ -60,6 +76,7 @@ before(async () => {
   })
   startCampaign = (await import('../../pages/api/campaigns/[id]')).default as never
   scheduler = (await import('../../pages/api/campaigns/scheduler')).default as never
+  auto = await import('../../lib/growth/auto-campaigns')
 })
 after(async () => { wa.close(); app.close(); await db.close() })
 
@@ -72,11 +89,12 @@ beforeEach(() => {
   for (const k of Object.keys(tables)) delete tables[k]
   Object.assign(tables, {
     users: [{ id: OWNER, role: 'user', plan_id: 'pro', plan_expires_at: ago(-1e6), is_active: true, timezone: 'UTC' }],
-    plans: [{ id: 'pro', name: 'Pro', max_messages: -1 }],
+    plans: [{ id: 'pro', name: 'Pro', max_messages: -1, allow_auto_campaigns: true, allow_loyalty: true }, { id: 'small', name: 'Small', max_messages: -1 }],
     whatsapp_instances: [{ id: NUMBER, user_id: OWNER, instance_type: 'wa_web', status: 'connected' }],
     contacts: [1, 2, 3].map(n => ({ id: contactId(n), user_id: OWNER, phone: `20100000000${n}`, name: `C${n}`, variables: {}, is_blocked: false, opted_out: false })),
     campaigns: [], messages: [], notifications: [], team_members: [], campaign_send_options: [], campaign_deferred_sends: [], campaign_ab_assignments: [],
     send_quality_settings: [], number_warmup_plans: [], system_settings: [],
+    auto_campaigns: [], auto_campaign_sends: [], growth_settings: [], white_label_settings: [], coupons: [],
   })
   down.clear(); sends.length = 0; texts.length = 0; kicked.length = 0; answer = null; duringSend = null
 })
@@ -273,4 +291,145 @@ test('a campaign more than two hours late is not started: its owner is asked', a
   assert.deepEqual(kicked.sort(), ['pressed', 'resting'])
   assert.equal((tables.campaigns[0].meta as Row).paused_reason, 'late_start')
   assert.deepEqual(tables.notifications.map(n => n.code), ['campaign_late'])
+})
+
+// ── Automatic campaigns ──────────────────────────────────────────────────────
+
+const AUTO = '66666666-6666-4666-8666-666666666666'
+const QUIET_SINCE = ago(90 * 24 * 60)
+const phone = (n: number) => `20100000000${n}`
+/** The pause between two messages of a QR number (3 s) is not waited for here. */
+const realSetTimeout = globalThis.setTimeout
+globalThis.setTimeout = ((fn: () => void, ms?: number, ...args: []) => realSetTimeout(fn, ms === 3_000 ? 0 : ms, ...args)) as typeof setTimeout
+
+const autoRow = (over: Row = {}): Row => ({
+  id: AUTO, user_id: OWNER, kind: 'winback', enabled: true, config: { basis: 'message', max_per_run: 2 }, last_run_at: null, last_run_sent: 0, run_state: null, lock_until: null, ...over,
+})
+const sendRow = (n: number, over: Row): Row => ({
+  id: `s${n}`, user_id: OWNER, campaign_id: AUTO, contact_id: contactId(n), phone: phone(n), period_key: `seen:${QUIET_SINCE.slice(0, 10)}`, status: 'sent', error: null, created_at: ago(5 * 24 * 60), ...over,
+})
+const autoNow = () => tables.auto_campaigns[0]
+const runAuto = (budgetMs?: number) => auto.runCampaign({ ...autoNow() } as never, { timeZone: 'UTC', allowCoupon: true, budgetMs })
+const results = () => tables.auto_campaign_sends.map(s => [s.phone, s.status, s.error || null])
+
+test('automatic campaign without a connected number: nobody is used up, and the next run reaches them', async () => {
+  tables.auto_campaigns.push(autoRow())
+  tables.whatsapp_instances[0].status = 'disconnected'
+  assert.equal((await runAuto())?.reason, 'no_instance')
+  assert.deepEqual([sends, results(), tables.coupons], [[], [], []])
+  assert.equal(autoNow().run_state, 'no_instance')
+  assert.ok(Date.parse(String(autoNow().lock_until)) > Date.now() + 25 * 60_000, 'tried again in half an hour')
+
+  tables.whatsapp_instances[0].status = 'connected'
+  assert.deepEqual(await runAuto(), { targets: 2, sent: 2, failed: 0, more: false, limit_reached: true, reason: null })
+  assert.deepEqual(sends, [phone(1), phone(2)])
+  assert.equal(autoNow().run_state, null)
+})
+
+test('automatic campaign: a number that drops out costs nobody the message, and no coupon stays behind', async () => {
+  tables.auto_campaigns.push(autoRow())
+  duringSend = () => { if (sends.length === 2) answer = { status: 400, body: { error: 'Instance not connected' } } }
+  const r = await runAuto()
+  assert.deepEqual([r?.sent, r?.failed, r?.reason], [1, 0, 'disconnected'])
+  assert.deepEqual(results(), [[phone(1), 'sent', null]])
+  assert.deepEqual(tables.coupons.map(c => c.phone), [phone(1)])
+})
+
+test('automatic campaign: the daily limit counts for all runs of the day, unconfirmed messages included', async () => {
+  tables.auto_campaigns.push(autoRow({ run_state: 'running', lock_until: ago(1), last_run_at: ago(2) }))
+  tables.auto_campaign_sends.push(sendRow(1, { status: 'sending', created_at: ago(0) }), sendRow(9, { period_key: 'manual:today', created_at: ago(0) }))
+  assert.equal((await runAuto())?.limit_reached, true)
+  assert.deepEqual(results(), [[phone(1), 'failed', 'not_confirmed'], [phone(9), 'sent', null], [phone(2), 'sent', null]])
+  assert.equal(autoNow().last_run_sent, 2)
+  assert.deepEqual([(await runAuto())?.sent, sends], [0, [phone(2)]])
+})
+
+test('automatic campaign: a run that takes long goes on in the next request, and ends when it is switched off', async () => {
+  tables.auto_campaigns.push(autoRow({ config: { basis: 'message', max_per_run: 3 } }))
+  process.env.CAMPAIGN_SELF_CHAIN = '1'
+  const r = await runAuto(4_000)
+  assert.deepEqual([r?.sent, r?.more, autoNow().run_state, kicked], [1, true, 'more', [AUTO]])
+
+  duringSend = () => Object.assign(autoNow(), { enabled: false, run_state: null, lock_until: null })
+  assert.equal((await runAuto(4_000))?.more, false)
+  assert.deepEqual([autoNow().run_state, kicked.length], [null, 1])
+
+  duringSend = null
+  Object.assign(autoNow(), { enabled: true, run_state: 'more' })
+  assert.equal((await auto.continueAutoCampaign(AUTO))?.sent, 1)
+  assert.deepEqual([sends, autoNow().run_state, autoNow().last_run_sent], [[phone(1), phone(2), phone(3)], null, 3])
+  process.env.CAMPAIGN_SELF_CHAIN = '0'
+})
+
+test('automatic campaign: two requests at once send one batch', async () => {
+  tables.auto_campaigns.push(autoRow())
+  const both = await Promise.all([runAuto(), runAuto()])
+  assert.equal(both.filter(r => r === null).length, 1)
+  assert.deepEqual(sends, [phone(1), phone(2)])
+})
+
+test('automatic campaign: a message that failed because of the number is still sent, one the customer cannot get is not', async () => {
+  tables.auto_campaigns.push(autoRow())
+  tables.auto_campaign_sends.push(sendRow(1, { status: 'failed', error: 'wa_web_not_on_whatsapp' }), sendRow(2, { status: 'failed', error: 'no_instance' }))
+  await runAuto()
+  assert.deepEqual(sends, [phone(2), phone(3)])
+  assert.deepEqual(results(), [[phone(1), 'failed', 'wa_web_not_on_whatsapp'], [phone(2), 'sent', null], [phone(3), 'sent', null]])
+})
+
+test('automatic campaign: three failures in a row that nobody can explain stop the run', async () => {
+  tables.auto_campaigns.push(autoRow({ config: { basis: 'message', max_per_run: 50 } }))
+  tables.contacts.push({ id: contactId(4), user_id: OWNER, phone: phone(4), name: 'C4', variables: {}, is_blocked: false, opted_out: false })
+  answer = { status: 500, body: { error: 'boom' } }
+  assert.deepEqual([(await runAuto())?.reason, sends.length], ['unknown', 3])
+})
+
+test('an official number without a template: win-back and birthdays wait for one', async () => {
+  tables.whatsapp_instances = [{ id: NUMBER, user_id: OWNER, instance_type: 'cloud_api', status: 'connected', phone_number_id: 'p', access_token: 't' }]
+  const now = new Date()
+  tables.contacts[0].variables = { birthday: `${now.getUTCDate()}/${now.getUTCMonth() + 1}` }
+  for (const kind of ['winback', 'birthday']) {
+    tables.auto_campaigns = [autoRow({ kind })]
+    assert.equal((await runAuto())?.reason, 'outside_window')
+    assert.equal(autoNow().run_state, 'outside_window')
+  }
+  assert.deepEqual(results(), [])
+})
+
+test('birthday: every way to write today counts, once a year', async () => {
+  const now = new Date(), m = now.getUTCMonth() + 1, d = now.getUTCDate(), two = (n: number) => String(n).padStart(2, '0')
+  tables.contacts = [`1990-${two(m)}-${two(d)}`, `${d}/${m}/1988`, ` ${two(d)}.${two(m)}`, `1990-${two(m)}-${two(d === 1 ? 2 : d - 1)}`, '']
+    .map((birthday, i) => ({ id: contactId(i + 1), user_id: OWNER, phone: phone(i + 1), name: null, variables: { birthday }, is_blocked: false, opted_out: false }))
+  tables.auto_campaigns.push(autoRow({ kind: 'birthday', config: {} }))
+  await runAuto()
+  assert.deepEqual(sends, [phone(1), phone(2), phone(3)])
+  await runAuto()
+  assert.equal(sends.length, 3)
+})
+
+test('the runner starts a campaign once a day at its hour and goes on with what is open', async () => {
+  const at = (time: string, day = '2026-05-10') => new Date(`${day}T${time}Z`)
+  const c = (over: Row = {}) => autoRow({ config: { send_hour: 10 }, ...over }) as never
+  const due = (over: Row, now: Date, tz = 'UTC') => auto.isDue(c(over), tz, now)
+  assert.deepEqual([due({}, at('09:59:00')), due({}, at('10:00:00')), due({}, at('20:59:00')), due({}, at('21:00:00'))], [false, true, true, false])
+  assert.equal(due({}, at('06:30:00'), 'Asia/Dubai'), true)
+  assert.equal(due({ config: { send_hour: 20 } }, at('22:59:00')), true)
+  const today = { last_run_at: '2026-05-10T10:00:00Z' }
+  assert.equal(due(today, at('11:00:00')), false, 'it ran today')
+  assert.equal(due(today, at('11:00:00', '2026-05-11')), true)
+  assert.equal(due({ ...today, run_state: 'no_instance', lock_until: '2026-05-10T10:30:00Z' }, at('10:25:00')), false)
+  assert.equal(due({ ...today, run_state: 'no_instance', lock_until: '2026-05-10T10:30:00Z' }, at('10:30:01')), true)
+  assert.equal(due({ ...today, run_state: 'no_instance' }, at('21:05:00')), false, 'not in the evening')
+  assert.equal(due({ ...today, run_state: 'more', enabled: false }, at('23:00:00')), true, 'a run started by hand goes on')
+  assert.equal(due({ ...today, run_state: 'more', enabled: false }, at('00:05:00', '2026-05-11')), false, 'but not into the next day')
+
+  const OTHER = '77777777-7777-4777-8777-777777777777'
+  tables.users.push({ ...tables.users[0], id: OTHER, plan_id: 'small' })
+  tables.auto_campaigns = [
+    autoRow({ config: { send_hour: 10 } }), autoRow({ id: 'no-feature', user_id: OTHER, config: { send_hour: 10 } }),
+    autoRow({ id: 'off', enabled: false, config: { send_hour: 10 } }), autoRow({ id: 'open', ...today, run_state: 'more' }),
+  ]
+  await auto.runDueAutoCampaigns(at('10:05:00'))
+  assert.deepEqual(kicked.splice(0).sort(), [AUTO, 'open'].sort())
+  await auto.runDueAutoCampaigns(at('10:15:00'))
+  assert.deepEqual(kicked, ['open'], 'switched on in the middle of an hour: not before the next one')
 })

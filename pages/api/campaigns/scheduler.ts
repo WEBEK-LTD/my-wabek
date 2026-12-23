@@ -1,6 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
-import { requireCron, getCronSecret } from '@/lib/security'
+import { requireCron } from '@/lib/security'
+import { kickCronRoute } from '@/lib/cron-kick'
 import { retryWebhookDeliveries } from '@/lib/outgoing-webhooks'
 import { isConnectedStatus, runnerLeaseExpired, schedulerVerdict } from '@/lib/campaign-throughput'
 import { holdCampaign, updateCampaignIfUnchanged, type HeldCampaign } from '@/lib/campaign-hold'
@@ -70,29 +71,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(200).json({ message: 'No campaigns due', processed: 0, webhooks: await webhookRetry })
   }
 
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.URL || 'https://waabek.com'
-  const cronSecret = getCronSecret() as string // requireCron guarantees it is set (CRON_SECRET or derived)
-
-  const kick = async (id: string): Promise<'started' | 'failed'> => {
-    const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), KICK_TIMEOUT_MS)
-    try {
-      const r = await fetch(`${appUrl}/api/campaigns/${encodeURIComponent(id)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-cron-secret': cronSecret },
-        body: JSON.stringify({ action: 'start' }),
-        signal: ctrl.signal,
-      })
-      return r.ok ? 'started' : 'failed'
-    } catch (e) {
-      // Abort after the short wait is expected: the batch continues server-side.
-      if ((e as Error)?.name === 'AbortError') return 'started'
-      throw e
-    } finally {
-      clearTimeout(timer)
-    }
-  }
-
   // Numbers with a campaign that is being sent, or that one was kicked for in this tick.
   const busy = new Set(running.map(c => c.instance_id))
   const handle = async (c: Candidate): Promise<'started' | 'failed' | 'waiting' | 'paused'> => {
@@ -108,7 +86,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // The number is connected again, or it is busy with another campaign (shown on the campaign's page).
     const note = { ...(meta.down_since && !meta.down_reason ? { down_since: null } : {}), ...(queued && !meta.queued_reason ? { queued_reason: 'instance_busy' } : {}) }
     if (Object.keys(note).length) await updateCampaignIfUnchanged(db, c, {}, note)
-    return queued ? 'waiting' : kick(c.id)
+    if (queued) return 'waiting'
+    return (await kickCronRoute(`/api/campaigns/${encodeURIComponent(c.id)}`, { action: 'start' }, KICK_TIMEOUT_MS)) ? 'started' : 'failed'
   }
 
   const deadline = Date.now() + TICK_BUDGET_MS

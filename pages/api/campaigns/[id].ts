@@ -2,7 +2,8 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess } from '@/lib/auth'
-import { isCronRequest, getCronSecret } from '@/lib/security'
+import { isCronRequest } from '@/lib/security'
+import { kickCronRoute } from '@/lib/cron-kick'
 import { logAction } from '@/lib/middleware'
 import { smartSend, smartSendWAWeb, smartSendMedia, getTemplateName, isInWindow, resolveProvider, TEMPLATES } from '@/lib/wa-smart-send'
 import { getMessageTemplates } from '@/lib/whatsapp'
@@ -64,24 +65,7 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
  * invocation keeps running on its own.
  */
 async function kickContinuation(id: string): Promise<void> {
-  if (process.env.CAMPAIGN_SELF_CHAIN === '0') return
-  const secret = getCronSecret()
-  if (!secret) return
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.URL || 'https://waabek.com'
-  const ctrl = new AbortController()
-  const timer = setTimeout(() => ctrl.abort(), 1500)
-  try {
-    await fetch(`${appUrl}/api/campaigns/${encodeURIComponent(id)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-cron-secret': secret },
-      body: JSON.stringify({ action: 'start', continuation: true }),
-      signal: ctrl.signal,
-    })
-  } catch (e) {
-    if ((e as Error)?.name !== 'AbortError') console.error(`[Campaign] continuation kick failed id=${id}:`, (e as Error)?.message)
-  } finally {
-    clearTimeout(timer)
-  }
+  if (process.env.CAMPAIGN_SELF_CHAIN !== '0') await kickCronRoute(`/api/campaigns/${encodeURIComponent(id)}`, { action: 'start', continuation: true }, 1500)
 }
 
 /**

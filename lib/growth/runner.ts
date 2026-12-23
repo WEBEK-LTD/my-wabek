@@ -2,7 +2,7 @@
 // through POST /api/growth/run-jobs (cron secret):
 //   - abandoned-cart reminders that are due
 //   - review requests whose send time has come
-//   - automatic campaigns (each once a day at its hour, in the account's time zone)
+//   - automatic campaigns that are due (each batch is sent by a request of its own)
 import { supabaseAdmin } from '@/lib/supabase'
 import { processDueCarts } from './carts'
 import { sendReviewRequest } from './reviews'
@@ -37,9 +37,9 @@ export async function runGrowthJobs(now = new Date()) {
   const step = async (name: string, fn: () => Promise<unknown>) => {
     try { results[name] = await fn() } catch (e) { results[name] = { error: (e as Error)?.message || 'failed' }; console.error(`[growth/runner] ${name}:`, (e as Error)?.message) }
   }
+  // First: this only starts them, and the other two can take up the whole time.
+  await step('auto_campaigns', () => runDueAutoCampaigns(now))
   await step('carts', () => processDueCarts())
   await step('reviews', () => sendDueReviews())
-  // Campaigns: once per run is enough at minute granularity; they self-limit to once a day.
-  if (now.getUTCMinutes() < 10) await step('auto_campaigns', () => runDueAutoCampaigns(now))
   return results
 }

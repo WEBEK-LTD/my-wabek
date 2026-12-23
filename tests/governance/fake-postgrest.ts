@@ -1,5 +1,5 @@
 // A tiny in-memory stand-in for PostgREST, enough for the auth-path tests:
-// GET with eq / neq / in / is / gt / lt / gte / lte filters (also on a JSON
+// GET with eq / neq / in / is / like / gt / lt / gte / lte filters (also on a JSON
 // path such as meta->>rev), order, limit and exact counts, POST (insert, upsert), PATCH (update), DELETE, rpc. Unknown
 // tables answer like a database without the migration (PGRST205), so "table
 // missing" fallbacks are exercised too.
@@ -23,6 +23,7 @@ function match(row: Row, key: string, raw: string): boolean {
     case 'neq': return String(v) !== val
     case 'in': return val.replace(/^\(|\)$/g, '').split(',').includes(String(v))
     case 'is': return val === 'null' ? v === null || v === undefined : String(v) === val
+    case 'like': return v !== null && v !== undefined && new RegExp(`^${val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.')}$`).test(String(v))
     case 'gt': return v !== null && v !== undefined && String(v) > val
     case 'lt': return v !== null && v !== undefined && String(v) < val
     case 'gte': return v !== null && v !== undefined && String(v) >= val

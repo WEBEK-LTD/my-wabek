@@ -18,7 +18,7 @@ export interface LoyaltyMember { id: string; phone: string; name: string | null;
 export interface LoyaltyTx { id: string; kind: string; points: number; order_ref: string | null; amount: number | null; note: string | null; created_at: string; account?: { phone: string; name: string | null } | null }
 export interface LoyaltyReward { id: string; name: string; description: string | null; points_cost: number; discount_type: 'percent' | 'fixed'; discount_value: number; valid_days: number; is_active: boolean }
 
-export interface AutoCampaign { kind: 'birthday' | 'renewal' | 'winback'; id: string | null; enabled: boolean; config: { send_hour: number; inactive_days: number; days_before: number[]; coupon: { enabled: boolean } }; last_run_at: string | null; last_run_sent: number; sent_30d: number; failed_30d: number }
+export interface AutoCampaign { kind: 'birthday' | 'renewal' | 'winback'; id: string | null; enabled: boolean; config: { send_hour: number; inactive_days: number; days_before: number[]; coupon: { enabled: boolean } }; last_run_at: string | null; last_run_sent: number; run_state?: string | null; sent_30d: number; failed_30d: number }
 
 export interface EmailCampaign { id: string; name: string; subject: string; status: string; scheduled_at: string | null; started_at: string | null; completed_at: string | null; total: number; last_error: string | null; created_at: string; stats: EmailStats; preheader?: string | null; from_name?: string | null }
 
