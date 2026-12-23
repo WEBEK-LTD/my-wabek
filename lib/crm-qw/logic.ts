@@ -1,10 +1,10 @@
 // CRM quick wins — pure business logic (no imports, no I/O).
 // Unit tests: `node --test --experimental-strip-types lib/crm-qw/logic.test.ts`.
 //
-// Everything that decides something (what a customer's reply means, how risky
-// an order is, which open order a payment receipt belongs to, whether a
-// receipt may be marked paid without a human, ROI maths) lives here so it can
-// be tested without a database.
+// Everything that decides something (how risky an order is, which open order a
+// payment receipt belongs to, whether a receipt may be marked paid without a
+// human, ROI maths) lives here so it can be tested without a database. What a
+// customer's reply means: ./cod-reply.
 
 /* ── Phones ──────────────────────────────────────────────────────────────── */
 
@@ -45,36 +45,6 @@ export function normalizePhone(raw: unknown, defaultCountryCode?: string | null)
 
 export type CodAction = 'confirm' | 'cancel' | 'reschedule'
 
-const REPLY_WORDS: Record<CodAction, string[]> = {
-  confirm: [
-    'yes', 'y', 'confirm', 'confirmed', 'i confirm', 'ok', 'okay', 'sure', 'confirm order',
-    'نعم', 'ايوه', 'أيوه', 'ايوا', 'اكيد', 'أكيد', 'تأكيد', 'تاكيد', 'أؤكد', 'اؤكد', 'موافق', 'تمام', 'تأكيد الطلب', 'تاكيد الطلب', 'مؤكد',
-    'oui', 'confirmer', 'je confirme', 'confirmé', 'confirme',
-    'evet', 'onayla', 'onaylıyorum', 'onayliyorum', 'tamam', 'onay',
-  ],
-  cancel: [
-    'no', 'n', 'cancel', 'cancel order', 'cancelled', 'canceled',
-    'لا', 'إلغاء', 'الغاء', 'ألغي', 'الغي', 'إلغاء الطلب', 'الغاء الطلب', 'لا اريد', 'لا أريد', 'ملغي',
-    'non', 'annuler', 'annulez', "j'annule",
-    'hayır', 'hayir', 'iptal', 'iptal et',
-  ],
-  reschedule: [
-    'reschedule', 'later', 'change date', 'another day', 'change delivery date', 'new date',
-    'تأجيل', 'تاجيل', 'موعد آخر', 'موعد اخر', 'تغيير الموعد', 'تغيير موعد التوصيل', 'لاحقا', 'لاحقًا', 'يوم آخر',
-    'reporter', 'plus tard', 'changer la date', 'autre jour',
-    'ertele', 'başka gün', 'baska gun', 'tarih değiştir', 'tarihi değiştir',
-  ],
-}
-
-function cleanReply(text: string): string {
-  return asciiDigits(text)
-    .toLowerCase()
-    // emoji / symbols / punctuation (keep letters of every script, digits, spaces, apostrophes)
-    .replace(/[^\p{L}\p{N}\s']/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
 /** `cod:<order id>:<action>` button payload (Cloud API interactive + template quick replies). */
 export function codPayload(orderId: string, action: CodAction): string {
   return `cod:${orderId}:${action}`
@@ -84,30 +54,6 @@ export function parseCodPayload(payload: unknown): { orderId: string; action: Co
   if (typeof payload !== 'string') return null
   const m = payload.match(/^cod:([0-9a-f-]{36}):(confirm|cancel|reschedule)$/i)
   return m ? { orderId: m[1].toLowerCase(), action: m[2].toLowerCase() as CodAction } : null
-}
-
-/**
- * What a customer's reply to a confirmation means. Numbered replies (WhatsApp
- * Web has no buttons): 1 = confirm, 2 = cancel, 3 = new date. Only short
- * replies are read; a long message goes to the team instead.
- */
-export function parseCodReply(text: unknown, opts: { allowReschedule?: boolean } = {}): CodAction | null {
-  if (typeof text !== 'string') return null
-  const t = cleanReply(text)
-  if (!t || t.length > 40) return null
-  const allowRes = opts.allowReschedule !== false
-  if (t === '1') return 'confirm'
-  if (t === '2') return 'cancel'
-  if (t === '3') return allowRes ? 'reschedule' : null
-  const order: CodAction[] = ['cancel', 'reschedule', 'confirm'] // "no, cancel" must not read as confirm
-  for (const action of order) {
-    if (action === 'reschedule' && !allowRes) continue
-    for (const w of REPLY_WORDS[action]) {
-      const word = cleanReply(w)
-      if (t === word || t.startsWith(word + ' ') || t.endsWith(' ' + word)) return action
-    }
-  }
-  return null
 }
 
 /* ── Fake-order signals ──────────────────────────────────────────────────── */

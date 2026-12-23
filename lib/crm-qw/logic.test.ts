@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  normalizePhone, parseCodReply, parseCodPayload, codPayload, scoreOrderRisk, codKpis,
+  normalizePhone, parseCodPayload, codPayload, scoreOrderRisk, codKpis,
   parseAmount, parseReceiptJson, matchReceipt, decideReceipt, AUTO_MATCH_FLOOR,
   extractLinkRef, prefilledWithTag, waMeUrl, newLinkCode, parseReferral, roiRow, proratedCost, renderTemplate,
 } from './logic.ts'
@@ -17,25 +17,6 @@ test('normalizePhone', () => {
   assert.equal(normalizePhone('201001234567@s.whatsapp.net'), '201001234567')
   assert.equal(normalizePhone('123'), null)
   assert.equal(normalizePhone(null), null)
-})
-
-test('parseCodReply: numbers, keywords, languages', () => {
-  assert.equal(parseCodReply('1'), 'confirm')
-  assert.equal(parseCodReply(' ٢ '), 'cancel')
-  assert.equal(parseCodReply('3'), 'reschedule')
-  assert.equal(parseCodReply('3', { allowReschedule: false }), null)
-  assert.equal(parseCodReply('Yes!'), 'confirm')
-  assert.equal(parseCodReply('نعم'), 'confirm')
-  assert.equal(parseCodReply('✅ تأكيد الطلب'), 'confirm')
-  assert.equal(parseCodReply('إلغاء'), 'cancel')
-  assert.equal(parseCodReply('no, cancel'), 'cancel')
-  assert.equal(parseCodReply('Evet'), 'confirm')
-  assert.equal(parseCodReply('iptal'), 'cancel')
-  assert.equal(parseCodReply('annuler'), 'cancel')
-  assert.equal(parseCodReply('تغيير الموعد'), 'reschedule')
-  assert.equal(parseCodReply('where is my order? I paid yesterday and still waiting for it'), null)
-  assert.equal(parseCodReply('hello'), null)
-  assert.equal(parseCodReply(undefined), null)
 })
 
 test('COD payloads round-trip', () => {

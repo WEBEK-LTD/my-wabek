@@ -6,8 +6,9 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { checkLinkDestination } from '@/lib/link-safety'
 import { createWixApiClient } from '@/lib/wix-api'
 import { resolveProvider } from '@/lib/wa-smart-send'
+import { parseCodReply } from './cod-reply'
 import {
-  type CodAction, codPayload, normalizePhone, parseCodPayload, parseCodReply, renderTemplate, formatMoney, scoreOrderRisk,
+  type CodAction, codPayload, normalizePhone, parseCodPayload, renderTemplate, formatMoney, scoreOrderRisk,
 } from './logic'
 import {
   type CodSettings, type DB, type Lang, LANGS, audit, ensureContact, loadSettings, monthStartIso, openSecret, pickInstance, qwPlan,
