@@ -29,13 +29,33 @@ export function slugKey(label: string, fallback = 'object'): string {
   return OBJECT_KEY_RE.test(s) ? s : fallback
 }
 
+/** Whether a key made from the name says all of it: "سعر VIP" becomes "vip", like any other name with VIP in it. */
+export const isLatinName = (label: string) => !/[^\x00-\x7f]/.test(label.normalize('NFKD').replace(/[\u0300-\u036f]/g, ''))
+
+/** Keys for a new field, best first: price, price_2… and field_1, field_2… for a name without Latin letters. */
+export function* fieldKeys(label: string): Generator<string> {
+  const base = slugKey(label, '')
+  if (base) yield base
+  for (let n = base ? 2 : 1; ; n++) yield base ? `${base.slice(0, 36)}_${n}` : `field_${n}`
+}
+
+/** Key of a new object when none was typed. A second "Property" keeps the key that exists and is refused; names in other scripts are numbered. */
+export function newObjectKey(label: string, taken: string[]): string {
+  const base = slugKey(label)
+  if (isLatinName(label) && slugKey(label, '')) return base
+  let key = base
+  for (let n = 2; taken.includes(key); n++) key = `${base.slice(0, 36)}_${n}`
+  return key
+}
+
 export type ObjectTypeError = 'invalid_key' | 'invalid_label' | 'invalid_fields' | 'duplicate_field' | 'invalid_primary' | 'invalid_field'
 
-/** Validate a posted object type. `partial` = PATCH (the key never changes). */
+/** Validate a posted object type. `partial` = PATCH (the key never changes). The title field is named by `primary_field` or marked with `primary: true`. */
 export function sanitizeObjectType(raw: unknown, partial = false): { ok: true; values: Partial<ObjectTypeInput> } | { ok: false; error: ObjectTypeError; field?: string } {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const has = (k: string) => Object.prototype.hasOwnProperty.call(r, k)
   const out: Partial<ObjectTypeInput> = {}
+  let want = typeof r.primary_field === 'string' ? r.primary_field : ''
   if (!partial) {
     const key = typeof r.key === 'string' && r.key.trim() ? r.key.trim().toLowerCase() : slugKey(String(r.label || ''))
     if (!OBJECT_KEY_RE.test(key)) return { ok: false, error: 'invalid_key' }
@@ -61,17 +81,17 @@ export function sanitizeObjectType(raw: unknown, partial = false): { ok: true; v
     for (const f of list) {
       const fr = (f && typeof f === 'object' ? f : {}) as Record<string, unknown>
       const key = typeof fr.key === 'string' && fr.key.trim() ? fr.key.trim() : slugKey(String(fr.label || ''), '')
-      const def = sanitizeFieldDefinition({ ...fr, key })
+      const def = sanitizeFieldDefinition({ ...fr, key }, []) // name, phone and email are fine here
       if (!def.ok) return { ok: false, error: 'invalid_field', field: key || String(fr.label || '') }
       if (seen.has(def.def.key)) return { ok: false, error: 'duplicate_field', field: def.def.key }
       seen.add(def.def.key)
+      if (fr.primary === true) want = def.def.key
       fields.push({ ...def.def, required: fr.required === true })
     }
     out.fields = fields
   }
   if (!partial || has('primary_field') || out.fields) {
     const fields = out.fields
-    const want = typeof r.primary_field === 'string' ? r.primary_field : ''
     if (fields) {
       const pick = fields.find(f => f.key === want) || fields.find(f => f.type === 'text') || fields[0]
       out.primary_field = pick.key

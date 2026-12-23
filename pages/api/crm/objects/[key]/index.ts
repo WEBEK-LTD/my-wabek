@@ -5,7 +5,8 @@ import { getType, objectErrorStatus, updateType } from '@/lib/crm-objects/server
 /**
  * GET    /api/crm/objects/:key → { type }
  * PATCH  /api/crm/objects/:key { label?, label_plural?, icon?, description?, fields?, primary_field?, relations? } → { type }
- *        (removing a field keeps its stored values; they are hidden until the field is added back)
+ *        (removing a field keeps its stored values; they are hidden until a field with the same name and type is added,
+ *        or one with the same key)
  * DELETE /api/crm/objects/:key → { ok } (deletes its records)
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {

@@ -17,7 +17,8 @@ function match(row: Row, key: string, raw: string): boolean {
   const i = raw.indexOf('.')
   const op = raw.slice(0, i)
   const val = raw.slice(i + 1)
-  const v = row[key]
+  const [col, path] = key.split('->>')
+  const v = path ? (row[col] as Row | undefined)?.[path] : row[col]
   switch (op) {
     case 'eq': return String(v) === val
     case 'neq': return String(v) !== val

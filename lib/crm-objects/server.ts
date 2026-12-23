@@ -3,9 +3,10 @@ import { createHash } from 'crypto'
 import { supabaseAdmin } from '@/lib/supabase'
 import { underLimit, type IbPlan } from '@/lib/insights/plan'
 import { chunks } from '@/lib/contacts-query'
+import { isMissingDbObject } from '@/lib/db-compat'
 import { IMPORT_BATCH, saveRows, type ImportResult } from '@/lib/import-rows'
 import {
-  importRowToValues, recordTitle, sanitizeObjectType, validateRecordValues,
+  MAX_OBJECT_FIELDS, fieldKeys, importRowToValues, isLatinName, newObjectKey, recordTitle, sanitizeObjectType, validateRecordValues,
   type ObjectField, type ObjectRelations, type ObjectTypeError,
 } from './core'
 
@@ -40,12 +41,54 @@ export async function getType(db: DB, ownerId: string, key: string): Promise<Obj
   return data as ObjectTypeRow | null
 }
 
+type Posted = Record<string, unknown>
+const objectOf = (x: unknown) => (x && typeof x === 'object' ? x : {}) as Posted
+const keyOf = (x: unknown) => { const k = objectOf(x).key; return typeof k === 'string' ? k.trim() : '' }
+
+/** The editor names a refused field by its label: the person never sees the key. */
+const refusal = (v: { error: ObjectTypeError; field?: string }, fields: unknown) => new ObjectErr(v.error, v.field
+  ? { field: v.field, label: (Array.isArray(fields) ? fields : []).map(objectOf).find(f => keyOf(f) === v.field)?.label } : {})
+
+/**
+ * Gives the fields posted without a key one. The values of a removed field stay in the
+ * records, so its key goes back to a field with the same name and type and to no other.
+ */
+async function withFieldKeys(db: DB, posted: unknown[], typeId: string | null, removed: ObjectField[]): Promise<Posted[]> {
+  const fields = posted.slice(0, MAX_OBJECT_FIELDS + 1).map(f => ({ ...objectOf(f) })) // one too many is refused later
+  const name = (f: { label?: unknown }) => String(f.label ?? '').trim().toLowerCase()
+  const taken = new Set(['constructor', 'prototype', ...fields.map(keyOf), ...removed.map(f => f.key)])
+  const back = [...removed]
+  const inRecords = async (key: string) => {
+    const { data, error } = await db.from('crm_object_records').select('id').eq('type_id', typeId!).not(`values->>${key}`, 'is', null).limit(1)
+    if (error) throw error
+    return (data || []).length > 0
+  }
+  for (const f of fields) {
+    const label = String(f.label ?? '').trim()
+    if (keyOf(f) || !label) continue
+    if (fields.some(x => x !== f && name(x) === name(f))) throw new ObjectErr('duplicate_field', { field: label, label })
+    const i = back.findIndex(x => x.type === f.type && name(x) === name(f))
+    if (i >= 0) { f.key = back.splice(i, 1)[0].key; continue }
+    for (const key of fieldKeys(label)) {
+      // Fields removed before removed_fields existed left only their values.
+      if (taken.has(key) || (typeId && !isLatinName(label) && await inRecords(key))) continue
+      taken.add(f.key = key)
+      break
+    }
+  }
+  return fields
+}
+
 export async function createType(db: DB, ownerId: string, actorId: string | null, plan: IbPlan, raw: unknown, source = 'manual'): Promise<ObjectTypeRow> {
-  const v = sanitizeObjectType(raw)
-  if (!v.ok) throw new ObjectErr(v.error, v.field ? { field: v.field } : {})
-  const { count } = await db.from('crm_object_types').select('id', { count: 'exact', head: true }).eq('user_id', ownerId)
-  if (!underLimit(plan.limits.max_custom_objects, count || 0)) throw new ObjectErr('plan_limit', { limit: plan.limits.max_custom_objects })
-  const { data, error } = await db.from('crm_object_types').insert({ ...v.values, user_id: ownerId, created_by: actorId, source: String(source).slice(0, 60), position: count || 0 })
+  const { data: own, error: ownErr } = await db.from('crm_object_types').select('key').eq('user_id', ownerId)
+  if (ownErr) throw ownErr
+  const r = objectOf(raw)
+  const fields = Array.isArray(r.fields) ? await withFieldKeys(db, r.fields, null, []) : r.fields
+  const v = sanitizeObjectType({ ...r, fields, key: keyOf(r) || newObjectKey(String(r.label ?? ''), (own || []).map(x => x.key)) })
+  if (!v.ok) throw refusal(v, fields)
+  const count = (own || []).length
+  if (!underLimit(plan.limits.max_custom_objects, count)) throw new ObjectErr('plan_limit', { limit: plan.limits.max_custom_objects })
+  const { data, error } = await db.from('crm_object_types').insert({ ...v.values, user_id: ownerId, created_by: actorId, source: String(source).slice(0, 60), position: count })
     .select(TYPE_COLUMNS).single()
   if (error) {
     if ((error as { code?: string }).code === '23505') throw new ObjectErr('duplicate_key')
@@ -55,9 +98,25 @@ export async function createType(db: DB, ownerId: string, actorId: string | null
 }
 
 export async function updateType(db: DB, ownerId: string, key: string, raw: unknown): Promise<ObjectTypeRow> {
-  const v = sanitizeObjectType(raw, true)
-  if (!v.ok) throw new ObjectErr(v.error, v.field ? { field: v.field } : {})
-  const { data, error } = await db.from('crm_object_types').update({ ...v.values, updated_at: new Date().toISOString() }).eq('user_id', ownerId).eq('key', key).select(TYPE_COLUMNS).maybeSingle()
+  const patch: Posted = { ...objectOf(raw) }
+  let gone: ObjectField[] = [] // newest first
+  let remembers = false
+  if (Array.isArray(patch.fields)) {
+    const type = await getType(db, ownerId, key)
+    if (!type) throw new ObjectErr('not_found')
+    const { data: past, error } = await db.from('crm_object_types').select('removed_fields').eq('id', type.id).maybeSingle()
+    if (error && !isMissingDbObject(error)) throw error // the column comes with migration 447
+    remembers = !error
+    const posted = new Set(patch.fields.map(keyOf))
+    gone = [...type.fields, ...((past?.removed_fields as ObjectField[]) || [])].filter(f => !posted.has(f.key))
+    patch.fields = await withFieldKeys(db, patch.fields, type.id, gone)
+  }
+  const v = sanitizeObjectType(patch, true)
+  if (!v.ok) throw refusal(v, patch.fields)
+  const used = new Set((v.values.fields || []).map(f => f.key))
+  const { data, error } = await db.from('crm_object_types').update({
+    ...v.values, ...(remembers ? { removed_fields: gone.filter(f => !used.has(f.key)).slice(0, 200) } : {}), updated_at: new Date().toISOString(),
+  }).eq('user_id', ownerId).eq('key', key).select(TYPE_COLUMNS).maybeSingle()
   if (error) throw error
   if (!data) throw new ObjectErr('not_found')
   return data as ObjectTypeRow

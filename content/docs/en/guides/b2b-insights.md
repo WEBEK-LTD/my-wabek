@@ -83,8 +83,8 @@ Each card shows the branch's revenue, open deals, contacts, upcoming bookings an
 
 **CRM → Custom objects.**
 
-1. Click **New object**. Enter **Name (singular)** and **Name (plural)**, and a **Key** used in the API (a letter first, then `a–z`, `0–9`, `_`; it cannot be changed later).
-2. Add **Fields** (1 to 40). Types: **Text**, **Number**, **Date**, **Choice**, **Money**, **File link**. Each can be **Required**. Pick the **Title field** shown as the record name.
+1. Click **New object**. Enter **Name (singular)** and **Name (plural)**, and a **Key** used in the API (a letter first, then `a–z`, `0–9`, `_`; it cannot be changed later). The key is filled in from the name; a name without Latin letters gets `object`, `object_2` and so on, and you can type your own.
+2. Add **Fields** (1 to 40). Types: **Text**, **Number**, **Date**, **Choice**, **Money**, **File link**. Each can be **Required**. Pick the **Title field** shown as the record name. If you remove a field later, its values stay saved but hidden: add a field with the same name and type to see them again.
 3. Under **Links**, choose whether records can link to a **Contact**, **Company** and/or **Deal**.
 4. Open the object to add records with **New …**, or use **Import CSV**: columns named after the fields (or their keys), up to 20,000 rows. An `external_id` column updates matching records instead of adding new ones. Rows that cannot be saved are listed with the reason, for example a price that is not a number.
 

@@ -4,8 +4,9 @@ import { createType, listTypes, objectErrorStatus } from '@/lib/crm-objects/serv
 
 /**
  * GET  /api/crm/objects → { types: [{ ...type, records_count }], max }
- * POST /api/crm/objects { key?, label*, label_plural?, icon?, description?, fields*: [{ key?, label, type, options?, currency?, required? }], primary_field?, relations? }
+ * POST /api/crm/objects { key?, label*, label_plural?, icon?, description?, fields*: [{ key?, label, type, options?, currency?, required?, primary? }], primary_field?, relations? }
  *      → 201 { type } | 409 duplicate_key | 403 plan_limit
+ *      Keys that are left out are chosen here. The title field is named in primary_field, or marked with primary: true when it has no key yet.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const ctx = await requireArea(req, res, 'b2b', { feature: 'allow_custom_objects', methods: ['GET', 'POST'] })
