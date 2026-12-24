@@ -1,3 +1,4 @@
+import { toLatinDigits } from '@/lib/bot-text'
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { createOrder, parseOrderInput, ORDER_SOURCES, type OrderSource } from '@/lib/crm-qw/cod'
@@ -27,7 +28,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const offset = Math.max(0, parseInt(String(req.query.offset || '0'), 10) || 0)
     let q = applyCodAccess(db.from('crm_orders').select(codSelect('*', access), { count: 'exact' }).eq('user_id', auth.userId), access)
     if (typeof req.query.status === 'string' && /^[a-z_]{3,30}$/.test(req.query.status)) q = q.eq('status', req.query.status)
-    if (typeof req.query.phone === 'string') q = q.eq('phone', req.query.phone.replace(/\D/g, ''))
+    if (typeof req.query.phone === 'string') q = q.eq('phone', toLatinDigits(req.query.phone).replace(/\D/g, ''))
     if (typeof req.query.external_id === 'string') q = q.eq('external_id', req.query.external_id.slice(0, 120))
     const { data, count, error } = await q.order('created_at', { ascending: false }).range(offset, offset + limit - 1)
     if (error) return res.status(503).json({ error: 'Orders are not available right now' })

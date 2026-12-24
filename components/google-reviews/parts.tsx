@@ -30,6 +30,8 @@ export interface GSummary { available: boolean; requests_sent: number; requests_
 
 export const QK = 'google-reviews'
 const errCode = (e: unknown) => (e as { response?: { data?: { code?: string } } })?.response?.data?.code
+/** Google has to be connected (again) first. */
+export const needsGoogle = (code?: string) => code === 'google_auth' || code === 'not_connected'
 
 /* ── Connect ─────────────────────────────────────────────────────────────── */
 
@@ -115,7 +117,7 @@ export function LocationPicker({ email, current, canEdit, onCancel, onReconnect,
   useEffect(() => { if (!chosen && data?.locations?.length) setChosen(current && data.locations.some(l => l.name === current) ? current : data.locations[0].name) }, [data, current, chosen])
   const save = useMutation((l: Loc) => axios.post('/api/google-reviews/locations', { account: l.account, location: l.name }), {
     onSuccess: () => { toast.success(t('pick_saved')); qc.invalidateQueries(QK); onCancel?.() },
-    onError: e => void toast.error(errCode(e) === 'google_auth' ? t('err_google_auth') : t('pick_save_failed')),
+    onError: e => void toast.error(needsGoogle(errCode(e)) ? t('err_google_auth') : t('pick_save_failed')),
   })
   const pick = data?.locations.find(l => l.name === chosen)
   return (
@@ -126,7 +128,7 @@ export function LocationPicker({ email, current, canEdit, onCancel, onReconnect,
           <div className="flex flex-col gap-3" aria-label={t('pick_loading')}><Skeleton className="h-16 rounded-card" /><Skeleton className="h-16 rounded-card" /></div>
         ) : error ? (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-danger/30 bg-danger-bg px-4 py-3 text-sm text-danger">
-            <span className="flex items-center gap-2"><ExclamationTriangleIcon className="h-5 w-5 shrink-0" aria-hidden="true" />{errCode(error) === 'google_auth' ? t('err_google_auth') : t('pick_failed')}</span>
+            <span className="flex items-center gap-2"><ExclamationTriangleIcon className="h-5 w-5 shrink-0" aria-hidden="true" />{needsGoogle(errCode(error)) ? t('err_google_auth') : t('pick_failed')}</span>
             <Button size="sm" variant="secondary" onClick={() => refetch()}>{t('retry')}</Button>
           </div>
         ) : !data?.locations.length ? (
@@ -178,7 +180,7 @@ export function ReviewItem({ r, conn, templates, canEdit }: { r: GReview; conn: 
 
   const refused = (e: unknown) => {
     const code = errCode(e)
-    toast.error(code === 'review_gone' ? t('review_gone') : code === 'google_auth' ? t('err_google_auth') : t('reply_failed'))
+    toast.error(code === 'review_gone' ? t('review_gone') : needsGoogle(code) ? t('err_google_auth') : t('reply_failed'))
     if (code === 'review_gone') { setEditing(false); setConfirmDel(false); qc.invalidateQueries(QK) }
   }
   const publish = useMutation(() => axios.post('/api/google-reviews/reply', { id: r.id, comment: text.trim() }), {

@@ -16,8 +16,7 @@ import { LoadError } from '@/components/analytics/LoadError'
 import { isPlanError, SectionHeader, ViewOnlyNote } from '@/components/growth/shared'
 import {
   ConnectCard, Distribution, LocationPicker, QK, RequestsCard, ReviewItem, ReviewListSkeleton, SettingsCard, TemplatesCard,
-  type GConnection, type GReview, type GStats, type GSummary, type GTemplate,
-} from '@/components/google-reviews/parts'
+  type GConnection, type GReview, type GStats, type GSummary, type GTemplate, needsGoogle } from '@/components/google-reviews/parts'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/channels/reviews'
 
@@ -62,7 +61,7 @@ export default function GoogleReviewsPage() {
     onSuccess: () => { toast.success(t('synced')); qc.invalidateQueries(QK) },
     onError: (e: unknown) => {
       const code = (e as { response?: { data?: { code?: string } } })?.response?.data?.code
-      toast.error(code === 'too_soon' ? t('sync_too_soon') : code === 'google_auth' ? t('err_google_auth') : t('sync_failed'))
+      toast.error(code === 'too_soon' ? t('sync_too_soon') : needsGoogle(code) ? t('err_google_auth') : t('sync_failed'))
       qc.invalidateQueries(QK)
     },
   })

@@ -1,3 +1,4 @@
+import { toLatinDigits } from '@/lib/bot-text'
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject } from '@/lib/db-compat'
@@ -21,7 +22,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .eq('user_id', auth.userId).eq('kind', 'order'), access)
     if (req.query.stage && STAGES.includes(String(req.query.stage))) q = q.eq('stage', String(req.query.stage))
     if (req.query.connection_id && /^[0-9a-f-]{36}$/i.test(String(req.query.connection_id))) q = q.eq('connection_id', String(req.query.connection_id))
-    if (req.query.phone) q = q.eq('phone', String(req.query.phone).replace(/\D/g, ''))
+    if (req.query.phone) q = q.eq('phone', toLatinDigits(String(req.query.phone)).replace(/\D/g, ''))
     if (req.query.updated_since && !Number.isNaN(Date.parse(String(req.query.updated_since)))) q = q.gte('synced_at', new Date(String(req.query.updated_since)).toISOString())
     const { data, count, error } = await q.order('synced_at', { ascending: false }).range((page - 1) * limit, page * limit - 1)
     if (error) throw error

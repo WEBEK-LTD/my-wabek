@@ -194,7 +194,8 @@ export default function CrmContactsPage() {
     { keepPreviousData: true, retry: false })
   const viewsQ = useQuery<{ views: View[]; limit: number }>('crm-views', () => axios.get('/api/crm/views').then(r => r.data), { retry: false })
   const fieldsQ = useQuery<{ fields: FieldDef[] }>('crm-fields', () => axios.get('/api/crm/fields').then(r => r.data), { retry: false, staleTime: 60_000 })
-  const views = viewsQ.data?.views || []
+  // A view saved before a filter existed has no value for it.
+  const views = useMemo(() => (viewsQ.data?.views || []).map(v => ({ ...v, filters: parseCrmFilter((v.filters || {}) as unknown as Record<string, unknown>) })), [viewsQ.data])
   const fields = fieldsQ.data?.fields || []
   const rows = list.data?.contacts || []
   const total = list.data?.total || 0

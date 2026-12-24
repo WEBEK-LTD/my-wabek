@@ -1,4 +1,5 @@
 // Contracts — list (filters: status, q, contact_id) / create (+ optional send).
+import { toLatinDigits } from '@/lib/bot-text'
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { dbFail, isUuid, requireCrm } from '@/lib/crm-support/server'
@@ -29,7 +30,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     q = withStatus(q, status, nowIso)
     if (isUuid(req.query.contact_id)) q = q.eq('contact_id', req.query.contact_id)
     const search = String(req.query.q || '').trim().replace(/[%,()*]/g, ' ').slice(0, 80)
-    if (search) q = q.or(`title.ilike.%${search}%,signer_name.ilike.%${search}%,signer_phone.ilike.%${search.replace(/\D/g, '') || search}%`)
+    if (search) q = q.or(`title.ilike.%${search}%,signer_name.ilike.%${search}%,signer_phone.ilike.%${toLatinDigits(search).replace(/\D/g, '') || search}%`)
     const { data: rows, error, count } = await q.order('created_at', { ascending: false }).order('id').range((page - 1) * limit, page * limit - 1)
     if (error) return dbFail(res, 'contracts', error)
 

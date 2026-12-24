@@ -46,6 +46,8 @@ async function importPages(userId: string, source: 'woocommerce' | 'wix', first:
   return out
 }
 
+const jsonBody = (body: Buffer) => { try { return JSON.parse(body.toString('utf8')) } catch { return null } }
+
 export async function syncWooCommerce(userId: string, maxProducts: number, page = 1): Promise<SyncStep> {
   const s = await getCommerceSettings(userId)
   const secret = decryptSecret(s.woo_consumer_secret, wooSecretAad(userId))
@@ -67,7 +69,8 @@ export async function syncWooCommerce(userId: string, maxProducts: number, page 
     })
     if (r.status === 401 || r.status === 403) throw new Error('woo_unauthorized')
     if (r.status >= 400) throw new Error(`woo_http_${r.status}`)
-    const list = JSON.parse(r.body.toString('utf8') || '[]')
+    // A "coming soon" page, a security plugin or a wrong address answers with a web page.
+    const list = jsonBody(r.body)
     if (!Array.isArray(list)) throw new Error('woo_http_200')
     return { items: list.filter(p => p?.type !== 'grouped').map(p => mapWooProduct(p, currency)), more: list.length === PAGE }
   })
@@ -107,7 +110,7 @@ async function saveLastSync(userId: string, source: string, r: SyncStep, goesOn:
 export async function fetchExchangeRates(base: string): Promise<Record<string, number>> {
   if (!isCurrency(base)) throw new Error('invalid base')
   const r = await safeFetch(`https://open.er-api.com/v6/latest/${base}`, { httpsOnly: true, timeoutMs: 10000 })
-  const data = JSON.parse(r.body.toString('utf8') || '{}')
+  const data = jsonBody(r.body)
   if (data?.result !== 'success' || !data?.rates) throw new Error('fx_unavailable')
   const out: Record<string, number> = {}
   for (const c of CURRENCY_CODES) {

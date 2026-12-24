@@ -1,5 +1,6 @@
 // Consent log listing / export filters (dashboard + v1 API).
 import { supabaseAdmin } from '../supabase'
+import { toLatinDigits } from '../bot-text'
 import { withDays } from './filter-days'
 import { CONSENT_CHANNELS } from './privacy-logic'
 
@@ -12,7 +13,7 @@ export function parseConsentFilter(q: Record<string, unknown>): ConsentFilter {
   if (s('status') === 'granted' || s('status') === 'withdrawn') f.status = s('status') as ConsentFilter['status']
   if ((CONSENT_CHANNELS as readonly string[]).includes(s('channel'))) f.channel = s('channel')
   if (UUID.test(s('contact_id'))) f.contact_id = s('contact_id')
-  const digits = s('phone').replace(/\D/g, '')
+  const digits = toLatinDigits(s('phone')).replace(/\D/g, '')
   if (digits.length >= 4) f.phone = digits.slice(0, 20)
   for (const k of ['from', 'to'] as const) if (/^\d{4}-\d{2}-\d{2}$/.test(s(k))) f[k] = s(k)
   return f
