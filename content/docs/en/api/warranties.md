@@ -1,6 +1,7 @@
 ---
 title: "Warranties"
 description: "GET / POST /api/v1/warranties — list a customer's product warranties and register new ones."
+seo_description: "List and register product warranties with /api/v1/warranties. WABEK reminds the customer on WhatsApp before a warranty ends, with an offer to extend it."
 section: api
 order: 30
 slug: api/warranties

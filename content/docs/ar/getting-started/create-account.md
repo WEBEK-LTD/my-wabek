@@ -1,6 +1,7 @@
 ---
 title: "إنشاء حساب"
 description: "إنشاء حساب WABEK بالبريد الإلكتروني أو Google أو Facebook أو GitHub، وتأكيد البريد، والاشتراك من تطبيق iOS أو Android، وتفعيل التحقق الثنائي، وحذف الحساب."
+seo_title: "إنشاء حساب WABEK خطوة بخطوة"
 section: getting-started
 order: 2
 slug: getting-started/create-account

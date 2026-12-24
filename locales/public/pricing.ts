@@ -4,6 +4,7 @@ import { defineMessages } from '@/lib/i18n-local'
 export default defineMessages({
   en: {
     pricing: "Pricing",
+    hero_eyebrow: 'WhatsApp CRM pricing',
     title: "Simple, Transparent Pricing",
     subtitle: "Start free. Upgrade when you're ready. Cancel anytime.",
     monthly: "Monthly",
@@ -51,6 +52,7 @@ export default defineMessages({
   },
   ar: {
     pricing: "الأسعار",
+    hero_eyebrow: 'باقات CRM واتساب',
     title: "أسعار بسيطة وشفافة",
     subtitle: "ابدأ مجانًا، ورقِّ باقتك عندما تكون مستعدًا، وألغِ في أي وقت.",
     monthly: "شهري",
@@ -98,6 +100,7 @@ export default defineMessages({
   },
   fr: {
     pricing: "Tarifs",
+    hero_eyebrow: 'Offres CRM WhatsApp',
     title: "Tarification simple et transparente",
     subtitle: "Commencez gratuitement. Mettez à niveau quand vous êtes prêt.",
     monthly: "Mensuel",
@@ -145,6 +148,7 @@ export default defineMessages({
   },
   tr: {
     pricing: "Fiyatlandırma",
+    hero_eyebrow: 'WhatsApp CRM paketleri',
     title: "Basit ve Şeffaf Fiyatlandırma",
     subtitle: "Ücretsiz başlayın. Hazır olduğunuzda yükseltin. İstediğiniz zaman iptal edin.",
     monthly: "Aylık",

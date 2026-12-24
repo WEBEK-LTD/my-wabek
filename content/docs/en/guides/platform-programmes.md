@@ -1,6 +1,8 @@
 ---
 title: "Affiliates, apps marketplace, academy and trial"
 description: "Earn commission by referring new customers, install partner apps with scoped permissions, learn with the WABEK Academy, see what WABEK saved you, and how the full-plan trial works."
+seo_title: "Affiliates, apps, academy and trial"
+seo_description: "Earn commission as a WABEK affiliate, install partner apps with limited permissions, learn in the academy, and see how the full-plan free trial works."
 section: guides
 order: 40
 slug: guides/platform-programmes

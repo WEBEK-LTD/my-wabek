@@ -1,6 +1,7 @@
 ---
 title: "الضمانات"
 description: "GET / POST /api/v1/warranties — عرض ضمانات منتجات العميل وتسجيل ضمانات جديدة."
+seo_description: "اعرض ضمانات منتجات عملائك وسجّل ضمانات جديدة عبر /api/v1/warranties، ويذكّر WABEK العميل على واتساب قبل انتهاء الضمان مع عرض لتمديده."
 section: api
 order: 30
 slug: api/warranties

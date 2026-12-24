@@ -5,7 +5,7 @@ export default defineMessages({
   en: {
     meta_title: "{name} — WhatsApp-first CRM for sales, commerce and support",
     meta_description: "A WhatsApp-first CRM with a team inbox, campaigns, deals, orders, support tickets, appointments, AI, more channels, automation, reports and a mobile app.",
-    hero_badge: "WhatsApp-first CRM",
+    hero_badge: 'The WhatsApp CRM for growing teams',
     hero_title1: "Run your business",
     hero_title2: "on",
     hero_title3: "WhatsApp",
@@ -157,7 +157,7 @@ export default defineMessages({
   ar: {
     meta_title: "{name} — نظام CRM عبر واتساب للمبيعات والتجارة والدعم",
     meta_description: "نظام CRM ينطلق من واتساب: صندوق وارد للفريق، وحملات، وصفقات، وطلبات، وتذاكر دعم، ومواعيد، وذكاء اصطناعي، وقنوات إضافية، وأتمتة، وتقارير، وتطبيق للجوال.",
-    hero_badge: "نظام CRM ينطلق من واتساب",
+    hero_badge: 'CRM واتساب لفرق المبيعات والدعم',
     hero_title1: "أدِر أعمالك",
     hero_title2: "عبر",
     hero_title3: "واتساب",
@@ -309,7 +309,7 @@ export default defineMessages({
   fr: {
     meta_title: "{name} — Le CRM pensé pour WhatsApp : ventes, commerce et support",
     meta_description: "Un CRM pensé pour WhatsApp : boîte d’équipe, campagnes, affaires, commandes, tickets, rendez-vous, IA, autres canaux, automatisation, rapports et application mobile.",
-    hero_badge: "Le CRM pensé pour WhatsApp",
+    hero_badge: 'Le CRM WhatsApp des équipes qui grandissent',
     hero_title1: "Pilotez votre activité",
     hero_title2: "sur",
     hero_title3: "WhatsApp",
@@ -461,7 +461,7 @@ export default defineMessages({
   tr: {
     meta_title: "{name} — Satış, e-ticaret ve destek için WhatsApp odaklı CRM",
     meta_description: "WhatsApp odaklı CRM: ekip gelen kutusu, kampanyalar, fırsatlar, siparişler, destek talepleri, randevular, yapay zekâ, ek kanallar, otomasyon, raporlar ve mobil uygulama.",
-    hero_badge: "WhatsApp odaklı CRM",
+    hero_badge: 'Büyüyen ekipler için WhatsApp CRM',
     hero_title1: "İşinizi",
     hero_title2: "WhatsApp’tan",
     hero_title3: "yönetin",

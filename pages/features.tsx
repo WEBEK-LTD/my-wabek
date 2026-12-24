@@ -46,7 +46,7 @@ export default function FeaturesPage({ docs = {} }: Props) {
         dir={dir}
         hero={
           <PageHero
-            eyebrow={t('pub_product')}
+            eyebrow={t('hero_eyebrow')}
             title={t('feat_title')}
             subtitle={t('feat_subtitle')}
             actions={

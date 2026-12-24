@@ -1,6 +1,7 @@
 ---
 title: "إرسال عقد للتوقيع الإلكتروني"
 description: "POST /api/v1/contracts — إنشاء عقد من قالب وإرسال رابط التوقيع عبر واتساب."
+seo_description: "أنشئ عقدًا من قالب جاهز عبر POST /api/v1/contracts، واملأ متغيراته، وأرسل للعميل رابطًا على واتساب ليوقّعه من هاتفه بعد تأكيد رمز لمرة واحدة."
 section: api
 order: 40
 slug: api/contracts-create

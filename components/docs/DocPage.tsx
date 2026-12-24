@@ -58,8 +58,8 @@ export default function DocPage({ lang, nav, search, page, prev, next }: DocPage
       <DocsSeo
         lang={lang}
         slug={page.slug}
-        title={page.title}
-        description={page.description}
+        title={page.seoTitle || page.title}
+        description={page.seoDescription || page.description}
         modified={page.modified}
         trail={[{ name: page.sectionTitle, slug: sectionFirst }, { name: page.title, slug: page.slug }]}
       />

@@ -1,6 +1,7 @@
 ---
 title: "CRM growth: purchases, carts, loyalty, referrals, reviews"
 description: "REST endpoints of the CRM growth features — purchases, abandoned carts, loyalty points, coupons, referrals, review requests and quotes."
+seo_title: "CRM growth features API"
 section: api
 order: 14
 slug: api/crm

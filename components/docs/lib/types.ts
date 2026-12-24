@@ -40,6 +40,9 @@ export interface DocPageData {
   slug: string
   title: string
   description: string
+  /** Title and description for search results (front matter seo_title / seo_description), '' = the page's own. */
+  seoTitle: string
+  seoDescription: string
   sectionId: string
   sectionTitle: string
   html: string

@@ -1,6 +1,7 @@
 ---
 title: "البحث في قاعدة المعرفة"
 description: "GET /api/v1/kb/search — العثور على المقالات التي تجيب عن سؤال."
+seo_description: "ابحث في قاعدة المعرفة عبر GET /api/v1/kb/search واحصل على المقالات التي تجيب عن سؤال العميل، بالعربية والإنجليزية والفرنسية والتركية."
 section: api
 order: 21
 slug: api/kb-search

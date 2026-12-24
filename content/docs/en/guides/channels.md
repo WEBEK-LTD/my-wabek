@@ -1,6 +1,7 @@
 ---
 title: "Instagram, Messenger, Telegram, SMS and email in the inbox"
 description: "Connect more channels to the shared inbox: one conversation list, one contact per customer across channels, channel badges and filters."
+seo_title: "Channels: Instagram, SMS and email"
 section: guides
 order: 16
 slug: guides/channels

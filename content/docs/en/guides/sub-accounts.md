@@ -1,6 +1,7 @@
 ---
 title: "Sub-accounts"
 description: "Create separate accounts for your clients or branches and manage them from your main account."
+seo_description: "Give each client or branch its own WABEK account with a separate dashboard and sign-in, and manage them all from your main account. When to use one, and how."
 section: guides
 order: 10
 slug: guides/sub-accounts

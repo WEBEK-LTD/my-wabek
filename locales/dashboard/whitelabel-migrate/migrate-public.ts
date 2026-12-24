@@ -5,7 +5,7 @@ export default defineMessages({
   en: {
     seo_title: 'Move your CRM to WABEK — we do it for you',
     seo_desc: 'Switching from HubSpot, Zoho, Pipedrive, Salesforce, Bitrix24, Kommo or spreadsheets? The WABEK team moves your contacts, deals and notes and checks every number with you.',
-    eyebrow: 'Migration service',
+    eyebrow: 'Migrate your CRM',
     title: 'Switch to WABEK without retyping a single contact',
     subtitle: 'Tell us where your customers live today. We plan the move, import everything into WABEK and check the result with you before you go live.',
     cta: 'Request your migration',
@@ -46,7 +46,7 @@ export default defineMessages({
   ar: {
     seo_title: 'انقل نظام CRM إلى WABEK — ونحن ننفّذ ذلك عنك',
     seo_desc: 'تنتقل من HubSpot أو Zoho أو Pipedrive أو Salesforce أو Bitrix24 أو Kommo أو جداول البيانات؟ فريق WABEK ينقل جهات الاتصال والصفقات والملاحظات ويراجع كل رقم معك.',
-    eyebrow: 'خدمة نقل البيانات',
+    eyebrow: 'انقل بيانات CRM',
     title: 'انتقل إلى WABEK دون إعادة كتابة جهة اتصال واحدة',
     subtitle: 'أخبرنا أين يوجد عملاؤك اليوم. نخطط للنقل ونستورد كل شيء إلى WABEK ونراجع النتيجة معك قبل الإطلاق.',
     cta: 'اطلب نقل بياناتك',
@@ -87,7 +87,7 @@ export default defineMessages({
   fr: {
     seo_title: 'Passez votre CRM sur WABEK — nous le faisons pour vous',
     seo_desc: 'Vous quittez HubSpot, Zoho, Pipedrive, Salesforce, Bitrix24, Kommo ou des tableurs ? L’équipe WABEK transfère vos contacts, affaires et notes et vérifie chaque chiffre avec vous.',
-    eyebrow: 'Service de migration',
+    eyebrow: 'Migrez votre CRM',
     title: 'Passez à WABEK sans ressaisir un seul contact',
     subtitle: 'Dites-nous où se trouvent vos clients aujourd’hui. Nous planifions le transfert, importons tout dans WABEK et vérifions le résultat avec vous.',
     cta: 'Demander votre migration',
@@ -128,7 +128,7 @@ export default defineMessages({
   tr: {
     seo_title: 'CRM’inizi WABEK’e taşıyın — biz yapalım',
     seo_desc: 'HubSpot, Zoho, Pipedrive, Salesforce, Bitrix24, Kommo veya tablolardan mı geçiyorsunuz? WABEK ekibi kişilerinizi, fırsatlarınızı ve notlarınızı taşır ve her sayıyı sizinle kontrol eder.',
-    eyebrow: 'Taşıma hizmeti',
+    eyebrow: 'CRM taşıma hizmeti',
     title: 'Tek bir kişiyi yeniden yazmadan WABEK’e geçin',
     subtitle: 'Müşterilerinizin bugün nerede olduğunu söyleyin. Taşımayı planlar, her şeyi WABEK’e aktarır ve yayına geçmeden sonucu sizinle kontrol ederiz.',
     cta: 'Taşıma talep edin',

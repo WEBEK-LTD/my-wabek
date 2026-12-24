@@ -1,6 +1,7 @@
 ---
 title: "WordPress وWooCommerce"
 description: "تثبيت إضافة WABEK على WordPress، وربطها بحسابك، وإرسال إشعارات طلبات WooCommerce عبر واتساب."
+seo_description: "ثبّت إضافة WABEK على WordPress، واربط رقم واتساب، وأرسل لعملاء WooCommerce إشعارات الطلب الجديد وتغيّر حالته بقوالب رسائل تعدّلها أنت."
 section: integrations
 order: 1
 slug: integrations/wordpress

@@ -1,6 +1,7 @@
 ---
 title: "CRM connectors API"
 description: "GET /api/v1/integrations/orders, GET and POST /api/v1/integrations/shipments, POST /api/v1/integrations/deals-won — orders, shipment tracking and won deals from the CRM connectors."
+seo_description: "Read orders and shipments from your CRM connectors over the API, track a shipment, and report a won deal from another system to WABEK."
 section: api
 order: 16
 slug: api/integrations

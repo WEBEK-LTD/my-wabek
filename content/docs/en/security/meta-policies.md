@@ -1,6 +1,7 @@
 ---
 title: "Meta and WhatsApp policies"
 description: "The key Meta rules for WhatsApp Business, and how to keep your number's quality high."
+seo_description: "The Meta rules that matter when you use WhatsApp for business: consent, content and templates, what lowers your number quality, and how Meta charges."
 section: security
 order: 3
 slug: security/meta-policies

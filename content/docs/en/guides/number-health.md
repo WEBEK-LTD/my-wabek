@@ -1,6 +1,7 @@
 ---
 title: "Number health and safe sending"
 description: "Watch the quality rating and messaging limit of every WhatsApp number, warm up new numbers, set quiet hours and Ramadan windows, track Meta costs against a monthly budget and write templates Meta will approve."
+seo_description: "Protect your WhatsApp numbers: watch quality and messaging limits, warm up new numbers, set quiet hours, track Meta costs and write templates Meta approves."
 section: guides
 order: 6
 slug: guides/number-health

@@ -348,6 +348,8 @@ function loadPage(lang: DocsLang, slug: string): LoadedPage | null {
     slug,
     title: String(data.title || pageTitle(found.page, lang)),
     description: String(data.description || ''),
+    seoTitle: String(data.seo_title || ''),
+    seoDescription: String(data.seo_description || ''),
     sectionId: found.section.id,
     sectionTitle: sectionTitle(found.section, lang),
     html,

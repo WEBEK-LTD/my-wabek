@@ -1,6 +1,7 @@
 ---
 title: "سجل التغييرات"
 description: "التغييرات الظاهرة للمستخدمين والمطوّرين في كل إصدار من WABEK."
+seo_description: "كل ما تغيّر في WABEK إصدارًا بعد إصدار: المزايا الجديدة، والتغييرات التي يجب الانتباه لها، وتحسينات الأمان، وتحديثات الـ API والإضافات."
 section: changelog
 order: 1
 slug: changelog/changelog

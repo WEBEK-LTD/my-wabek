@@ -1,6 +1,7 @@
 ---
 title: "Send a contract for e-signature"
 description: "POST /api/v1/contracts — create a contract from a template and send the signing link on WhatsApp."
+seo_description: "Create a contract from a template with POST /api/v1/contracts, fill in its variables and send the customer a WhatsApp link to sign it with a one-time code."
 section: api
 order: 40
 slug: api/contracts-create

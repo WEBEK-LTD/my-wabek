@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { ChatBubbleLeftRightIcon, ClockIcon } from '@heroicons/react/24/outline'
-import type { BlogPost } from '@/lib/blog-posts'
-import { getPostContent, readMinutes } from '@/lib/blog-translations'
+import type { BlogPostMeta } from '@/lib/blog-server'
 import { cn } from '@/components/ui/utils'
 import { localeFor, translate, useT } from '@/lib/i18n-local'
+import { isSeoLang } from '@/lib/seo/config'
 import messages from '@/locales/public/blog'
 
 type BlogKey = keyof typeof messages.en
@@ -15,15 +15,15 @@ export function blogT(lang: string) {
 
 /** Translation keys per post, by position in lib/blog-posts.ts. */
 export const POST_KEYS = [
-  { tk: 'post1_title', ek: 'post1_excerpt', cat: 'blog_cat_guides' },
-  { tk: 'post2_title', ek: 'post2_excerpt', cat: 'blog_cat_automation' },
-  { tk: 'post3_title', ek: 'post3_excerpt', cat: 'blog_cat_ai' },
-  { tk: 'post4_title', ek: 'post4_excerpt', cat: 'blog_cat_marketing' },
-  { tk: 'post5_title', ek: 'post5_excerpt', cat: 'blog_cat_guides' },
-  { tk: 'post6_title', ek: 'post6_excerpt', cat: 'blog_cat_reseller' },
-  { tk: 'post7_title', ek: 'post7_excerpt', cat: 'blog_cat_integrations' },
+  { tk: 'post1_title', ek: 'post1_excerpt', sk: 'post1_seo', cat: 'blog_cat_guides' },
+  { tk: 'post2_title', ek: 'post2_excerpt', sk: 'post2_seo', cat: 'blog_cat_automation' },
+  { tk: 'post3_title', ek: 'post3_excerpt', sk: 'post3_seo', cat: 'blog_cat_ai' },
+  { tk: 'post4_title', ek: 'post4_excerpt', sk: 'post4_seo', cat: 'blog_cat_marketing' },
+  { tk: 'post5_title', ek: 'post5_excerpt', sk: 'post5_seo', cat: 'blog_cat_guides' },
+  { tk: 'post6_title', ek: 'post6_excerpt', sk: 'post6_seo', cat: 'blog_cat_reseller' },
+  { tk: 'post7_title', ek: 'post7_excerpt', sk: 'post7_seo', cat: 'blog_cat_integrations' },
 ]
-export const FALLBACK_KEYS = { tk: '', ek: '', cat: 'blog_cat_guides' }
+export const FALLBACK_KEYS = { tk: '', ek: '', sk: '', cat: 'blog_cat_guides' }
 
 export const CAT_TONE: Record<string, string> = {
   blog_cat_guides: 'bg-chip text-chip-ink',
@@ -35,22 +35,25 @@ export const CAT_TONE: Record<string, string> = {
 }
 
 export interface PostView {
-  post: BlogPost
-  keys: { tk: string; ek: string; cat: string }
+  post: BlogPostMeta
+  keys: { tk: string; ek: string; sk: string; cat: string }
   title: string
+  /** Shorter title for search results (they cut long ones). */
+  seoTitle: string
   excerpt: string
   category: string
 }
 
 /** Resolve the translated title/excerpt/category for a post. */
-export function postView(post: BlogPost, index: number, t: (k: string) => string): PostView {
+export function postView(post: BlogPostMeta, index: number, t: (k: string) => string): PostView {
   const keys = POST_KEYS[index] || FALLBACK_KEYS
   const tr = (k: string, fallback: string) => {
     if (!k) return fallback
     const v = t(k)
     return v && v !== k ? v : fallback
   }
-  return { post, keys, title: tr(keys.tk, post.title), excerpt: tr(keys.ek, post.excerpt), category: t(keys.cat) }
+  const title = tr(keys.tk, post.title)
+  return { post, keys, title, seoTitle: tr(keys.sk, title), excerpt: tr(keys.ek, post.excerpt), category: t(keys.cat) }
 }
 
 /** "April 27, 2026" → localised date (falls back to the stored string). */
@@ -68,10 +71,9 @@ export function CategoryPill({ cat, label, className }: { cat: string; label: st
   return <span className={cn('inline-flex w-fit rounded-full px-2.5 py-0.5 text-xs font-semibold', CAT_TONE[cat] || 'bg-chip text-chip-ink', className)}>{label}</span>
 }
 
-export function PostMeta({ post, className }: { post: BlogPost; className?: string }) {
+export function PostMeta({ post, className }: { post: BlogPostMeta; className?: string }) {
   const { t, lang, fmtNumber } = useT(messages)
-  // Reading time of the text shown in this language (a translated summary is much shorter).
-  const minutes = readMinutes(getPostContent(post.slug, lang) || post.content)
+  const minutes = post.minutes[isSeoLang(lang) ? lang : 'en']
   return (
     <span className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted', className)}>
       <time dateTime={new Date(post.date).toString() !== 'Invalid Date' ? new Date(post.date).toISOString().slice(0, 10) : undefined}>{formatPostDate(post.date, lang)}</time>
@@ -89,7 +91,7 @@ function unsplashSrcSet(url: string): string | undefined {
 
 /** Cover image, or a branded gradient tile when a post has none. */
 export function PostCover({ post, alt, className, sizes = '(min-width: 1024px) 400px, (min-width: 640px) 50vw, 100vw', priority }: {
-  post: BlogPost
+  post: BlogPostMeta
   alt: string
   className?: string
   /** `sizes` for the responsive image (layout width of the cover). */

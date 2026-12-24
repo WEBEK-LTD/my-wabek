@@ -1,9 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/router'
 import { ArrowRightIcon, DocumentMagnifyingGlassIcon, LanguageIcon } from '@heroicons/react/24/outline'
 import { useWhiteLabel } from '@/hooks/useWhiteLabel'
-import { Button, EmptyState, Skeleton } from '@/components/ui'
+import { Button, EmptyState } from '@/components/ui'
 import { Logo } from '@/components/ui/Logo'
 import { cn } from '@/components/ui/utils'
 import { MarketingPage, Section } from '@/components/marketing/MarketingPage'
@@ -11,20 +10,33 @@ import { CategoryPill, PostCard, PostCover, PostMeta, blogT, postView } from '@/
 import { Prose, withHeadingIds } from '@/components/marketing/Prose'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/blog'
-import { posts } from '@/lib/blog-posts'
-import { getPostContent, isFullTranslation } from '@/lib/blog-translations'
-import { SEO_LANGS, type SeoLang } from '@/lib/seo/config'
+import type { BlogArticle, BlogPostProps } from '@/lib/blog-server'
+import { isSeoLang } from '@/lib/seo/config'
 import { PageSeo } from '@/components/seo/PageSeo'
 import { withSeo } from '@/lib/seo/server'
 
 /** 'April 27, 2026' → '2026-04-27' (schema.org dates). */
 const isoDay = (raw: string) => { const d = new Date(raw); return Number.isNaN(d.getTime()) ? undefined : d.toISOString().slice(0, 10) }
 
-export default function BlogPost() {
+/** The article in the language on screen: the one the page came with, or, after a language switch, loaded on demand. */
+function useArticle(slug: string, rendered: BlogArticle, lang: string): BlogArticle {
+  const [loaded, setLoaded] = useState<(BlogArticle & { slug: string }) | null>(null)
+  const have = rendered.lang === lang
+  useEffect(() => {
+    if (have || !isSeoLang(lang)) return
+    let live = true
+    import('@/lib/blog-server').then(m => {
+      const post = m.findPost(slug)
+      if (live && post) setLoaded({ slug, ...m.blogArticle(post, lang) })
+    }).catch(() => { /* offline: the text stays in the first language */ })
+    return () => { live = false }
+  }, [have, lang, slug])
+  return !have && loaded?.slug === slug && loaded.lang === lang ? loaded : rendered
+}
+
+export default function BlogPost({ posts, slug, article, fullLangs }: BlogPostProps) {
   const { brandName, customLogo } = useWhiteLabel()
   const name = brandName || 'WABEK'
-  const router = useRouter()
-  const { slug } = router.query
   const { t, lang, dir } = useT(messages)
   const tk = useMemo(() => blogT(lang), [lang])
   const [current, setCurrent] = useState('')
@@ -34,18 +46,17 @@ export default function BlogPost() {
   const view = post ? postView(post, postIndex, tk) : null
 
   // Article HTML is repository-authored (lib/blog-posts.ts, lib/blog-translations.ts), never user input.
-  const translatedContent = post ? getPostContent(post.slug, lang) : null
+  const shown = useArticle(slug, article, lang)
   const { html, headings } = useMemo(() => {
-    const raw = post ? translatedContent || post.content : ''
+    const raw = shown.html
     // The product name follows the brand of the domain (the WHMCS module keeps its real name).
     return withHeadingIds(brandName ? raw.replace(/\bWABEK\b(?! WhatsApp)/g, brandName) : raw)
-  }, [post, translatedContent, brandName])
+  }, [shown.html, brandName])
   // Translations shorter than half the English article are summaries: they link to the full
   // English article and get no hreflang alternate (only full versions are announced).
-  const fullLangs: SeoLang[] = post ? SEO_LANGS.filter(l => isFullTranslation(post.slug, l, post.content)) : []
-  const isFull = (fullLangs as string[]).includes(lang)
-  const isSummary = !!translatedContent && !isFull
-  const contentDir = translatedContent ? dir : 'ltr'
+  const isFull = (fullLangs as string[]).includes(shown.lang)
+  const isSummary = shown.translated && !isFull
+  const contentDir = shown.translated && shown.lang === 'ar' ? 'rtl' : 'ltr'
   const toc = headings.filter(h => h.level === 2)
 
   // Related: same category first, then the most recent others.
@@ -53,7 +64,7 @@ export default function BlogPost() {
     if (!view) return []
     const all = posts.map((p, i) => postView(p, i, tk)).filter(v => v.post.slug !== view.post.slug)
     return [...all.filter(v => v.keys.cat === view.keys.cat), ...all.filter(v => v.keys.cat !== view.keys.cat)].slice(0, 3)
-  }, [view?.post.slug, view?.keys.cat, tk]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [posts, view?.post.slug, view?.keys.cat, tk]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!toc.length || typeof IntersectionObserver === 'undefined') return
@@ -75,19 +86,6 @@ export default function BlogPost() {
       {t('blog_back')}
     </Link>
   )
-
-  if (!router.isReady) {
-    return (
-      <MarketingPage active="/blog" lang={lang} dir={dir}>
-        <div className="mx-auto max-w-3xl px-4 py-16" aria-busy="true">
-          <Skeleton className="mb-4 h-5 w-32" />
-          <Skeleton className="mb-6 h-10 w-full" />
-          <Skeleton className="mb-8 aspect-[16/9] w-full" />
-          <Skeleton lines={6} />
-        </div>
-      </MarketingPage>
-    )
-  }
 
   if (!post || !view) {
     return (
@@ -112,9 +110,9 @@ export default function BlogPost() {
     <>
       <PageSeo
         type="article"
-        title={view.title}
+        title={view.seoTitle}
         description={view.excerpt}
-        image={post.image}
+        image={post.image || undefined}
         imageAlt={view.title}
         crumbs={[{ name: t('blog_title'), path: '/blog' }, { name: view.title, path: '/blog/' + post.slug }]}
         article={{ published: isoDay(post.date), section: view.category }}

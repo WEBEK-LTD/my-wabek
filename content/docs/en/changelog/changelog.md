@@ -1,6 +1,7 @@
 ---
 title: "Changelog"
 description: "User- and developer-visible changes in each WABEK release."
+seo_description: "What changed in WABEK, release by release: new features, behaviour changes to know about, security improvements, and updates to the API, plugins and addons."
 section: changelog
 order: 1
 slug: changelog/changelog

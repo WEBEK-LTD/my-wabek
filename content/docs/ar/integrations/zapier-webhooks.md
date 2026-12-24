@@ -1,6 +1,7 @@
 ---
 title: "Zapier وMake وWebhooks"
 description: "إرسال رسائل واتساب من Zapier أو Make أو أي أداة أتمتة، واستقبال إشعارات Webhook من WABEK."
+seo_description: "أرسل رسائل واتساب من Zapier أو Make أو أي أداة أتمتة عبر طلب HTTP واحد، واستقبل أحداث WABEK على رابطك من خلال الـ Webhooks الصادرة."
 section: integrations
 order: 4
 slug: integrations/zapier-webhooks

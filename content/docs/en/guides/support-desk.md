@@ -1,6 +1,8 @@
 ---
 title: "Support desk: tickets, knowledge base and contracts"
 description: "Track customer requests as tickets with SLA targets and escalation, answer from a knowledge base, measure CSAT/NPS, get contracts signed on WhatsApp and manage warranties, maintenance and customer files."
+seo_title: "Support desk and knowledge base"
+seo_description: "Turn customer requests into tickets with SLA targets, answer from a knowledge base, measure CSAT and NPS, sign contracts on WhatsApp and manage warranties."
 section: guides
 order: 4
 slug: guides/support-desk

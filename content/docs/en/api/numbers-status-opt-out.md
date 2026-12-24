@@ -1,6 +1,7 @@
 ---
 title: "Numbers, message status and opt-out"
 description: "GET /api/v1/instances, GET /api/v1/message-status and POST /api/v1/contacts-opt-out — list your numbers, check a sent message, and record an opt-out."
+seo_title: "Numbers, status and opt-out"
 section: api
 order: 5
 slug: api/numbers-status-opt-out

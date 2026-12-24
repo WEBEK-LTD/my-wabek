@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { useRouter } from 'next/router'
 import {
-  AcademicCapIcon, ArrowRightIcon, BookOpenIcon, ChartBarIcon, CheckBadgeIcon, ClipboardDocumentCheckIcon, PlayCircleIcon, Squares2X2Icon,
+  AcademicCapIcon, ArrowRightIcon, BookOpenIcon, ChartBarIcon, CheckBadgeIcon, ClipboardDocumentCheckIcon, PlayCircleIcon, Squares2X2Icon, UserGroupIcon,
 } from '@heroicons/react/24/outline'
 import { Button, Field, Input } from '@/components/ui'
 import { MarketingPage, PageHero, Section } from '@/components/marketing/MarketingPage'
@@ -21,6 +21,12 @@ const FEATURES: { icon: React.ElementType; t: Key; d: Key }[] = [
   { icon: Squares2X2Icon, t: 'f_levels_t', d: 'f_levels_d' },
   { icon: ClipboardDocumentCheckIcon, t: 'f_quiz_t', d: 'f_quiz_d' },
   { icon: ChartBarIcon, t: 'f_progress_t', d: 'f_progress_d' },
+]
+
+const STEPS: { icon: React.ElementType; t: Key; d: Key }[] = [
+  { icon: BookOpenIcon, t: 'how_1_t', d: 'how_1_d' },
+  { icon: ClipboardDocumentCheckIcon, t: 'how_2_t', d: 'how_2_d' },
+  { icon: UserGroupIcon, t: 'how_3_t', d: 'how_3_d' },
 ]
 
 const MORE: { k: Key; href: string }[] = [
@@ -56,7 +62,7 @@ export default function AcademyPage() {
         dir={dir}
         hero={
           <PageHero
-            eyebrow={t('eyebrow')}
+            eyebrow={t('hero_eyebrow')}
             title={t('title')}
             subtitle={t('subtitle')}
             actions={
@@ -82,6 +88,18 @@ export default function AcademyPage() {
           </ul>
         </Section>
 
+        <Section title={t('how_title')} className="pt-0 sm:pt-0">
+          <ol className="grid gap-5 lg:grid-cols-3">
+            {STEPS.map(s => (
+              <li key={s.t} className="rounded-card border border-line bg-surface p-6 shadow-card">
+                <IconTile icon={s.icon} />
+                <h3 className="mt-4 text-base font-semibold text-ink">{t(s.t)}</h3>
+                <p className="mt-1.5 text-sm leading-relaxed text-body">{t(s.d)}</p>
+              </li>
+            ))}
+          </ol>
+        </Section>
+
         <Section className="pt-0">
           <div className="grid gap-5 lg:grid-cols-2">
             <article className="flex flex-col gap-4 rounded-card border border-line bg-surface p-6 shadow-card sm:p-8">
@@ -89,6 +107,7 @@ export default function AcademyPage() {
               <span className="text-sm font-semibold text-brand-ink">{t('cert_eyebrow')}</span>
               <h2 className="text-2xl font-bold text-ink">{t('cert_title')}</h2>
               <p className="text-[15px] leading-[1.85] text-body">{t('cert_desc')}</p>
+              <p className="text-[15px] leading-[1.85] text-body">{t('cert_how')}</p>
               <Button href="/docs/guides/reseller" variant="secondary" size="sm" icon={BookOpenIcon} className="mt-auto w-fit">{t('cert_link')}</Button>
             </article>
 

@@ -1,6 +1,7 @@
 ---
 title: "التحقق من رمز"
 description: "POST /api/v1/otp-verify — التحقق من رمز أدخله المستخدم مقابل otpId."
+seo_description: "تحقق من الرمز الذي أدخله المستخدم عبر POST /api/v1/otp-verify وقيمة otpId التي استلمتها عند الإرسال: حقول الطلب، والاستجابة، والأخطاء."
 section: api
 order: 8
 slug: api/verify-otp

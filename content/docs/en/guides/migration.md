@@ -1,6 +1,7 @@
 ---
 title: "Move your data to WABEK"
 description: "Import from HubSpot, Zoho, Pipedrive, Salesforce, Bitrix24, Kommo, Zoho Bigin, Google Contacts and WhatsApp chats — with a dry run and rollback — or have the WABEK team migrate everything for you."
+seo_description: "Move to WABEK from HubSpot, Zoho, Pipedrive, Salesforce, Bitrix24, Kommo or Google Contacts, with a dry run and rollback, or let our team do it for you."
 section: guides
 order: 15
 slug: guides/migration

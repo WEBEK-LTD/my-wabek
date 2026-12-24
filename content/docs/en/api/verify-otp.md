@@ -1,6 +1,7 @@
 ---
 title: "Verify a code"
 description: "POST /api/v1/otp-verify — check a code the user entered against an otpId."
+seo_description: "Check the code a user typed with POST /api/v1/otp-verify and the otpId you got when you sent it. Request body, responses, error codes and examples."
 section: api
 order: 8
 slug: api/verify-otp

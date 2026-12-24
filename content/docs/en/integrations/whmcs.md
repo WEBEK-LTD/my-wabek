@@ -1,6 +1,7 @@
 ---
 title: "WHMCS"
 description: "Install the WABEK addon for WHMCS to send invoice, ticket and service notifications over WhatsApp."
+seo_description: "Install the WABEK addon for WHMCS, connect your WhatsApp number and send clients invoice, ticket and service notifications, with your own message templates."
 section: integrations
 order: 2
 slug: integrations/whmcs

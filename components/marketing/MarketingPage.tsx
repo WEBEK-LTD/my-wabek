@@ -77,20 +77,28 @@ export interface PageHeroProps {
   className?: string
 }
 
+/** The pill above a hero title. */
+export function HeroEyebrow({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-3.5 py-1.5 text-[13px] font-medium leading-normal tracking-normal text-deep-muted">
+      <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand-green" />
+      {children}
+    </span>
+  )
+}
+
 /** PageHero — the copy block inside the deep hero of an inner page. */
 export function PageHero({ eyebrow, title, subtitle, actions, children, align = 'center', className }: PageHeroProps) {
   const center = align === 'center'
   return (
     <section className={cn('relative mx-auto max-w-[1280px] px-4 pb-16 pt-10 sm:px-8 sm:pb-20 sm:pt-14', className)}>
       <div className={cn('flex flex-col gap-5', center ? 'mx-auto max-w-3xl items-center text-center' : 'max-w-3xl items-start')}>
-        {eyebrow && (
-          <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-3.5 py-1.5 text-[13px] font-medium text-deep-muted">
-            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-brand-green" />
-            {eyebrow}
+        {/* The eyebrow names the page's subject, so it belongs to the heading. */}
+        <h1 className={cn('flex flex-col gap-5', center ? 'items-center' : 'items-start')}>
+          {eyebrow && <HeroEyebrow>{eyebrow}</HeroEyebrow>}
+          <span className="whitespace-pre-line text-[34px] font-bold leading-[1.2] tracking-[-0.5px] text-deep-ink sm:text-5xl sm:leading-[1.15] rtl:leading-[1.45] rtl:tracking-normal">
+            {title}
           </span>
-        )}
-        <h1 className="whitespace-pre-line text-[34px] font-bold leading-[1.2] tracking-[-0.5px] text-deep-ink sm:text-5xl sm:leading-[1.15] rtl:leading-[1.45] rtl:tracking-normal">
-          {title}
         </h1>
         {subtitle && <p className="max-w-2xl text-base font-light leading-[1.9] text-deep-muted sm:text-lg">{subtitle}</p>}
         {actions && <div className={cn('flex flex-wrap gap-3 pt-1', center && 'justify-center')}>{actions}</div>}

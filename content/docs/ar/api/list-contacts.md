@@ -1,6 +1,7 @@
 ---
 title: "عرض جهات الاتصال"
 description: "GET /api/v1/contacts — استرجاع جهات الاتصال في حسابك صفحةً صفحة."
+seo_description: "اقرأ جهات الاتصال في حسابك عبر GET /api/v1/contacts صفحةً صفحة، حتى 500 جهة في الصفحة: معاملات الطلب، وحقول الاستجابة، وأمثلة جاهزة."
 section: api
 order: 5
 slug: api/list-contacts

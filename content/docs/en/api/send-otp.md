@@ -1,6 +1,7 @@
 ---
 title: "Send a verification code"
 description: "POST /api/v1/otp — generate a 6-digit verification code and send it to a WhatsApp number."
+seo_description: "Send a 6-digit verification code over WhatsApp with POST /api/v1/otp. Request body, code lifetime, sending number, errors, examples and best practices."
 section: api
 order: 7
 slug: api/send-otp

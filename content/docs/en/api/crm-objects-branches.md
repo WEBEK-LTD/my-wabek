@@ -1,6 +1,7 @@
 ---
 title: "CRM: custom objects and branches"
 description: "/api/v1/crm/objects and /api/v1/crm/branches — define your own record types (Property, Car, Course…), add records, and tag contacts, deals, orders and appointments with a branch."
+seo_description: "Define your own CRM record types with typed fields, add records over the API, and tag contacts, deals, orders and appointments with a branch."
 section: api
 order: 16
 slug: api/crm-objects-branches

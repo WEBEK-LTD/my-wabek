@@ -1,6 +1,7 @@
 ---
 title: "AI assistant"
 description: "Turn on AI auto-replies per number, write instructions, and hand conversations over to a human."
+seo_description: "Let AI answer your WhatsApp customers: turn on auto-replies for each number, write good instructions, test the answers and hand the chat over to your team."
 section: guides
 order: 6
 slug: guides/ai-assistant

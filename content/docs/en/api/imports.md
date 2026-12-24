@@ -1,6 +1,7 @@
 ---
 title: "Imports and migrations"
 description: "GET /api/v1/imports, POST /api/v1/imports/{id}/rollback and GET /api/v1/migration/projects — follow contact import batches, undo one, and read the status of a migration project."
+seo_description: "Follow contact import batches with the API, roll one back when something went wrong, and read the status of a migration project run by the WABEK team."
 section: api
 order: 15
 slug: api/imports

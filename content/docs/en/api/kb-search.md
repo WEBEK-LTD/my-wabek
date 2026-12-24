@@ -1,6 +1,7 @@
 ---
 title: "Search the knowledge base"
 description: "GET /api/v1/kb/search — find the articles that answer a question."
+seo_description: "Search your knowledge base with GET /api/v1/kb/search and get the articles that answer a question, in Arabic, English, French and Turkish."
 section: api
 order: 21
 slug: api/kb-search
