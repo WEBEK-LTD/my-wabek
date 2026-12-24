@@ -69,6 +69,8 @@ export default function WorkspacesPage() {
           <Card><CrmErrorState error={q.error} onRetry={() => q.refetch()} /></Card>
         ) : q.isLoading || !d ? (
           <Card><Skeleton lines={6} /></Card>
+        ) : d.member ? (
+          <EmptyState variant="card" icon={BuildingOffice2Icon} title={t('member_title')} description={t('member_desc')} />
         ) : (
           <>
             {d.invitations.length > 0 && (
@@ -172,7 +174,7 @@ export default function WorkspacesPage() {
         )}
       </div>
       {inviting && <InviteModal onClose={() => setInviting(false)} onDone={refresh} />}
-      {reviewing && <AcceptModal ref_={reviewing} onClose={() => { setReviewing(null); if (token) router.replace('/dashboard/workspaces', undefined, { shallow: true }) }} onDone={refresh} />}
+      {reviewing && !d?.member && <AcceptModal ref_={reviewing} onClose={() => { setReviewing(null); if (token) router.replace('/dashboard/workspaces', undefined, { shallow: true }) }} onDone={refresh} />}
       <ConfirmDialog open={!!removing} onClose={() => setRemoving(null)} onConfirm={() => { if (removing) remove.mutate(removing.id) }}
         title={t('remove_title')} description={t('remove_desc')} confirmLabel={t('remove_access')} cancelLabel={tc('cancel')} destructive loading={remove.isLoading} />
     </DashboardLayout>

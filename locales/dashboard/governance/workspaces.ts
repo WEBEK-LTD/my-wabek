@@ -3,6 +3,8 @@ import { defineMessages } from '@/lib/i18n-local'
 
 export default defineMessages({
   en: {
+    member_title: 'This page is for the account owner',
+    member_desc: 'Only the owner of an account can manage client workspaces or accept an invitation from an agency. Sign in with the owner’s account.',
     page_title: 'Workspaces', title: 'Workspaces & agency',
     description: 'Manage your clients’ WABEK accounts from one login. Each workspace keeps its own data, numbers and billing; clients choose what you may do and can remove access at any time.',
     clients_title: 'Client workspaces', clients_desc: 'Accounts that gave you access. Open one to work in it; every visit is recorded in both audit trails.',
@@ -29,6 +31,8 @@ export default defineMessages({
     sw_label: 'Workspace', sw_own: 'Your workspace', sw_clients: 'Client workspaces', sw_manage: 'Manage workspaces', sw_in_client: 'Client workspace', sw_back: 'Back to your workspace', sw_switching: 'Switching…',
   },
   ar: {
+    member_title: 'هذه الصفحة لمالك الحساب',
+    member_desc: 'مالك الحساب وحده يدير مساحات عمل العملاء ويقبل دعوات الوكالات. سجّل الدخول بحساب المالك.',
     page_title: 'مساحات العمل', title: 'مساحات العمل والوكالة',
     description: 'أدِر حسابات WABEK لعملائك من تسجيل دخول واحد. لكل مساحة بياناتها وأرقامها وفوترتها؛ يحدد العملاء ما يمكنك فعله ويمكنهم إلغاء الوصول في أي وقت.',
     clients_title: 'مساحات العملاء', clients_desc: 'الحسابات التي منحتك الوصول. افتح أيًّا منها للعمل فيه؛ تُسجَّل كل زيارة في سجلي التدقيق.',
@@ -55,6 +59,8 @@ export default defineMessages({
     sw_label: 'مساحة العمل', sw_own: 'مساحتك', sw_clients: 'مساحات العملاء', sw_manage: 'إدارة المساحات', sw_in_client: 'مساحة عميل', sw_back: 'العودة إلى مساحتك', sw_switching: 'جارٍ التبديل…',
   },
   fr: {
+    member_title: 'Cette page est réservée au propriétaire du compte',
+    member_desc: 'Seul le propriétaire d’un compte peut gérer les espaces clients ou accepter l’invitation d’une agence. Connectez-vous avec son compte.',
     page_title: 'Espaces de travail', title: 'Espaces de travail et agence',
     description: 'Gérez les comptes WABEK de vos clients avec une seule connexion. Chaque espace garde ses données, numéros et facturation ; le client choisit vos droits et peut les retirer à tout moment.',
     clients_title: 'Espaces clients', clients_desc: 'Comptes qui vous ont donné accès. Ouvrez-en un pour y travailler ; chaque visite figure dans les deux journaux d’audit.',
@@ -81,6 +87,8 @@ export default defineMessages({
     sw_label: 'Espace', sw_own: 'Votre espace', sw_clients: 'Espaces clients', sw_manage: 'Gérer les espaces', sw_in_client: 'Espace client', sw_back: 'Revenir à votre espace', sw_switching: 'Changement…',
   },
   tr: {
+    member_title: 'Bu sayfa hesap sahibi içindir',
+    member_desc: 'Müşteri çalışma alanlarını yalnızca hesap sahibi yönetebilir ve ajans davetini kabul edebilir. Hesap sahibinin hesabıyla giriş yapın.',
     page_title: 'Çalışma alanları', title: 'Çalışma alanları ve ajans',
     description: 'Müşterilerinizin WABEK hesaplarını tek girişle yönetin. Her alanın kendi verisi, numaraları ve faturası vardır; müşteriler yetkinizi seçer ve istediği zaman kaldırabilir.',
     clients_title: 'Müşteri çalışma alanları', clients_desc: 'Size erişim veren hesaplar. Çalışmak için birini açın; her ziyaret iki denetim kaydına da yazılır.',
