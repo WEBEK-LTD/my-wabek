@@ -29,8 +29,14 @@ export function normalizeWhatsAppNumber(v: unknown): string {
   return digits.length >= 8 && digits.length <= 15 ? digits : ''
 }
 
-export async function supportWhatsAppNumber(): Promise<string> {
-  return normalizeWhatsAppNumber(await getSetting(SUPPORT_WHATSAPP_SETTING, ''))
+/** One or more numbers, separated by a comma, a semicolon, a new line or the "+" of the next one. */
+export function normalizeWhatsAppNumbers(v: unknown): string[] {
+  const parts = typeof v === 'string' ? v.split(/[,،;\n]+|\s+(?=\+)/) : [v]
+  return Array.from(new Set(parts.map(normalizeWhatsAppNumber).filter(Boolean))).slice(0, 5)
+}
+
+export async function supportWhatsAppNumbers(): Promise<string[]> {
+  return normalizeWhatsAppNumbers(await getSetting(SUPPORT_WHATSAPP_SETTING, ''))
 }
 
 const MESSAGES = {

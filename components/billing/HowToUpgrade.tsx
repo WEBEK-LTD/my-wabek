@@ -3,11 +3,14 @@ import { ChatBubbleLeftRightIcon, DevicePhoneMobileIcon, LifebuoyIcon, ShoppingB
 import { Button, Card, Modal, cn } from '@/components/ui'
 import { StoreBadges } from '@/components/marketing/StoreBadges'
 import { useT } from '@/lib/i18n-local'
+import { supportNumberLabel } from '@/lib/billing/support-number-label'
 import { localizePlanText } from '@/lib/plan-text'
 import messages from '@/locales/dashboard/billing'
 
 export interface UpgradeChannels {
   support_whatsapp?: string | null
+  /** Every support number, the main one first. */
+  support_whatsapp_numbers?: string[]
 }
 
 type Cycle = 'monthly' | 'yearly'
@@ -37,7 +40,7 @@ function useRequestText(planName: string | null, cycle: Cycle, email?: string | 
 function Channels({ planName, cycle, channels, email, compact }: { planName: string | null; cycle: Cycle; channels: UpgradeChannels; email?: string | null; compact?: boolean }) {
   const { t, lang } = useT(messages)
   const txt = useRequestText(planName, cycle, email)
-  const wa = channels.support_whatsapp || ''
+  const numbers = channels.support_whatsapp_numbers?.length ? channels.support_whatsapp_numbers : channels.support_whatsapp ? [channels.support_whatsapp] : []
   const box = 'flex flex-col gap-2 rounded-xl border border-line-soft bg-surface-2 p-4'
   return (
     <div className={cn('grid gap-3', compact ? 'grid-cols-1' : 'md:grid-cols-3')}>
@@ -47,12 +50,29 @@ function Channels({ planName, cycle, channels, email, compact }: { planName: str
         <p className="flex-1 text-xs leading-relaxed text-muted">{t('howSupportBody')}</p>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" icon={ChatBubbleLeftRightIcon} href={supportRequestHref(txt.subject, txt.message)}>{t('howSupportCta')}</Button>
-          {wa && (
-            <Button size="sm" variant="secondary" href={whatsAppHref(wa, txt.whatsapp)} target="_blank" rel="noopener noreferrer" data-testid="upgrade-whatsapp">
+          {numbers.length === 1 && (
+            <Button size="sm" variant="secondary" href={whatsAppHref(numbers[0], txt.whatsapp)} target="_blank" rel="noopener noreferrer" data-testid="upgrade-whatsapp">
               {t('howWhatsAppCta')}
             </Button>
           )}
         </div>
+        {numbers.length > 1 && (
+          <div className="mt-1 space-y-1.5" data-testid="upgrade-whatsapp-list">
+            <p className="text-xs font-semibold text-ink">{t('howWhatsAppCta')}</p>
+            {numbers.map(n => {
+              const { country, shown } = supportNumberLabel(n, lang)
+              return (
+                <a key={n} href={whatsAppHref(n, txt.whatsapp)} target="_blank" rel="noopener noreferrer" className="flex min-h-[44px] items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink hover:border-line-strong">
+                  <ChatBubbleLeftRightIcon className="h-4 w-4 shrink-0 text-brand-ink" aria-hidden="true" />
+                  <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3">
+                    {country && <span className="font-medium">{country}</span>}
+                    <span dir="ltr" className="text-xs tabular-nums text-muted">{shown}</span>
+                  </span>
+                </a>
+              )
+            })}
+          </div>
+        )}
       </div>
       <div className={box} data-testid="upgrade-app">
         <DevicePhoneMobileIcon className="h-5 w-5 text-brand-ink" aria-hidden="true" />

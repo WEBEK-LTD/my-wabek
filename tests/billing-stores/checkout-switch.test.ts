@@ -2,7 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { checkoutGate, normalizeWhatsAppNumber, requestLang, settingEnabled, webCheckoutDisabledMessage } from '../../lib/billing/web-checkout'
+import { supportNumberLabel } from '../../lib/billing/support-number-label'
+import { checkoutGate, normalizeWhatsAppNumber, normalizeWhatsAppNumbers, requestLang, settingEnabled, webCheckoutDisabledMessage } from '../../lib/billing/web-checkout'
 
 test('the switch is OFF unless explicitly true', () => {
   for (const v of [true, 'true', 1, '1']) assert.equal(settingEnabled(v), true, String(v))
@@ -40,6 +41,21 @@ test('support WhatsApp number: digits only, hidden when empty or implausible', (
   assert.equal(normalizeWhatsAppNumber(''), '')
   assert.equal(normalizeWhatsAppNumber('12345'), '')
   assert.equal(normalizeWhatsAppNumber(null), '')
+})
+
+test('several support numbers: any separator, no repeats, bad ones left out', () => {
+  const three = ['447700900001', '905000000001', '201000000001']
+  for (const sep of [', ', ' ', '\n', '; ', '، ']) assert.deepEqual(normalizeWhatsAppNumbers(three.map(n => `+${n}`).join(sep)), three, JSON.stringify(sep))
+  assert.deepEqual(normalizeWhatsAppNumbers('+44 7700 900001'), ['447700900001'])
+  assert.deepEqual(normalizeWhatsAppNumbers('+447700900001, 12, +447700900001'), ['447700900001'])
+  for (const v of ['', null, undefined, {}]) assert.deepEqual(normalizeWhatsAppNumbers(v), [])
+})
+
+test('a support number is shown with its country in the customer’s language', () => {
+  assert.deepEqual(supportNumberLabel('447700900001', 'en'), { country: 'United Kingdom', shown: '+44 7700 900001' })
+  assert.deepEqual(supportNumberLabel('201000000001', 'ar'), { country: 'مصر', shown: '+20 100 000 0001' })
+  assert.deepEqual(supportNumberLabel('905000000001', 'en').shown, '+90 500 000 00 01')
+  assert.deepEqual(supportNumberLabel('15550000001', 'en'), { country: '', shown: '+15550000001' })
 })
 
 /** Every file under dir with one of the extensions. */
