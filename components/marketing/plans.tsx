@@ -403,13 +403,13 @@ export function PlanComparison({ plans, caption }: { plans: PublicPlan[]; captio
  */
 export function UpgradeNote({ className, icon = true }: { className?: string; icon?: boolean }) {
   const { t } = useT(messages)
-  const { brandName } = useWhiteLabel()
+  const { isWhiteLabel } = useWhiteLabel()
   const link = 'font-semibold text-link underline-offset-2 hover:text-link-hover hover:underline'
   const slots: Record<string, React.ReactNode> = {
     contact: <Link href="/support#contact" className={link}>{t('upgrade_contact')}</Link>,
     ios: <a href={APP_STORE_URL} target="_blank" rel="noopener noreferrer" className={link}>{t('upgrade_ios')}</a>,
   }
-  const parts = t(brandName ? 'upgrade_note_wl' : 'upgrade_note').split(/(\{\w+\})/)
+  const parts = t(isWhiteLabel ? 'upgrade_note_wl' : 'upgrade_note').split(/(\{\w+\})/)
   return (
     <span className={cn('inline-flex items-start gap-2', className)}>
       {icon && <DevicePhoneMobileIcon className="mt-px h-5 w-5 shrink-0 text-brand-ink" aria-hidden="true" />}
