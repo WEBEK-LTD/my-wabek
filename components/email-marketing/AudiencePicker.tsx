@@ -137,7 +137,7 @@ export function AudiencePicker({ value, onChange, disabled, onCount }: { value: 
             {!audienceComplete(value) ? t('aud_incomplete') : counting && !count ? t('aud_counting') : count ? (count.n ? t('aud_count', { n: fmtNumber(count.n) }) : t('aud_count_none')) : '—'}
           </p>
           {count && count.sample.length > 0 && (
-            <p className="mt-0.5 truncate text-xs text-muted">{t('aud_sample', { list: count.sample.map(s => s.name || s.email).join(', ') })}</p>
+            <p className="mt-0.5 truncate text-xs text-muted">{t('aud_sample', { list: count.sample.map(s => `\u2068${s.name || s.email}\u2069`).join(', ') })}</p>
           )}
         </div>
       </div>

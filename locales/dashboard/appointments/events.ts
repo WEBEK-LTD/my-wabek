@@ -261,7 +261,7 @@ export default defineMessages({
     camera_idle: 'الكاميرا متوقفة',
     scanning: 'جارٍ المسح…',
     manual_label: 'رمز التذكرة',
-    manual_ph: 'مثال: 7KQ2MZ9PXA3B',
+    manual_ph: 'مثال: \u20687KQ2MZ9PXA3B\u2069',
     check: 'تسجيل الحضور',
     res_checked_in: 'أهلًا {name}!',
     res_checked_in_sub: 'تم تسجيل الحضور · التذكرة {code}',

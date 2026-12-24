@@ -414,7 +414,7 @@ function Report({ campaign: c, stats, settings, canEdit, onChanged }: { campaign
           <DataTable<RecipientRow> rows={rows} loading={recipients.isLoading} rowKey={r => r.id} minWidth={560} caption={t('recipients_title')}
             empty={<p className="px-5 py-8 text-center text-sm text-muted">{t('no_recipients')}</p>}
             columns={[
-              { key: 'r', header: t('col_recipient'), cell: r => <div className="min-w-0"><p className="truncate font-medium text-ink" dir="auto">{r.name || r.email}</p>{r.name && <p className="truncate text-xs text-muted" dir="ltr">{r.email}</p>}</div> },
+              { key: 'r', header: t('col_recipient'), cell: r => <div className="max-w-[13rem] sm:max-w-none"><p className="truncate font-medium text-ink" dir="auto">{r.name || r.email}</p>{r.name && <p className="truncate text-xs text-muted" dir="ltr">{r.email}</p>}</div> },
               { key: 's', header: t('col_status'), cell: r => <div className="flex flex-col items-start gap-0.5"><Badge tone={RECIPIENT_TONE[r.status] || 'neutral'} size="sm">{t(`rs_${r.status}` as Key)}</Badge>{r.error && r.status !== 'sent' && <span className="max-w-[220px] truncate text-[11px] text-muted" title={r.error}>{emailErrorText(r.error, lang)}</span>}</div> },
               { key: 'a', header: t('col_activity'), hideBelow: 'sm', cell: r => (
                 <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[12.5px] text-muted">

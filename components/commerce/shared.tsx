@@ -47,7 +47,7 @@ export function fieldErr(field: string | undefined, fallback?: string): string |
 /** Error message of an axios error: in the UI language when the code is known, else the server's text, else the generic one. */
 export function apiErr(e: unknown, fallback: string): string {
   const d = (e as { response?: { data?: { error?: string; code?: string } & Record<string, string | number> } })?.response?.data
-  const key = (d?.code === 'outside_window' ? d.code : `err_${d?.code}`) as keyof typeof common.en
+  const key = (d?.code === 'outside_window' ? d.code : `err_${/^(woo|wix)_http_/.test(d?.code || '') ? 'store_bad_answer' : d?.code}`) as keyof typeof common.en
   if (key in common.en) return translate(common, document.documentElement.lang, key, d)
   const field = d?.code === 'invalid' && fieldErr(String(d.field))
   if (field) return field

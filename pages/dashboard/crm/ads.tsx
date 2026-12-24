@@ -16,6 +16,7 @@ import { LockedCard, MoneyTotals, NotReadyCard, RangeTabs, errorCode, errorText,
 import type { Money } from '@/lib/crm-qw/logic'
 import { CurrencyField } from '@/components/CurrencyField'
 import { useT } from '@/lib/i18n-local'
+import currencyText from '@/locales/dashboard/currency'
 import messages from '@/locales/dashboard/crm-quick-wins/ads'
 import common from '@/locales/dashboard/crm-quick-wins/common'
 
@@ -113,7 +114,8 @@ function MetaModal({ open, onClose, report, days, canEdit }: { open: boolean; on
   React.useEffect(() => {
     if (open && report) { setAccount(report.meta?.ad_account_id || ''); setToken(''); setConversion(report.settings?.conversion || 'confirmed_or_paid'); setCurrency(report.settings?.currency || '') }
   }, [open, report])
-  const errMap = { meta_token_invalid: t('err_meta_token'), meta_account_invalid: t('err_meta_account'), meta_not_connected: t('err_meta_not_connected') }
+  const { t: tCur } = useT(currencyText)
+  const errMap = { meta_token_invalid: t('err_meta_token'), meta_account_invalid: t('err_meta_account'), meta_not_connected: t('err_meta_not_connected'), invalid_currency: tCur('invalid') }
   const save = useMutation((clear?: boolean) => axios.put('/api/crm/settings', { section: 'ads', settings: { conversion, currency }, meta: clear ? { clear: true } : { ad_account_id: account, token } }), {
     onSuccess: () => { qc.invalidateQueries('crm-ads-report'); setToken(''); toast.success(tc('saved')) },
     onError: (e: unknown) => void toast.error(errorText(e, errMap, tc('save_failed'))),
