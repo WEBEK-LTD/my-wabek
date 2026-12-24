@@ -4,6 +4,7 @@
 // Apple (applySubscriptionState), so the billing page, plan limits, Admin →
 // Subscriptions and the MRR summary all see it.
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { billedByWix } from '../wix-plan'
 import { applySubscriptionState, LIVE_SUB_STATUSES } from '../stripe'
 import { planIdFor } from '../apple-iap'
 import { acknowledgeSubscription, getSubscriptionV2, GOOGLE_PLAY_PACKAGE, GooglePlayError, type SubscriptionPurchaseV2 } from './google-play-api'
@@ -34,16 +35,17 @@ async function loadRow(db: DB, tokenHash: string): Promise<PurchaseRow | null> {
 
 /**
  * The other live billing source of a user, if any (Apple, Stripe, reseller,
- * a manual / gift period, or a Wix-installed account). A Play purchase must not
+ * a manual / gift period, or a plan bought on Wix). A Play purchase must not
  * stack on top of it (double billing).
  */
 export async function otherLiveBilling(db: DB, userId: string, ownSubscriptionId: string | null): Promise<'apple' | 'google' | 'web' | 'manual' | 'wix' | null> {
-  const [{ data: u }, { data: rows }] = await Promise.all([
-    db.from('users').select('wix_instance_id').eq('id', userId).maybeSingle(),
+  const [wix, { data: rows, error }] = await Promise.all([
+    billedByWix(db, userId),
     db.from('subscriptions').select('stripe_subscription_id, status, current_period_end')
       .eq('user_id', userId).in('status', [...LIVE_SUB_STATUSES]).order('created_at', { ascending: false }).limit(1),
   ])
-  if ((u as { wix_instance_id?: string | null } | null)?.wix_instance_id) return 'wix'
+  if (error) throw new Error(`subscriptions read failed: ${error.message}`)
+  if (wix) return 'wix'
   const s = (rows || [])[0] as { stripe_subscription_id: string | null; current_period_end: string | null } | undefined
   if (!s) return null
   const sid = s.stripe_subscription_id

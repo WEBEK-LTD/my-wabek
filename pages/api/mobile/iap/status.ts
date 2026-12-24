@@ -6,6 +6,7 @@ import { APP_PACKAGE, googleManageUrl, googleProducts } from '@/lib/store-iap/pr
 import { googleAccountHash } from '@/lib/store-iap/google-state'
 import { googlePlayConfigured } from '@/lib/store-iap/google-play-api'
 import { planCodeOf } from '@/lib/plan-codes'
+import { billedByWix } from '@/lib/wix-plan'
 import { resolvePlanLimits } from '@/lib/plan-limits'
 
 /**
@@ -23,17 +24,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!user) return
   const db = supabaseAdmin()
 
-  const [{ data: account }, { data: subs }, { data: plans }] = await Promise.all([
-    db.from('users').select('plan_id, plan_expires_at, wix_instance_id').eq('id', user.userId).maybeSingle(),
+  const [{ data: account, error }, { data: subs, error: subsErr }, { data: plans, error: plansErr }, wix] = await Promise.all([
+    db.from('users').select('plan_id, plan_expires_at').eq('id', user.userId).maybeSingle(),
     db.from('subscriptions').select('plan_id, stripe_subscription_id, status, current_period_end, cancel_at_period_end, billing_cycle')
       .eq('user_id', user.userId).order('created_at', { ascending: false }).limit(1),
     db.from('plans').select('*').eq('is_active', true),
+    billedByWix(db, user.userId),
   ])
+  if (error || subsErr || plansErr) return res.status(500).json({ error: 'Could not load the plans. Please try again.', code: 'server_error' })
   const sub = subs?.[0] || null
   const sid = String(sub?.stripe_subscription_id || '')
   const ended = !!sub && !sid && !!sub.current_period_end && new Date(sub.current_period_end) < new Date()
   const live = !!sub && ['active', 'trialing', 'past_due'].includes(sub.status) && !ended
-  const wix = !!(account as { wix_instance_id?: string | null } | null)?.wix_instance_id
   const billingSource = wix ? 'wix'
     : !live ? 'none'
     : sid.startsWith('apple:') ? 'apple'

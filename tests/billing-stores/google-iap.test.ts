@@ -24,11 +24,13 @@ before(() => {
 
 function world(extra: Partial<Record<string, Row[]>> = {}) {
   const db = new FakeDb({
-    users: [{ id: U, plan_id: null, plan_expires_at: null, wix_instance_id: null }, { id: OTHER, plan_id: null, plan_expires_at: null }],
+    users: [{ id: U, plan_id: null, plan_expires_at: null }, { id: OTHER, plan_id: null, plan_expires_at: null }],
     plans: [{ id: 'free-id', name: 'Free', is_active: true }, { id: 'st-id', name: 'Starter', is_active: true }, { id: PRO, name: 'Pro', is_active: true }, { id: BIZ, name: 'Business', is_active: true }],
     subscriptions: [],
     google_play_purchases: [],
     google_play_notifications: [],
+    wix_user_links: [],
+    system_settings: [],
     ...extra,
   })
   db.unique.google_play_notifications = 'message_id'
@@ -100,13 +102,20 @@ test('verify: no Play subscription on top of a live Apple / manual / Wix plan (n
   for (const [label, setup, code] of [
     ['apple', (db: FakeDb) => db.tables.subscriptions.push({ user_id: U, plan_id: PRO, stripe_subscription_id: 'apple:1000', status: 'active', current_period_end: new Date(Date.now() + DAY).toISOString() }), 'managed_by_apple'],
     ['manual', (db: FakeDb) => db.tables.subscriptions.push({ user_id: U, plan_id: PRO, stripe_subscription_id: null, status: 'active', current_period_end: new Date(Date.now() + DAY).toISOString() }), 'managed_by_manual'],
-    ['wix', (db: FakeDb) => { user(db).wix_instance_id = 'wix-1' }, 'managed_by_wix'],
+    ['wix', (db: FakeDb) => {
+      user(db).plan_id = PRO
+      db.tables.wix_user_links.push({ user_id: U, wix_instance_id: 'wix-1' })
+      db.tables.system_settings.push({ key: `wix_plan_source_${U}`, value: { instanceId: 'wix-1', planId: PRO } })
+    }, 'managed_by_wix'],
     ['stripe', (db: FakeDb) => db.tables.subscriptions.push({ user_id: U, plan_id: PRO, stripe_subscription_id: 'sub_123', status: 'active' }), 'managed_by_web'],
   ] as const) {
     const db = world(); setup(db); const g = play({ 'token.AO-C': p({}) })
     await assert.rejects(applyGooglePurchase(asDb(db), { purchaseToken: 'token.AO-C', verifyingUserId: U, fetchImpl: g.fetchImpl }), (e: { code: string }) => e.code === code, label)
     assert.equal(g.calls.filter(c => c.startsWith('ack')).length, 0, label)
   }
+  // A linked Wix store whose plan was not bought on Wix does not block.
+  const linked = world({ wix_user_links: [{ user_id: U, wix_instance_id: 'wix-1' }] })
+  assert.equal((await applyGooglePurchase(asDb(linked), { purchaseToken: 'token.AO-W', verifyingUserId: U, fetchImpl: play({ 'token.AO-W': p({}) }).fetchImpl })).outcome, 'applied')
   // An ended manual period does not block.
   const db = world(); db.tables.subscriptions.push({ user_id: U, plan_id: PRO, stripe_subscription_id: null, status: 'active', current_period_end: new Date(Date.now() - DAY).toISOString() })
   const g = play({ 'token.AO-D': p({}) })

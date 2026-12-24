@@ -98,7 +98,8 @@ async function freeTextTemplate(instance: { waba_id?: string | null; access_toke
 /** The blanks a campaign would go out with if it was started now, variant B of its A/B test included. */
 async function openBlanks(db: ReturnType<typeof supabaseAdmin>, userId: string, campaign: any): Promise<string[]> {
   const [{ data: instance }, { data: options }] = await Promise.all([
-    db.from('whatsapp_instances').select('*').eq('id', campaign.instance_id).eq('user_id', userId).maybeSingle(),
+    // The number is empty once it was deleted.
+    campaign.instance_id ? db.from('whatsapp_instances').select('*').eq('id', campaign.instance_id).eq('user_id', userId).maybeSingle() : Promise.resolve({ data: null }),
     db.from('campaign_send_options').select('ab_enabled, ab_variant_b').eq('campaign_id', campaign.id).eq('user_id', userId).maybeSingle(),
   ])
   const b = options?.ab_enabled ? options.ab_variant_b : null

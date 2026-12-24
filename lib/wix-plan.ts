@@ -1,7 +1,7 @@
 // WABEK plans bought on Wix: which account has one, and how it ends. A plan paid on
 // WABEK or given by an admin is never touched by what happens on Wix.
-import type { supabaseAdmin } from '@/lib/supabase'
-import { pickPlan, planByCode, planRefs, type PlanCode } from '@/lib/plan-codes'
+import type { supabaseAdmin } from './supabase'
+import { pickPlan, planByCode, planRefs, type PlanCode } from './plan-codes'
 
 type DB = ReturnType<typeof supabaseAdmin>
 
@@ -60,4 +60,12 @@ export async function planCameFromWix(db: DB, userId: string, instanceId: string
     .eq('user_id', userId).not('stripe_subscription_id', 'is', null)
     .in('status', ['active', 'trialing', 'past_due']).limit(1).maybeSingle()
   return !liveSub
+}
+
+/** Whether Wix charges for the account's current plan (through any of its linked stores). */
+export async function billedByWix(db: DB, userId: string): Promise<boolean> {
+  const { data: links, error } = await db.from('wix_user_links').select('wix_instance_id').eq('user_id', userId)
+  if (error) throw error
+  for (const l of links || []) if (await planCameFromWix(db, userId, String(l.wix_instance_id))) return true
+  return false
 }
