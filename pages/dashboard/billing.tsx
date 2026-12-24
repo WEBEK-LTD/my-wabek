@@ -21,6 +21,8 @@ import { useGiftRedeem } from '@/components/billing/GiftRedeem'
 import { usePaymentReturn } from '@/hooks/usePaymentReturn'
 import { refreshPlan } from '@/lib/plan-queries'
 
+const WIX_UPGRADE_URL = 'https://www.wix.com/apps/upgrade/48cfce94-1e3d-4d09-a34d-e5f41e5b0469'
+
 export default function BillingPage() {
   const { t, fmtDate } = useT(messages)
   const router = useRouter()
@@ -29,25 +31,21 @@ export default function BillingPage() {
   const [alreadySubscribed, setAlreadySubscribed] = useState<string | null>(null)
   const [pendingPlanId, setPendingPlanId] = useState<string | null>(null)
 
-  // Wix-origin accounts must manage billing/upgrades inside Wix only
-  // (Wix Internal Pricing requirement) — redirect away from this page.
+  // Wix-origin accounts buy and change plans inside Wix only (Wix Internal
+  // Pricing requirement): this page shows their plan and the way into Wix.
   const { data: meData, isLoading: meLoading } = useQuery('me', () => axios.get('/api/auth/me').then(r => r.data))
   const me = meData?.user
 
-  useEffect(() => {
-    if (me?.wix_instance_id) {
-      router.replace('/wix-setup?tab=billing')
-    }
-  }, [me, router])
+  const isWix = !!me?.wix_instance_id
 
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery('billing', () => axios.get('/api/billing').then(r => r.data), {
     refetchOnWindowFocus: true, staleTime: 0,
-    enabled: !meLoading && !me?.wix_instance_id,
+    enabled: !meLoading,
   })
 
   // Usage for the meters (same stats the home page uses).
   const { data: statsData, isLoading: statsLoading } = useQuery('billing-usage', () => axios.get('/api/dashboard/stats').then(r => r.data), {
-    enabled: !meLoading && !me?.wix_instance_id, staleTime: 60000, retry: false,
+    enabled: !meLoading, staleTime: 60000, retry: false,
   })
   const usage = statsData?.stats ? {
     // What the plan's limit counts: sent messages and API verification codes.
@@ -146,12 +144,12 @@ export default function BillingPage() {
   )
   const gift = useGiftRedeem()
 
-  if (meLoading || me?.wix_instance_id) {
+  if (meLoading) {
     return (
       <DashboardLayout title={t('pageTitle')}>
         <div className="flex items-center justify-center gap-3 py-20 text-sm text-muted">
           <Spinner className="h-5 w-5 text-brand-ink" />
-          {me?.wix_instance_id ? t('redirectingWix') : t('loading')}
+          {t('loading')}
         </div>
       </DashboardLayout>
     )
@@ -189,7 +187,7 @@ export default function BillingPage() {
         <PageHeader
           eyebrow={t('eyebrow')}
           title={t('title')}
-          description={checkoutOff && !isStripeSub ? t('descriptionOff') : t('description')}
+          description={isWix ? undefined : checkoutOff && !isStripeSub ? t('descriptionOff') : t('description')}
           actions={manageButton('secondary')}
         />
 
@@ -201,6 +199,12 @@ export default function BillingPage() {
           <Notice tone="warning" icon={ExclamationTriangleIcon} title={t('confirmLateTitle')}
             action={<Button size="sm" variant="secondary" loading={isFetching} onClick={() => refetch().then(r => { if (r.data?.subscription?.stripe_subscription_id) { payment.dismiss(); void refreshPlan(qc) } })}>{t('checkAgain')}</Button>}>
             {t('confirmLateBody')}
+          </Notice>
+        )}
+        {isWix && !isMember && !isApple && !isGoogle && (
+          <Notice tone="info" title={t('wixTitle')}
+            action={<Button size="sm" icon={ArrowTopRightOnSquareIcon} href={`${WIX_UPGRADE_URL}?appInstanceId=${encodeURIComponent(me.wix_instance_id)}`} target="_blank" rel="noopener noreferrer">{t('wixOpen')}</Button>}>
+            {t('wixBody')}
           </Notice>
         )}
         {isApple && (
@@ -238,7 +242,7 @@ export default function BillingPage() {
                       : sub.status === 'trialing'
                         ? <Badge tone="brand" dot size="sm">{t('statusTrialing')}</Badge>
                         : <Badge tone="success" dot size="sm">{t('active')}</Badge>}
-                    {isManualSub && <Badge tone="neutral" size="sm">{sub.id === 'manual' ? t('adminAssigned') : t('giftOrAdmin')}</Badge>}
+                    {isManualSub && !isWix && <Badge tone="neutral" size="sm">{sub.id === 'manual' ? t('adminAssigned') : t('giftOrAdmin')}</Badge>}
                     {isApple && <Badge tone="neutral" size="sm">{t('appStoreTitle')}</Badge>}
                     {isGoogle && <Badge tone="neutral" size="sm">{t('managedByPlay')}</Badge>}
                     {isResellerBilled && <Badge tone="neutral" size="sm">{t('billedByReseller')}</Badge>}
@@ -251,7 +255,7 @@ export default function BillingPage() {
                         {/* Only a paid subscription renews; a gift / admin plan just ends. */}
                         {t(sub.cancel_at_period_end || isManualSub ? 'endsOn' : 'renewsOn', { date: fmtDate(periodEnd) })}
                       </span>
-                    ) : isManualSub ? (
+                    ) : isManualSub && !isWix ? (
                       <span className="flex items-center gap-1.5"><CalendarDaysIcon className="h-4 w-4" aria-hidden="true" />{t('noExpiry')}</span>
                     ) : null}
                   </div>
@@ -271,14 +275,14 @@ export default function BillingPage() {
             </div>
           </Card>
         ) : (
-          <Notice tone="warning" icon={BoltIcon} title={t('noSubTitle')}>{t('noSubBody')}</Notice>
+          <Notice tone="warning" icon={BoltIcon} title={t('noSubTitle')}>{isWix ? t('wixBody') : t('noSubBody')}</Notice>
         )}
 
-        {checkoutOff && !isMember && !isApple && !isGoogle && !isResellerBilled && !isLoading && !isError && (
+        {checkoutOff && !isWix && !isMember && !isApple && !isGoogle && !isResellerBilled && !isLoading && !isError && (
           <HowToUpgradePanel channels={channels} email={me?.email} />
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        {!isWix && <><div className="flex flex-wrap items-center justify-between gap-3">
           <div className="contents">
             <div>
               <h2 className="text-xl font-bold text-ink">{t('plans')}</h2>
@@ -318,10 +322,12 @@ export default function BillingPage() {
           </div>
         )}
 
+        </>}
+
         <div className="grid gap-5 md:grid-cols-[minmax(0,420px)_1fr] md:items-start">
-          {!isMember && <GiftCodeCard loading={gift.loading} onRedeem={gift.redeem} />}
+          {!isMember && !isWix && <GiftCodeCard loading={gift.loading} onRedeem={gift.redeem} />}
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted md:pt-4">
-            <span className="flex items-center gap-1.5"><LockClosedIcon className="h-4 w-4" aria-hidden="true" />{checkoutOff ? t('paymentsBy') : t('securePayments')}</span>
+            <span className="flex items-center gap-1.5"><LockClosedIcon className="h-4 w-4" aria-hidden="true" />{isWix ? t('wixTitle') : checkoutOff ? t('paymentsBy') : t('securePayments')}</span>
             <a href="/legal/refund" target="_blank" rel="noopener noreferrer" className="text-link hover:text-link-hover">{t('refundPolicy')}</a>
             <a href="/legal/terms" target="_blank" rel="noopener noreferrer" className="text-link hover:text-link-hover">{t('terms')}</a>
           </div>

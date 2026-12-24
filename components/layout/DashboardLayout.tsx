@@ -206,7 +206,7 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
 
   const accountItems = [
     { label: t('sub_account'), icon: Cog6ToothIcon, href: '/dashboard/settings' },
-    ...(!isWix && !memberPerms ? [{ label: t('sub_billing'), icon: CreditCardIcon, href: '/dashboard/billing' }] : []),
+    ...(!memberPerms ? [{ label: t('sub_billing'), icon: CreditCardIcon, href: '/dashboard/billing' }] : []),
     ...(me?.role === 'admin' ? [{ label: t('shell_admin_panel'), icon: ShieldCheckIcon, href: '/admin' }] : []),
     { label: t('sub_docs'), icon: BookOpenIcon, href: '/docs' },
     { label: t('shell_sign_out'), icon: ArrowRightOnRectangleIcon, onClick: () => { logout() }, danger: true, divider: true },

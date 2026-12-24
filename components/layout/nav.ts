@@ -202,7 +202,7 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/settings', labelKey: 'sub_account' },
       { href: '/dashboard/team', labelKey: 'sub_team' },
       { href: '/dashboard/sub-accounts', labelKey: 'sub_sub_accounts', feature: 'allow_sub_accounts' },
-      { href: '/dashboard/billing', labelKey: 'sub_billing', hideForWix: true },
+      { href: '/dashboard/billing', labelKey: 'sub_billing' },
       { href: '/dashboard/white-label', labelKey: 'sub_white_label', feature: 'allow_white_label' },
       { href: '/dashboard/reseller', labelKey: 'sub_reseller', feature: 'allow_reseller' },
       // Governance (crm/governance): login security, backups & retention, agency workspaces
