@@ -175,6 +175,8 @@ export default defineMessages({
     // Tester diagnostics (server text → UI language)
     tx_no_nodes: '(This flow has no steps yet)',
     tx_no_message: '(The flow was triggered but produced no message — check that your steps are connected and have text)',
+    tx_acted: '(No reply to this message; the steps below ran)',
+    tl_someone_gone: 'someone who left the team',
     tx_no_trigger: 'No trigger matched. This flow starts on: {words}',
     tx_any_message: 'any message',
     tx_only_start: '(The flow only has a Start step — add a “Send message” step)',
@@ -356,6 +358,8 @@ export default defineMessages({
 
     tx_no_nodes: '(لا يحتوي هذا المسار على خطوات بعد)',
     tx_no_message: '(شُغّل المسار لكنه لم ينتج أي رسالة — تحقّق من أن الخطوات متصلة وتحتوي على نص)',
+    tx_acted: '(لا رد على هذه الرسالة، ونُفِّذت الخطوات أدناه)',
+    tl_someone_gone: 'شخص غادر الفريق',
     tx_no_trigger: 'لم يطابق أي مشغّل. يبدأ هذا المسار عند: {words}',
     tx_any_message: 'أي رسالة',
     tx_only_start: '(لا يحتوي المسار إلا على خطوة البداية — أضف خطوة «إرسال رسالة»)',
@@ -537,6 +541,8 @@ export default defineMessages({
 
     tx_no_nodes: '(Ce parcours n’a encore aucune étape)',
     tx_no_message: '(Le parcours a été déclenché mais n’a produit aucun message — vérifiez que vos étapes sont reliées et contiennent du texte)',
+    tx_acted: '(Pas de réponse à ce message ; les étapes ci-dessous ont été exécutées)',
+    tl_someone_gone: 'une personne qui a quitté l’équipe',
     tx_no_trigger: 'Aucun déclencheur ne correspond. Ce parcours démarre sur : {words}',
     tx_any_message: 'tout message',
     tx_only_start: '(Le parcours ne contient que l’étape Début — ajoutez une étape « Envoyer un message »)',
@@ -718,6 +724,8 @@ export default defineMessages({
 
     tx_no_nodes: '(Bu akışta henüz adım yok)',
     tx_no_message: '(Akış tetiklendi ancak mesaj üretmedi — adımlarınızın bağlı olduğunu ve metin içerdiğini kontrol edin)',
+    tx_acted: '(Bu mesaja yanıt yok; aşağıdaki adımlar çalıştı)',
+    tl_someone_gone: 'ekipten ayrılan biri',
     tx_no_trigger: 'Eşleşen tetikleyici yok. Bu akış şunlarla başlar: {words}',
     tx_any_message: 'herhangi bir mesaj',
     tx_only_start: '(Akışta yalnızca Başlangıç adımı var — bir “Mesaj gönder” adımı ekleyin)',

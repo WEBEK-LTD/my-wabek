@@ -23,11 +23,12 @@ import { usePermissions } from '@/components/layout/usePermissions'
 import { Notice } from '@/components/settings/Shared'
 
 /** The tester (/api/chatbot/test) answers in English: translate its known lines, keep the rest. */
-function testerLine(line: string, t: ChatbotT): string {
+function testerLine(line: string, t: ChatbotT, people: Array<{ user_id: string | null; name: string }>): string {
   const s = String(line || '')
   let m: RegExpMatchArray | null
   if (s === '(This flow has no nodes yet)') return t('tx_no_nodes')
   if (s.startsWith('(Flow triggered but produced no message')) return t('tx_no_message')
+  if (s.startsWith('(No reply to this message;')) return t('tx_acted')
   if (s.startsWith('(Flow only has a Start node')) return t('tx_only_start')
   if (s.startsWith('(Start node has no connection')) return t('tx_start_unlinked')
   if ((m = s.match(/^No trigger matched\. This flow triggers on: (.*)$/))) return t('tx_no_trigger', { words: m[1] === 'any message' ? t('tx_any_message') : m[1] })
@@ -37,7 +38,7 @@ function testerLine(line: string, t: ChatbotT): string {
   if ((m = s.match(/^Delay (\d+)s$/))) return t('tl_delay', { n: m[1] })
   if ((m = s.match(/^Condition: (.*)$/))) return t('tl_condition', { expr: m[1] })
   if ((m = s.match(/^Tag: (.*)$/))) return t('tl_tag', { tags: m[1] })
-  if ((m = s.match(/^Assign to: (.*)$/))) return t('tl_assign', { who: m[1] === '(unassigned)' ? t('tl_unassigned') : m[1] })
+  if ((m = s.match(/^Assign to: (.*)$/))) return t('tl_assign', { who: m[1] === '(unassigned)' ? t('tl_unassigned') : people.find(p => p.user_id === m![1])?.name || t('tl_someone_gone') })
   if ((m = s.match(/^Answer saved as \{\{(.+)\}\}$/))) return t('tl_answer', { var: m[1] })
   if ((m = s.match(/^Button: (.*)$/))) return t('tl_button', { text: m[1] === '(no match)' ? t('tl_no_match') : m[1] })
   const node = ['start', 'message', 'question', 'buttons', 'condition', 'delay', 'tag', 'assign', 'end'].find(x => x === s)
@@ -143,8 +144,8 @@ export default function ChatbotPage() {
       const { data } = await axios.post('/api/chatbot/test', body)
       setTestState(data?.state || null)
       setTestMessages(m => [...m, {
-        role: 'bot', text: data.response ? testerLine(data.response, t) : t('no_reply'),
-        meta: data.triggered_nodes?.length ? t('steps_meta', { steps: data.triggered_nodes.map((x: string) => testerLine(x, t)).join(isRTL ? ' ← ' : ' → ') }) : undefined,
+        role: 'bot', text: data.response ? testerLine(data.response, t, teamMembers) : t('no_reply'),
+        meta: data.triggered_nodes?.length ? t('steps_meta', { steps: data.triggered_nodes.map((x: string) => testerLine(x, t, teamMembers)).join(isRTL ? ' ← ' : ' → ') }) : undefined,
       }])
     } catch (e) {
       setTestMessages(m => [...m, { role: 'bot', text: apiError(e, t('test_failed')), error: true }])

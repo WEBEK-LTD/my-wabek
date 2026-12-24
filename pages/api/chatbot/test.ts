@@ -79,7 +79,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (text.trim()) responses.push(renderFlowText(text, variables))
   }
   const reply = (state: { node_id: string } | null) => {
-    const response = responses.length ? responses.join('\n\n') : '(Flow triggered but produced no message — check that your nodes are connected and have text)'
+    // Tagging and assigning are results too: nothing is wrong with a step that ends there.
+    const acted = triggeredNodes.some(x => /^(Assign to|Tag): /.test(x))
+    const response = responses.length ? responses.join('\n\n') : acted ? '(No reply to this message; the steps below ran)' : '(Flow triggered but produced no message — check that your nodes are connected and have text)'
     return res.status(200).json({
       response,
       triggered_nodes: triggeredNodes,
