@@ -1,6 +1,7 @@
 ---
 title: "التسويق بالبريد الإلكتروني"
 description: "GET /api/v1/email-marketing/campaigns والجمهور وقائمة الحظر وPOST /api/v1/email-marketing/send — قراءة إحصاءات الحملات وإدارة الجمهور وقائمة الحظر وإرسال رسالة تسويقية واحدة."
+seo_description: "واجهة التسويق بالبريد: اقرأ إحصاءات الحملات، وأدِر الجمهور وقائمة الحظر من أنظمتك، وأرسل رسالة تسويقية واحدة عبر مزوّد بريدك."
 section: api
 order: 18
 slug: api/email-marketing

@@ -1,6 +1,7 @@
 ---
 title: "Link tracking"
 description: "Create short, trackable links to measure clicks in your messages and campaigns."
+seo_description: "Create short links that count every click, use them in your WhatsApp messages and campaigns, and see which ones your customers open and when."
 section: guides
 order: 8
 slug: guides/link-tracking

@@ -4,6 +4,7 @@ import { defineMessages } from '@/lib/i18n-local'
 export default defineMessages({
   en: {
     support: "Support",
+    hero_eyebrow: '{name} support',
     support_title: "How Can We Help?",
     support_subtitle: "Our support team is here for you. Browse FAQs, read the docs, or send us a message.",
     support_docs_title: "Documentation",
@@ -61,6 +62,7 @@ export default defineMessages({
   },
   ar: {
     support: "الدعم",
+    hero_eyebrow: 'دعم {name}',
     support_title: "كيف يمكننا المساعدة؟",
     support_subtitle: "فريق الدعم في خدمتك. تصفّح الأسئلة الشائعة أو راسلنا.",
     support_docs_title: "التوثيق",
@@ -118,6 +120,7 @@ export default defineMessages({
   },
   fr: {
     support: "Support",
+    hero_eyebrow: 'Support {name}',
     support_title: "Comment pouvons-nous vous aider?",
     support_subtitle: "Notre équipe est là pour vous. Consultez la FAQ ou envoyez-nous un message.",
     support_docs_title: "Documentation",
@@ -175,6 +178,7 @@ export default defineMessages({
   },
   tr: {
     support: "Destek",
+    hero_eyebrow: '{name} destek',
     support_title: "Nasıl Yardımcı Olabiliriz?",
     support_subtitle: "Destek ekibimiz sizin için burada. SSS'ye bakın veya bize mesaj gönderin.",
     support_docs_title: "Dokümantasyon",

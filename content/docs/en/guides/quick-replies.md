@@ -1,6 +1,7 @@
 ---
 title: "Quick replies"
 description: "Save frequent replies and insert them into conversations with one click."
+seo_description: "Save the answers your team types every day as quick replies and insert them into a WhatsApp chat with one click, so customers get fast, consistent answers."
 section: guides
 order: 7
 slug: guides/quick-replies

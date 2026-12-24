@@ -1,6 +1,7 @@
 ---
 title: "Contacts, segments and import"
 description: "Add contacts, import them from a CSV file, organize them with tags, and build segments."
+seo_description: "Add contacts by hand or from a CSV file, organize them with tags, build segments for your campaigns, and export your WhatsApp customer list at any time."
 section: guides
 order: 2
 slug: guides/contacts

@@ -1,25 +1,22 @@
 import React, { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { ArrowLeftIcon, NewspaperIcon } from '@heroicons/react/24/outline'
-import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { EmptyState } from '@/components/ui'
 import { cn } from '@/components/ui/utils'
 import { MarketingPage, PageHero, Section } from '@/components/marketing/MarketingPage'
 import { CategoryPill, PostCard, PostCover, PostMeta, blogT, postView } from '@/components/marketing/blog'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/blog'
-import { posts } from '@/lib/blog-posts'
+import type { BlogListProps } from '@/lib/blog-server'
 import { PageSeo } from '@/components/seo/PageSeo'
 import { withSeo } from '@/lib/seo/server'
 
-export default function BlogIndex() {
-  const { brandName } = useWhiteLabel()
-  const name = brandName || 'WABEK'
+export default function BlogIndex({ posts }: BlogListProps) {
   const { t, lang, dir } = useT(messages)
   const tk = useMemo(() => blogT(lang), [lang])
   const [cat, setCat] = useState<string>('all')
 
-  const views = useMemo(() => posts.map((p, i) => postView(p, i, tk)), [tk])
+  const views = useMemo(() => posts.map((p, i) => postView(p, i, tk)), [posts, tk])
   const categories = useMemo(() => Array.from(new Set(views.map(v => v.keys.cat))), [views])
   const featured = views[0]
   const filtered = cat === 'all' ? views.slice(1) : views.filter(v => v.keys.cat === cat)
@@ -32,7 +29,7 @@ export default function BlogIndex() {
         lang={lang}
         dir={dir}
        
-        hero={<PageHero eyebrow={`${name} · ${t('blog_title')}`} title={t('mk_blog_h1')} subtitle={t('blog_subtitle')} className="pb-28 sm:pb-32" />}
+        hero={<PageHero eyebrow={t('hero_eyebrow')} title={t('mk_blog_h1')} subtitle={t('blog_subtitle')} className="pb-28 sm:pb-32" />}
       >
         {!featured ? (
           <Section>
@@ -100,4 +97,4 @@ export default function BlogIndex() {
   )
 }
 
-export const getServerSideProps = withSeo()
+export const getServerSideProps = withSeo({ blogList: true })

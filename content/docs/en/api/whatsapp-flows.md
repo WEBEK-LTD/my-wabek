@@ -1,6 +1,7 @@
 ---
 title: "WhatsApp Flows"
 description: "GET/POST /api/v1/whatsapp-flows — list your flows, send a flow to a customer and read the answers."
+seo_description: "List your published WhatsApp Flows, send a booking or quote request flow to a customer and read the answers with /api/v1/whatsapp-flows, from your own system."
 section: api
 order: 42
 slug: api/whatsapp-flows

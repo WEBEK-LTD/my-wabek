@@ -1,6 +1,7 @@
 ---
 title: "نافذة الـ 24 ساعة والقوالب المعتمدة"
 description: "متى يمكنك إرسال نص حر، ومتى يلزمك قالب معتمد من Meta، وكيف تتعامل WABEK مع كل حالة."
+seo_description: "قاعدة الـ 24 ساعة في واتساب للأعمال: متى ترسل نصًا حرًا، ومتى يلزمك قالب معتمد من Meta، وكيف تتعامل WABEK مع كل حالة، وأشهر الأخطاء."
 section: getting-started
 order: 4
 slug: getting-started/messaging-window

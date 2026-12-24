@@ -1,6 +1,7 @@
 ---
 title: "WHMCS webhook (legacy)"
 description: "POST /api/v1/whmcs-webhook — the legacy WHMCS event receiver. Use the new WHMCS addon instead."
+seo_description: "Reference of the legacy WHMCS webhook that turns WHMCS events into WhatsApp notifications. For a new installation use the WABEK addon for WHMCS instead."
 section: api
 order: 9
 slug: api/whmcs-webhook

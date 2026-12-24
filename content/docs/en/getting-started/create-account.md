@@ -1,6 +1,7 @@
 ---
 title: "Create an account"
 description: "Create a WABEK account with email, Google, Facebook or GitHub, verify your email, subscribe in the iOS or Android app, turn on two-factor authentication, and delete your account."
+seo_description: "Create your WABEK account by email, Google, Facebook or GitHub, verify it, choose a plan, turn on two-factor authentication, or delete the account."
 section: getting-started
 order: 2
 slug: getting-started/create-account

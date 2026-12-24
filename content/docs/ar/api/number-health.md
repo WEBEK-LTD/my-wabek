@@ -1,6 +1,7 @@
 ---
 title: "صحة الأرقام"
 description: "GET /api/v1/number-health — تقييم الجودة وحد المراسلة وصحة الإرسال لكل رقم واتساب."
+seo_description: "اقرأ صحة كل رقم واتساب في حسابك عبر الـ API: تقييم الجودة وحد المراسلة من Meta لأرقام Cloud API، ودرجة أمان الإرسال لأرقام WhatsApp Web."
 section: api
 order: 14
 slug: api/number-health

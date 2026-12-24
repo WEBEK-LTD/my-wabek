@@ -1,6 +1,7 @@
 ---
 title: "موصّلات CRM: المتاجر والشحن والمحاسبة وأنظمة CRM"
 description: "اربط سلة وزد وShopify وTrendyol وikas وأرامكس وSMSA وبوسطة وYurtiçi Kargo وMNG Kargo ودفترة وقيود وXero وQuickBooks وFoodics وOdoo وZoho CRM مع WABEK."
+seo_title: "ربط المتاجر والشحن والمحاسبة"
 section: integrations
 order: 5
 slug: integrations/connectors

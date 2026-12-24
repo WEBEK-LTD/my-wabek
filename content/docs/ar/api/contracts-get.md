@@ -1,6 +1,7 @@
 ---
 title: "جلب عقد"
 description: "GET /api/v1/contracts/{id} — حالة العقد وسجل التدقيق وملف PDF الموقّع."
+seo_description: "اقرأ العقد عبر GET /api/v1/contracts/{id}: حالته، وسجل التدقيق الكامل، ورابط تنزيل ملف PDF الموقّع بعد التوقيع، وهو صالح لمدة 5 دقائق."
 section: api
 order: 41
 slug: api/contracts-get

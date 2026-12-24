@@ -1,6 +1,7 @@
 ---
 title: "CRM connectors: stores, shipping, accounting and CRM"
 description: "Connect Salla, Zid, Shopify, Trendyol, ikas, Aramex, SMSA, Bosta, Yurtiçi Kargo, MNG Kargo, Daftra, Qoyod, Xero, QuickBooks, Foodics, Odoo and Zoho CRM to WABEK."
+seo_title: "Store, shipping and CRM connectors"
 section: integrations
 order: 5
 slug: integrations/connectors

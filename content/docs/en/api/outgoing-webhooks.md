@@ -1,6 +1,7 @@
 ---
 title: "Outgoing webhooks"
 description: "The events WABEK sends to your URL, their format, the signature header and how to verify it."
+seo_description: "Get a signed POST request on your own URL when something happens in WABEK: the events, their data, how to verify the signature, retries and testing."
 section: api
 order: 13
 slug: api/outgoing-webhooks

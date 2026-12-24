@@ -96,7 +96,7 @@ export default function PricingPage({ trial = null, migration = null }: Props) {
         active="/pricing"
         lang={lang}
         dir={dir}
-        hero={<PageHero eyebrow={T('pricing')} title={T('title')} subtitle={T('subtitle')} className="pb-28 sm:pb-32">{toggle}</PageHero>}
+        hero={<PageHero eyebrow={T('hero_eyebrow')} title={T('title')} subtitle={T('subtitle')} className="pb-28 sm:pb-32">{toggle}</PageHero>}
       >
         <section aria-labelledby="plans-heading" className="relative mx-auto -mt-20 max-w-[1280px] px-4 sm:px-8">
           <h2 id="plans-heading" className="sr-only">{T('plans_heading')}</h2>

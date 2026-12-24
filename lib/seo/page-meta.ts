@@ -225,7 +225,7 @@ export const PAGE_META: Record<string, PageMeta> = {
       description: 'How WABEK collects, uses, stores and protects personal data, including WhatsApp messages and contacts you manage in the platform, and your rights.',
     },
     ar: {
-      title: 'سياسة الخصوصية | WABEK',
+      title: 'سياسة الخصوصية: كيف نحمي بياناتك | WABEK',
       description: 'كيف تجمع WABEK البيانات الشخصية وتستخدمها وتخزّنها وتحميها، بما فيها رسائل واتساب وجهات الاتصال التي تديرها في المنصة، وكيف تمارس حقوقك المتعلقة بها.',
     },
     fr: {
@@ -239,11 +239,11 @@ export const PAGE_META: Record<string, PageMeta> = {
   },
   '/legal/terms': {
     en: {
-      title: 'Terms of Service | WABEK',
+      title: 'Terms of Service: Accounts, Billing, Use | WABEK',
       description: 'The terms that apply when you use WABEK: accounts, plans and billing, acceptable use of WhatsApp messaging, your data, service availability and liability.',
     },
     ar: {
-      title: 'شروط الخدمة | WABEK',
+      title: 'شروط الخدمة واستخدام المنصة | WABEK',
       description: 'الشروط التي تنطبق عند استخدامك WABEK: الحسابات، الباقات والفوترة، الاستخدام المقبول لرسائل واتساب، بياناتك، توفّر الخدمة وحدود المسؤولية بين الطرفين.',
     },
     fr: {
@@ -251,17 +251,17 @@ export const PAGE_META: Record<string, PageMeta> = {
       description: 'Les conditions applicables à l’utilisation de WABEK : comptes, offres et facturation, usage acceptable de la messagerie WhatsApp, vos données et responsabilité.',
     },
     tr: {
-      title: 'Hizmet Koşulları | WABEK',
+      title: 'Hizmet Koşulları: Hesap ve kullanım | WABEK',
       description: 'WABEK’i kullanırken geçerli koşullar: hesaplar, paketler ve faturalama, WhatsApp mesajlaşmasının kabul edilebilir kullanımı, verileriniz, hizmet ve sorumluluk.',
     },
   },
   '/legal/refund': {
     en: {
-      title: 'Refund Policy | WABEK',
+      title: 'Refund Policy: Cancellations and Refunds | WABEK',
       description: 'When and how you can get a refund for a WABEK subscription, how cancellations and plan changes are billed, and how to contact our billing team for help.',
     },
     ar: {
-      title: 'سياسة الاسترداد | WABEK',
+      title: 'سياسة الاسترداد وإلغاء الاشتراك | WABEK',
       description: 'متى وكيف يمكنك استرداد مبلغ اشتراك WABEK، وكيف تُحتسب الفواتير عند الإلغاء أو تغيير الباقة، وكيف تتواصل مع فريق الفوترة لدينا للحصول على المساعدة.',
     },
     fr: {
@@ -269,7 +269,7 @@ export const PAGE_META: Record<string, PageMeta> = {
       description: 'Quand et comment obtenir un remboursement d’un abonnement WABEK, comment sont facturés résiliations et changements d’offre, et comment joindre la facturation.',
     },
     tr: {
-      title: 'İade Politikası | WABEK',
+      title: 'İade Politikası: İptal ve geri ödeme | WABEK',
       description: 'WABEK aboneliği için ne zaman ve nasıl iade alabileceğiniz, iptal ve paket değişikliklerinin nasıl faturalandığı ve faturalama ekibimize nasıl ulaşacağınız.',
     },
   },

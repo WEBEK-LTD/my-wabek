@@ -1,6 +1,8 @@
 ---
 title: "Growth: quotes, loyalty, referrals and win-back"
 description: "Send branded quotes customers accept from a WhatsApp link, run points and coupons, a bring-a-friend programme, Google review requests, birthday, renewal and win-back messages, and abandoned-cart reminders."
+seo_title: "Growth: quotes, loyalty, referrals"
+seo_description: "Send quotes customers accept on WhatsApp, run loyalty points, coupons and referrals, ask for Google reviews and win back customers and abandoned carts."
 section: guides
 order: 5
 slug: guides/growth

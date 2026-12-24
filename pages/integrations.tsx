@@ -70,7 +70,7 @@ export default function IntegrationsPage() {
         lang={lang}
         dir={dir}
         hero={
-          <PageHero eyebrow={t('integrations')} title={t('integ_title')} subtitle={t('integ_subtitle')}>
+          <PageHero eyebrow={t('hero_eyebrow')} title={t('integ_title')} subtitle={t('integ_subtitle')}>
             <ul className="mt-2 flex flex-wrap justify-center gap-2.5" aria-hidden="true">
               {INTEGRATIONS.map(i => (
                 <li key={i.name} dir="ltr" className="flex items-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] py-1.5 pe-3.5 ps-1.5 text-sm font-medium text-deep-ink">

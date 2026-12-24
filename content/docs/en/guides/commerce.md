@@ -1,6 +1,7 @@
 ---
 title: "Selling on WhatsApp"
 description: "Catalog, orders from the chat, payment links, delivery zones, recurring orders and stock alerts."
+seo_description: "Sell on WhatsApp with WABEK: set up your store, add products, take orders in the chat, send payment links, set delivery zones and run recurring orders."
 section: guides
 order: 14
 slug: guides/commerce

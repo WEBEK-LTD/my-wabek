@@ -1,6 +1,8 @@
 ---
 title: "Field team: shop tablets, warranty labels, business cards, map and challenges"
 description: "Put a tablet on your counter, print QR serial labels for your boxes, give every rep a digital business card, plan visit routes on a map and motivate the team with challenges."
+seo_title: "Field team and in-store tools"
+seo_description: "Tools for teams that meet customers in person: shop tablets, QR warranty labels, digital business cards, a map to plan visits and team challenges."
 section: guides
 order: 15
 slug: guides/field-team

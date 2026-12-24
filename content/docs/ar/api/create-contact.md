@@ -1,6 +1,7 @@
 ---
 title: "إنشاء جهة اتصال أو تحديثها"
 description: "POST /api/v1/contacts — إضافة جهة اتصال جديدة، أو تحديث جهة موجودة بالرقم نفسه."
+seo_description: "أضف جهة اتصال عبر POST /api/v1/contacts أو حدّث الجهة المسجلة بالرقم نفسه: حقول الطلب، والاستجابة، ورموز الأخطاء، وأمثلة برمجية جاهزة."
 section: api
 order: 6
 slug: api/create-contact

@@ -79,13 +79,18 @@ export function extractPage(t: DoctorTarget, f: FetchInfo): PageRecord {
     try {
       const u = new URL(href, f.finalUrl || f.url)
       if (u.host !== host || !/^https?:$/.test(u.protocol)) continue
+      // Cloudflare's own endpoints (rewritten e-mail links, challenges) are not pages of the site.
+      if (u.pathname.startsWith('/cdn-cgi/')) continue
       internal.add(u.pathname + u.search)
       if (internal.size >= MAX_LINKS) break
     } catch { /* bad href */ }
   }
   rec.links = Array.from(internal)
 
-  rec.scripts = Array.from(new Set(tags(html, 'script').map(s => s.src || '').filter(src => /^\/_next\/static\//.test(src))))
+  rec.scripts = Array.from(new Set(tags(html, 'script')
+    // Old-browser polyfills: modern browsers and search engines never download them.
+    .filter(s => !('nomodule' in s))
+    .map(s => s.src || '').filter(src => /^\/_next\/static\//.test(src))))
 
   const types: string[] = []
   const problems: string[] = []

@@ -1,6 +1,7 @@
 ---
 title: "White label"
 description: "Brand the dashboard with your own name, logo, colors and domain."
+seo_description: "Offer WABEK to your clients under your own brand: your name, logo and colors, your custom domain, your support contacts, and the API on your own domain."
 section: guides
 order: 11
 slug: guides/white-label

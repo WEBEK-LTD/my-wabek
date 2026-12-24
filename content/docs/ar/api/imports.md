@@ -1,6 +1,7 @@
 ---
 title: "الاستيراد ونقل البيانات"
 description: "GET /api/v1/imports و POST /api/v1/imports/{id}/rollback و GET /api/v1/migration/projects — تابع دفعات استيراد جهات الاتصال وتراجع عن إحداها واقرأ حالة مشروع نقل البيانات."
+seo_description: "تابع دفعات استيراد جهات الاتصال عبر الـ API، وتراجع عن دفعة عند الحاجة، واقرأ حالة مشروع نقل البيانات الذي ينفّذه فريق WABEK لك."
 section: api
 order: 15
 slug: api/imports

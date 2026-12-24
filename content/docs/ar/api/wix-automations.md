@@ -1,6 +1,7 @@
 ---
 title: "Wix Automations"
 description: "POST /api/webhooks/wix — استقبال طلبات HTTP من Wix Automations وإرسال إشعار واتساب حسب الحدث."
+seo_description: "النقطة التي تضعها في إجراء Send HTTP request داخل Wix Automations لإرسال إشعار واتساب للعميل: الأحداث المدعومة، وحقول الطلب، والأخطاء."
 section: api
 order: 12
 slug: api/wix-automations

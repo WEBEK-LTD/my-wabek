@@ -1,6 +1,7 @@
 ---
 title: "Create or update a contact"
 description: "POST /api/v1/contacts — add a new contact, or update an existing one with the same number."
+seo_description: "Add a WhatsApp contact with POST /api/v1/contacts, or update the one that already has the number. Request fields, responses, error codes and code examples."
 section: api
 order: 6
 slug: api/create-contact

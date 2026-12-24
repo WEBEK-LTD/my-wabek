@@ -1,6 +1,8 @@
 ---
 title: "FAQ"
 description: "Short answers to the most common questions about WABEK."
+seo_title: "Frequently asked questions"
+seo_description: "Answers about WABEK: Cloud API or WhatsApp Web, why a message did not arrive, sending images through the API, Arabic templates and message limits."
 section: faq
 order: 2
 slug: faq/faq

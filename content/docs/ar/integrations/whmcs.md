@@ -1,6 +1,8 @@
 ---
 title: "WHMCS"
 description: "تثبيت وحدة WABEK على WHMCS لإرسال إشعارات الفواتير والتذاكر والخدمات عبر واتساب."
+seo_title: "ربط WHMCS مع واتساب"
+seo_description: "ثبّت وحدة WABEK على WHMCS، واربط رقم واتساب، وأرسل لعملائك إشعارات الفواتير والتذاكر والخدمات بقوالب رسائل تكتبها بنفسك، مع حل المشكلات."
 section: integrations
 order: 2
 slug: integrations/whmcs

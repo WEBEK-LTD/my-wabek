@@ -1,6 +1,7 @@
 ---
 title: "نماذج الموقع"
 description: "GET/POST /api/v1/lead-forms — عرض نماذج موقعك وقراءة إرسالاتها وإرسال إرسالات من خادمك."
+seo_description: "اقرأ نماذج موقعك وصدّر إرسالاتها عبر /api/v1/lead-forms، أو أرسل بيانات عميل محتمل من خادمك مباشرة عندما لا يمكن تحميل سكربت WABEK."
 section: api
 order: 15
 slug: api/lead-forms

@@ -1,6 +1,7 @@
 ---
 title: "سياسات Meta وواتساب"
 description: "أهم قواعد Meta لاستخدام واتساب للأعمال، وكيف تحافظ على جودة رقمك."
+seo_description: "قواعد Meta الأهم عند استخدام واتساب للأعمال: موافقة العميل، والمحتوى والقوالب، وما يخفض جودة رقمك، وكيف تحاسبك Meta على الرسائل."
 section: security
 order: 3
 slug: security/meta-policies

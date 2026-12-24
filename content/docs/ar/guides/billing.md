@@ -1,6 +1,7 @@
 ---
 title: "الفوترة"
 description: "كيف تُرقّي باقتك: عبر فريق الدعم، أو من تطبيق iPhone أو Android، أو عبر Wix؛ وإدارة اشتراكات التطبيق واسترداد أكواد الهدايا."
+seo_title: "ترقية الباقة والفوترة في WABEK"
 section: guides
 order: 13
 slug: guides/billing

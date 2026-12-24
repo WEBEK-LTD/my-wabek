@@ -1,6 +1,7 @@
 ---
 title: "API key security"
 description: "How WABEK stores API keys, and best practices for protecting and rotating them."
+seo_description: "How WABEK stores your API keys, how to limit a key with permissions, why it never belongs in front-end code, and how to rotate it without downtime."
 section: security
 order: 1
 slug: security/api-keys

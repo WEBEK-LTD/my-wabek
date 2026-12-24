@@ -1,6 +1,7 @@
 ---
 title: "Knowledge base articles"
 description: "GET /api/v1/kb/articles — list the published articles of your knowledge base."
+seo_description: "List the published articles of your knowledge base with GET /api/v1/kb/articles, to show your FAQs on your own website or app, or sync them to another tool."
 section: api
 order: 20
 slug: api/kb-articles

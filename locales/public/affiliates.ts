@@ -57,7 +57,7 @@ export default defineMessages({
   ar: {
     seo_title: 'برنامج التسويق بالعمولة من WABEK',
     seo_desc: 'رشّح WABEK، منصة واتساب للأعمال، برابطك الخاص واحصل على عمولة عن الاشتراكات المدفوعة.',
-    eyebrow: 'برنامج التسويق بالعمولة',
+    eyebrow: 'برنامج شركاء التسويق بالعمولة',
     title: 'اربح بترشيح WABEK',
     subtitle: 'شارك رابطك مع الأنشطة التجارية التي تبيع وتخدم عملاءها عبر واتساب. عندما يشتركون في خطة مدفوعة، تحصل على عمولة.',
     cta_join: 'انضم كمسوّق بالعمولة',
@@ -161,7 +161,7 @@ export default defineMessages({
   tr: {
     seo_title: 'WABEK satış ortaklığı programı',
     seo_desc: 'WhatsApp Business platformu WABEK’i kendi bağlantınızla önerin, ücretli aboneliklerden komisyon kazanın.',
-    eyebrow: 'Satış ortaklığı programı',
+    eyebrow: 'Ortaklık programı',
     title: 'WABEK’i önererek kazanın',
     subtitle: 'Bağlantınızı WhatsApp üzerinden satış yapan ve müşterilerine destek veren işletmelerle paylaşın. Ücretli bir plana abone olduklarında komisyon kazanırsınız.',
     cta_join: 'Satış ortağı olun',

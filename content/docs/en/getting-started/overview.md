@@ -1,6 +1,8 @@
 ---
 title: "Overview"
 description: "What WABEK is, every area of the platform, and the core concepts you need before you start."
+seo_title: "What is WABEK? Overview"
+seo_description: "What WABEK is and what you can do with it: the shared WhatsApp inbox, campaigns, sales, orders, support and bookings, and the core concepts to know first."
 section: getting-started
 order: 1
 slug: getting-started/overview

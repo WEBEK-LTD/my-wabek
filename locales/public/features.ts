@@ -6,6 +6,7 @@ import { defineMessages } from '@/lib/i18n-local'
 export default defineMessages({
   en: {
     pub_product: "Product",
+    hero_eyebrow: 'WhatsApp inbox, CRM and automation',
     feat_title: "One platform for everything after “Hi” on WhatsApp",
     feat_subtitle: "A WhatsApp-first CRM with sales, commerce, support, growth, AI, more channels, automation, reports, field tools and a mobile app. Each plan switches on the parts it includes.",
     pub_start_free: "Start free",
@@ -242,6 +243,7 @@ export default defineMessages({
   },
   ar: {
     pub_product: "المنتج",
+    hero_eyebrow: 'صندوق وارد واتساب وCRM وأتمتة',
     feat_title: "منصة واحدة لكل ما يأتي بعد «مرحبًا» على واتساب",
     feat_subtitle: "نظام CRM ينطلق من واتساب، ومعه المبيعات والتجارة والدعم والنمو والذكاء الاصطناعي وقنوات إضافية والأتمتة والتقارير وأدوات الفريق الميداني وتطبيق للجوال. وكل باقة تفعّل الأجزاء المضمّنة فيها.",
     pub_start_free: "ابدأ مجانًا",
@@ -478,6 +480,7 @@ export default defineMessages({
   },
   fr: {
     pub_product: "Produit",
+    hero_eyebrow: 'Boîte WhatsApp, CRM et automatisation',
     feat_title: "Une seule plateforme pour tout ce qui suit le « Bonjour » sur WhatsApp",
     feat_subtitle: "Un CRM pensé pour WhatsApp, avec ventes, commerce, support, croissance, IA, autres canaux, automatisation, rapports, outils terrain et une application mobile. Chaque offre active les modules qu’elle inclut.",
     pub_start_free: "Commencer gratuitement",
@@ -714,6 +717,7 @@ export default defineMessages({
   },
   tr: {
     pub_product: "Ürün",
+    hero_eyebrow: 'WhatsApp gelen kutusu, CRM ve otomasyon',
     feat_title: "WhatsApp’taki “Merhaba”dan sonraki her şey için tek platform",
     feat_subtitle: "WhatsApp odaklı bir CRM: satış, e-ticaret, destek, büyüme, yapay zekâ, ek kanallar, otomasyon, raporlar, saha araçları ve mobil uygulama. Her plan kendi kapsamındaki bölümleri açar.",
     pub_start_free: "Ücretsiz başla",

@@ -451,7 +451,7 @@ These figures and promises are shown exactly as on the old site:
 | Contact | region_uk | UK / Europe / Americas | المملكة المتحدة / أوروبا / الأمريكتان | Royaume-Uni / Europe / Amériques | İngiltere / Avrupa / Amerika | en ar fr tr | pages/about.tsx › Contact — `about:region_uk` | already present |
 | Contact | UK phone | +44 7878 704062 · WhatsApp ↗ | +44 7878 704062 · WhatsApp ↗ | +44 7878 704062 · WhatsApp ↗ | +44 7878 704062 · WhatsApp ↗ | all | pages/about.tsx › Contact | already present |
 | Contact | region_mena | Middle East / Turkey / MENA | الشرق الأوسط / تركيا / الشرق الأوسط وشمال أفريقيا | Moyen-Orient / Turquie / MENA | Orta Doğu / Türkiye / MENA | en ar fr tr | pages/about.tsx › Contact — `about:region_mena` | already present |
-| Contact | MENA phone | +90 541 847 79 76 · WhatsApp ↗ | +90 541 847 79 76 · WhatsApp ↗ | +90 541 847 79 76 · WhatsApp ↗ | +90 541 847 79 76 · WhatsApp ↗ | all | pages/about.tsx › Contact | already present |
+| Contact | MENA phone | +90 544 673 19 42 · WhatsApp ↗ | +90 544 673 19 42 · WhatsApp ↗ | +90 544 673 19 42 · WhatsApp ↗ | +90 544 673 19 42 · WhatsApp ↗ | all | pages/about.tsx › Contact | already present |
 | Contact | status_page | Status Page | صفحة الحالة | Page de statut | Durum Sayfası | en ar fr tr | pages/about.tsx › Contact — `about:status_page` | already present |
 | Contact | support | Support | الدعم | Support | Destek | en ar fr tr | pages/about.tsx › Contact — `about:support` | already present |
 | Contact | Links | webek.org · webek.uk | webek.org · webek.uk | webek.org · webek.uk | webek.org · webek.uk | all | pages/about.tsx › Contact | already present |

@@ -1,6 +1,7 @@
 ---
 title: "List contacts"
 description: "GET /api/v1/contacts — retrieve the contacts in your account, page by page."
+seo_description: "Read the contacts of your WABEK account with GET /api/v1/contacts, page by page, up to 500 a page. Query parameters, response fields and code examples."
 section: api
 order: 5
 slug: api/list-contacts

@@ -1,6 +1,7 @@
 ---
 title: "Team and roles"
 description: "Invite teammates, set their roles, and restrict them to specific numbers."
+seo_description: "Invite teammates to your WABEK account, give each one a role, limit them to specific WhatsApp numbers, and suspend or remove access when someone leaves."
 section: guides
 order: 9
 slug: guides/team-roles

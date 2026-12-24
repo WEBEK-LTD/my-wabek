@@ -1,6 +1,7 @@
 ---
 title: "Get a contract"
 description: "GET /api/v1/contracts/{id} — status, audit trail and signed PDF of a contract."
+seo_description: "Read a contract with GET /api/v1/contracts/{id}: its status, the full audit trail and, once signed, a download link of the signed PDF valid for 5 minutes."
 section: api
 order: 41
 slug: api/contracts-get

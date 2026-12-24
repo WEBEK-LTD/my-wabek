@@ -1,6 +1,7 @@
 ---
 title: "Reseller program"
 description: "Resell WABEK plans at your own prices, create invite links, and track clients and earnings."
+seo_description: "Resell WABEK under your own prices: create custom plans and invite links, choose how clients pay you, and track clients, earnings and payouts in one page."
 section: guides
 order: 12
 slug: guides/reseller

@@ -1,6 +1,7 @@
 ---
 title: "Email marketing"
 description: "GET /api/v1/email-marketing/campaigns, audience, suppressions and POST /api/v1/email-marketing/send — read campaign stats, manage the audience and suppression list, and send one marketing email."
+seo_description: "Email marketing API: read campaign stats, manage the audience and the suppression list from your own systems, and send one marketing email."
 section: api
 order: 18
 slug: api/email-marketing

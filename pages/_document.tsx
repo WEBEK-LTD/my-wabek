@@ -67,7 +67,11 @@ export default class AppDocument extends Document<Props> {
           `}} />
         </Head>
         <body>
+          {/* Cloudflare replaces e-mail links with /cdn-cgi/l/email-protection, an address search
+              engines report as a broken link. These comments tell it to leave them alone. */}
+          <div hidden dangerouslySetInnerHTML={{ __html: '<!--email_off-->' }} />
           <Main />
+          <div hidden dangerouslySetInnerHTML={{ __html: '<!--/email_off-->' }} />
           <NextScript />
         </body>
       </Html>

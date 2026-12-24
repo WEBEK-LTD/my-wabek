@@ -1,6 +1,7 @@
 ---
 title: "Zapier and Make apps"
 description: "REST-hook triggers and actions for Zapier and Make: new contact, deal stage changed, order paid, ticket created, appointment booked, and creating contacts, deals, tasks and messages."
+seo_description: "Connect WABEK to Zapier or Make without code: start from a new contact, paid order or ticket, and create deals and tasks or send WhatsApp messages."
 section: integrations
 order: 6
 slug: integrations/zapier-make

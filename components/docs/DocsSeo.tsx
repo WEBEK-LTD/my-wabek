@@ -27,7 +27,7 @@ export default function DocsSeo({ lang, slug, title, description, trail = [], mo
   const url = SITE_URL + docsHref(lang, slug)
   // API reference pages share their name with a guide ("Email marketing"): mark them so titles stay unique.
   const name = slug && slug.startsWith('api/') && !/\bAPI\b/.test(title) ? `${title} (API)` : title
-  const fullTitle = slug ? `${name} · ${s.docsTitle}` : s.docsTitle
+  const fullTitle = slug ? `${name} · ${s.docsTitle}` : title
   const crumbs = [{ name: s.docs, slug: null as string | null }, ...trail]
   const image = SITE_URL + DEFAULT_OG_IMAGE[lang]
   const ld = [

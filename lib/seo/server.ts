@@ -6,7 +6,7 @@
  */
 import type { GetServerSideProps, GetServerSidePropsContext } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
-import { posts } from '@/lib/blog-posts'
+import { blogListProps, blogPostProps, findPost } from '../blog-server'
 import { PAGE_META } from './page-meta'
 import {
   DEFAULT_SEO_LANG, normalizeSeoConfig, queryLang,
@@ -126,17 +126,17 @@ function configFor(config: PublicSeoConfig, path: string): PublicSeoConfig {
 
 export interface WithSeoOptions {
   plans?: boolean
-  /** /blog/[slug]: 404 for unknown slugs. */
+  /** /blog: props `posts` (BlogListProps). */
+  blogList?: boolean
+  /** /blog/[slug]: props BlogPostProps; 404 for unknown slugs. */
   blogPost?: boolean
 }
 
 export function withSeo(opts: WithSeoOptions = {}): GetServerSideProps {
   return async (ctx: GetServerSidePropsContext) => {
     const path = (ctx.resolvedUrl || '/').split('?')[0] || '/'
-    if (opts.blogPost) {
-      const slug = ctx.params?.slug
-      if (typeof slug !== 'string' || !posts.some(p => p.slug === slug)) return { notFound: true }
-    }
+    const post = opts.blogPost ? findPost(ctx.params?.slug) : undefined
+    if (opts.blogPost && !post) return { notFound: true }
     const urlLang = queryLang(ctx.query.lang)
     // Bare URL: render in the visitor's saved language (cookie) so the page is not hidden
     // while the client switches from the default language (see LANG_INIT_SCRIPT).
@@ -161,6 +161,6 @@ export function withSeo(opts: WithSeoOptions = {}): GetServerSideProps {
       urlLang,
       ...(opts.plans ? { plans } : {}),
     }
-    return { props: { __seo: seo } }
+    return { props: { __seo: seo, ...(opts.blogList ? blogListProps() : {}), ...(post ? blogPostProps(post, seo.lang) : {}) } }
   }
 }

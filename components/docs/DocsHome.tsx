@@ -45,7 +45,7 @@ export default function DocsHome({ lang, nav, search, sections, sampleHtml }: Do
 
   return (
     <>
-      <DocsSeo lang={lang} slug={null} title={s.docsTitle} description={s.homeDescription} />
+      <DocsSeo lang={lang} slug={null} title={s.homeSeoTitle} description={s.homeSeoDescription} />
       <DocsShell lang={lang} nav={nav} search={search} slug={null} withSidebar={false}>
         {({ openSearch }) => (
           <main id="main" className="pb-20">

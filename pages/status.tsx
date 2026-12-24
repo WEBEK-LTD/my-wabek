@@ -15,7 +15,7 @@ import messages from '@/locales/public/status'
 import { PageSeo } from '@/components/seo/PageSeo'
 import { withSeo } from '@/lib/seo/server'
 import { useWhiteLabel } from '@/hooks/useWhiteLabel'
-import { parseServiceStatuses } from '@/lib/service-status'
+import { SERVICE_STATUSES, parseServiceStatuses } from '@/lib/service-status'
 import { apiErrorCode, isValidEmail } from '@/components/marketing/forms'
 
 type Key = keyof typeof messages.en
@@ -247,9 +247,12 @@ export default function StatusPage() {
           {loading ? (
             <ul className="divide-y divide-line-soft" aria-busy="true">
               <li className="sr-only" role="status">{T('loading')}</li>
-              {SERVICES.map(s => (
-                <li key={s.key} className="flex items-center justify-between gap-4 px-5 py-4 sm:px-6">
-                  <Skeleton className="h-5 w-48" />
+              {SERVICES.map(({ key, icon: Icon }) => (
+                <li key={key} className="flex items-center justify-between gap-4 px-5 py-4 sm:px-6">
+                  <span className="flex items-center gap-3">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-chip text-chip-ink" aria-hidden="true"><Icon className="h-[18px] w-[18px]" /></span>
+                    <span className="text-sm font-medium text-ink">{T(`svc_${key}`)}</span>
+                  </span>
                   <Skeleton className="h-6 w-20" />
                 </li>
               ))}
@@ -372,6 +375,30 @@ export default function StatusPage() {
               </form>
             )}
           </div>
+        </Card>
+
+        {/* What the statuses mean, and what to do when they are all fine */}
+        <Card padding="lg" className="flex flex-col gap-6">
+          <section aria-labelledby="read-heading" className="flex flex-col gap-4">
+            <h2 id="read-heading" className="text-lg font-semibold text-ink">{T('read_title')}</h2>
+            <p className="text-sm leading-relaxed text-body">{T('read_intro')}</p>
+            <dl className="grid gap-4 sm:grid-cols-2">
+              {SERVICE_STATUSES.map(s => (
+                <div key={s} className="flex flex-col items-start gap-1.5">
+                  <dt><Badge tone={STATUS_META[s].tone} dot>{T(`st_${s}`)}</Badge></dt>
+                  <dd className="text-sm leading-relaxed text-body">{T(`def_${s}`)}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+          <section aria-labelledby="help-heading" className="flex flex-col gap-3 border-t border-line-soft pt-6">
+            <h2 id="help-heading" className="text-lg font-semibold text-ink">{T('help_title')}</h2>
+            <p className="text-sm leading-relaxed text-body">{T('help_body')}</p>
+            <div className="flex flex-wrap gap-2.5 pt-1">
+              <Button href={`${lang === 'ar' ? '' : '/en'}/docs/faq/troubleshooting`} variant="secondary" size="sm">{T('help_docs')}</Button>
+              <Button href="/support" variant="secondary" size="sm">{T('help_support')}</Button>
+            </div>
+          </section>
         </Card>
 
         {/* Contact Form */}

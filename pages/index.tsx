@@ -10,7 +10,7 @@ import {
 } from '@heroicons/react/24/outline'
 import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { Button, Logo } from '@/components/ui'
-import { MarketingPage, Section } from '@/components/marketing/MarketingPage'
+import { HeroEyebrow, MarketingPage, Section } from '@/components/marketing/MarketingPage'
 import { CtaBand, FaqList, FeatureRow, IconTile, LogoStrip, MiniUiCard, StatsBand } from '@/components/marketing/Blocks'
 import { ProductPreview } from '@/components/marketing/ProductPreview'
 import { StoreBadges } from '@/components/marketing/StoreBadges'
@@ -136,12 +136,11 @@ export default function HomePage({ docs = {} }: { docs?: GroupDocs }) {
     <>
       <section className="relative mx-auto flex max-w-[1280px] flex-col items-center gap-6 px-4 pt-12 text-center sm:gap-[26px] sm:px-8 sm:pt-[70px]">
         <Logo src={customLogo} name={brandName} size={110} wordmark={false} hiRes glow decorative />
-        <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-3.5 py-1.5 text-[13px] font-medium text-deep-muted">
-          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-brand-green" />
-          {t('hero_badge')}
-        </span>
-        <h1 className="max-w-[1000px] text-[38px] font-bold leading-[1.2] tracking-[-0.5px] text-deep-ink sm:text-[56px] lg:text-[72px] lg:leading-[1.15] lg:tracking-[-1px] rtl:leading-[1.45] rtl:tracking-normal rtl:lg:leading-[1.4] rtl:lg:tracking-normal">
-          {t('hero_title1')}{' '}<br />{t('hero_title2')} <span className="text-gradient">{t('hero_title3')}</span>
+        <h1 className="flex flex-col items-center gap-6 sm:gap-[26px]">
+          <HeroEyebrow>{t('hero_badge')}</HeroEyebrow>
+          <span className="max-w-[1000px] text-[38px] font-bold leading-[1.2] tracking-[-0.5px] text-deep-ink sm:text-[56px] lg:text-[72px] lg:leading-[1.15] lg:tracking-[-1px] rtl:leading-[1.45] rtl:tracking-normal rtl:lg:leading-[1.4] rtl:lg:tracking-normal">
+            {t('hero_title1')}{' '}<br />{t('hero_title2')} <span className="text-gradient">{t('hero_title3')}</span>
+          </span>
         </h1>
         <p className="max-w-[640px] text-[17px] font-light leading-[1.8] text-deep-muted sm:text-xl">{t('hero_sub')}</p>
         <div className="flex flex-wrap justify-center gap-3">

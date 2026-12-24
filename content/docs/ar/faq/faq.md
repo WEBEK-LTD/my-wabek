@@ -1,6 +1,7 @@
 ---
 title: "الأسئلة الشائعة"
 description: "إجابات مختصرة عن أكثر الأسئلة تكرارًا حول WABEK."
+seo_description: "إجابات عن أسئلة WABEK الشائعة: Cloud API أم WhatsApp Web، ولماذا لم تصل الرسالة، وإرسال الصور عبر الـ API، والقوالب العربية، وعدد الرسائل."
 section: faq
 order: 2
 slug: faq/faq

@@ -1,6 +1,7 @@
 ---
 title: "Errors"
 description: "The error response format, what each HTTP status means, and the error codes each endpoint returns."
+seo_description: "WABEK API errors explained: the JSON error format, what each HTTP status means, send-blocking and access codes, and the common errors Meta returns."
 section: api
 order: 3
 slug: api/errors

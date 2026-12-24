@@ -1,6 +1,7 @@
 ---
 title: "Commerce API"
 description: "Products, orders, payment links and payment matching — /api/v1/commerce."
+seo_description: "Commerce API reference: push your catalog, create orders and move them through their statuses, request payment links and match manual transfers over REST."
 section: api
 order: 14
 slug: api/commerce

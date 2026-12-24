@@ -1,6 +1,7 @@
 ---
 title: "أمان المفاتيح"
 description: "كيف تُخزَّن مفاتيح API في WABEK، وأفضل الممارسات لحمايتها وتدويرها."
+seo_description: "كيف تخزّن WABEK مفاتيح الـ API، وكيف تقيّد المفتاح بصلاحيات محددة، ولماذا لا يوضع في كود الواجهة، وكيف تدوّره دون توقف الخدمة."
 section: security
 order: 1
 slug: security/api-keys

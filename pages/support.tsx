@@ -40,7 +40,7 @@ interface Channel { icon: React.ElementType; tone: 'brand' | 'success' | 'violet
 
 export default function SupportPage() {
   const { t, lang, dir, locale } = useT(messages)
-  const { supportEmail, supportWhatsApp, isCustomDomain } = useWhiteLabel()
+  const { brandName, supportEmail, supportWhatsApp, isCustomDomain } = useWhiteLabel()
   const plans = usePublicPlans(useSeo().page?.plans as PublicPlan[] | null | undefined)
 
   // White-label domains use their own contact details; the platform's address is the default on its own domain.
@@ -99,7 +99,7 @@ export default function SupportPage() {
         active="/support"
         lang={lang}
         dir={dir}
-        hero={<PageHero eyebrow={t('support')} title={t('support_title')} subtitle={t('support_subtitle')} className="pb-28 sm:pb-32" />}
+        hero={<PageHero eyebrow={t('hero_eyebrow', { name: brandName || 'WABEK' })} title={t('support_title')} subtitle={t('support_subtitle')} className="pb-28 sm:pb-32" />}
       >
         {/* Channels */}
         <section className="relative mx-auto -mt-20 max-w-[1280px] px-4 sm:px-8">

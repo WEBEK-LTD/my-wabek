@@ -1,6 +1,7 @@
 ---
 title: "نماذج واتساب التفاعلية"
 description: "GET/POST /api/v1/whatsapp-flows — عرض نماذجك، وإرسال نموذج إلى عميل، وقراءة الإجابات."
+seo_description: "أرسل نماذج الحجز وطلب عروض الأسعار داخل واتساب من نظامك عبر /api/v1/whatsapp-flows، واعرض نماذجك المنشورة، واقرأ إجابات العملاء."
 section: api
 order: 42
 slug: api/whatsapp-flows

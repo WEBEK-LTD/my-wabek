@@ -1,6 +1,7 @@
 ---
 title: "مقالات قاعدة المعرفة"
 description: "GET /api/v1/kb/articles — عرض المقالات المنشورة في قاعدة المعرفة."
+seo_description: "اعرض مقالات قاعدة المعرفة المنشورة عبر GET /api/v1/kb/articles لتظهر الأسئلة الشائعة في موقعك أو تطبيقك، أو لمزامنتها مع أداة أخرى."
 section: api
 order: 20
 slug: api/kb-articles

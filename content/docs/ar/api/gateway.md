@@ -1,6 +1,7 @@
 ---
 title: "بوابة الرسائل (Gateway)"
 description: "GET/POST /api/gateway/whatsapp — بوابة إرسال بسيطة متوافقة مع إضافات مثل Digits لـ WordPress."
+seo_description: "بوابة بسيطة لإرسال رسائل واتساب من الإضافات التي تدعم بوابة مخصصة، مثل إضافة Digits لتسجيل الدخول في WordPress: المعاملات والإعداد والأمثلة."
 section: api
 order: 10
 slug: api/gateway

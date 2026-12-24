@@ -1,6 +1,7 @@
 ---
 title: "إرسال رسالة"
 description: "POST /api/v1/send — إرسال رسالة نصية أو رمز تحقق أو قالب معتمد إلى رقم واتساب."
+seo_description: "أرسل رسالة واتساب عبر POST /api/v1/send: نص أو قالب معتمد أو رمز تحقق. طريقة الإرسال تُختار تلقائيًا حسب نوع الرقم ونافذة الـ 24 ساعة."
 section: api
 order: 4
 slug: api/send-message

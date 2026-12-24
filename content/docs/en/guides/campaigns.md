@@ -1,6 +1,8 @@
 ---
 title: "Campaigns"
 description: "Create a bulk message campaign, choose the template and audience, schedule it, and track results."
+seo_title: "WhatsApp campaigns guide"
+seo_description: "Send a WhatsApp campaign step by step: choose the template and the audience, personalise it with variables, schedule it, and see what was sent, delivered or failed."
 section: guides
 order: 3
 slug: guides/campaigns

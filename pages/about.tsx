@@ -74,7 +74,7 @@ export default function AboutPage() {
       dir={dir}
       hero={
         <PageHero
-          eyebrow={tx('company_no_eyebrow')}
+          eyebrow={tx('hero_eyebrow')}
           title={tx('hero_title')}
           subtitle={tx('hero_sub')}
           actions={
@@ -232,14 +232,15 @@ export default function AboutPage() {
 
       {/* Contact */}
       <Section id="contact" title={tx('contact_label')} className="pt-4" narrow>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 lg:grid-cols-3">
           {[
             { label: tx('region_uk'), tel: '+447878704062', shown: '+44 7878 704062', wa: 'https://wa.me/447878704062' },
-            { label: tx('region_mena'), tel: '+905418477976', shown: '+90 541 847 79 76', wa: 'https://wa.me/905418477976' },
+            { label: tx('region_tr'), tel: '+905446731942', shown: '+90 544 673 19 42', wa: 'https://wa.me/905446731942' },
+            { label: tx('region_mena'), tel: '+201042560010', shown: '+20 104 256 0010', wa: 'https://wa.me/201042560010' },
           ].map(c => (
             <div key={c.tel} className="flex flex-col gap-2 rounded-card border border-line bg-surface p-6 shadow-card">
               <span className="text-xs font-semibold text-muted">{c.label}</span>
-              <a href={`tel:${c.tel}`} className="inline-flex items-center gap-2 text-lg font-bold" dir="ltr">
+              <a href={`tel:${c.tel}`} className="inline-flex w-fit items-center gap-2 whitespace-nowrap text-lg font-bold" dir="ltr">
                 <PhoneIcon className="h-5 w-5" aria-hidden="true" />{c.shown}
               </a>
               <a href={c.wa} {...ext} className="inline-flex w-fit items-center gap-1.5 text-sm font-semibold">

@@ -5,6 +5,7 @@ import { defineMessages } from '@/lib/i18n-local'
 export default defineMessages({
   en: {
     integrations: "Integrations",
+    hero_eyebrow: 'WhatsApp integrations',
     integ_title: "Connect WABEK to the tools you already use",
     integ_subtitle: "Store platforms, payments, carriers, accounting, more channels and no-code tools. Each one comes with a step-by-step guide.",
     integ_official: "Official app",
@@ -88,6 +89,7 @@ export default defineMessages({
   },
   ar: {
     integrations: "التكاملات",
+    hero_eyebrow: 'تكاملات واتساب',
     integ_title: "اربط WABEK بالأدوات التي تستخدمها اليوم",
     integ_subtitle: "منصات المتاجر، والمدفوعات، وشركات الشحن، والمحاسبة، وقنوات إضافية، وأدوات دون برمجة. ولكل منها دليل خطوة بخطوة.",
     integ_official: "تطبيق رسمي",
@@ -171,6 +173,7 @@ export default defineMessages({
   },
   fr: {
     integrations: "Intégrations",
+    hero_eyebrow: 'Intégrations WhatsApp',
     integ_title: "Connectez WABEK aux outils que vous utilisez déjà",
     integ_subtitle: "Boutiques en ligne, paiements, transporteurs, comptabilité, autres canaux et outils no-code. Chacun a son guide pas à pas.",
     integ_official: "App officielle",
@@ -254,6 +257,7 @@ export default defineMessages({
   },
   tr: {
     integrations: "Entegrasyonlar",
+    hero_eyebrow: 'WhatsApp entegrasyonları',
     integ_title: "WABEK'i zaten kullandığınız araçlara bağlayın",
     integ_subtitle: "Mağaza platformları, ödemeler, kargo firmaları, muhasebe, ek kanallar ve kodsuz araçlar. Her birinin adım adım rehberi var.",
     integ_official: "Resmi uygulama",

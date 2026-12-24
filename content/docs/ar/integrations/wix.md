@@ -1,6 +1,8 @@
 ---
 title: "Wix"
 description: "ربط متجر Wix بـ WABEK عبر تطبيق Wix أو عبر Wix Automations لإرسال إشعارات الطلبات."
+seo_title: "ربط متجر Wix مع واتساب"
+seo_description: "اربط متجر Wix مع واتساب عبر تطبيق WABEK أو عبر Wix Automations، وأرسل للعملاء إشعارات الطلبات تلقائيًا: الأحداث والمتغيرات والإعداد."
 section: integrations
 order: 3
 slug: integrations/wix

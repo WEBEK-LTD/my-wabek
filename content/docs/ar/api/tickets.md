@@ -1,6 +1,7 @@
 ---
 title: "تذاكر الدعم"
 description: "GET/POST /api/v1/tickets و GET/PATCH /api/v1/tickets/{id} — أنشئ تذاكر دعم العملاء وتابعها."
+seo_description: "أنشئ تذاكر الدعم من موقعك أو نظام طلباتك عبر /api/v1/tickets واقرأها وحدّثها، مع أهداف مستوى الخدمة والتصعيد التلقائي كأي تذكرة أخرى."
 section: api
 order: 20
 slug: api/tickets

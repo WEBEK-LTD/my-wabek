@@ -1,6 +1,7 @@
 ---
 title: "انقل بياناتك إلى WABEK"
 description: "استورد من HubSpot وZoho وPipedrive وSalesforce وBitrix24 وKommo وZoho Bigin وجهات اتصال Google ومحادثات واتساب — مع تشغيل تجريبي وتراجع — أو دع فريق WABEK ينقل كل شيء عنك."
+seo_description: "انتقل إلى WABEK من HubSpot أو Zoho أو Pipedrive أو Salesforce أو Bitrix24 أو Kommo، مع تشغيل تجريبي وتراجع، أو دع فريقنا ينقل بياناتك."
 section: guides
 order: 15
 slug: guides/migration

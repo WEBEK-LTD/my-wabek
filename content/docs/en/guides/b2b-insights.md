@@ -1,6 +1,8 @@
 ---
 title: "Companies, branches, custom objects and insights"
 description: "Group customers under companies, split your business into branches, track your own record types, and see churn risk, a revenue forecast, RFM segments, customer value and lead scores."
+seo_title: "Companies, branches and insights"
+seo_description: "Group customers under companies, split your business into branches, track your own record types, and see churn risk, sales forecasts and lead scores."
 section: guides
 order: 7
 slug: guides/b2b-insights

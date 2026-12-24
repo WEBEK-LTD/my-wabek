@@ -1,6 +1,7 @@
 ---
 title: "تكاليف المراسلة"
 description: "GET /api/v1/messaging-costs — تكلفة ميتا لكل رسالة قالب مُسلَّمة، لكل حملة وجهة اتصال."
+seo_description: "اعرف تكلفة كل رسالة قالب سلّمتها Meta عبر GET /api/v1/messaging-costs: حسب الفئة وبلد المستلم، ولكل حملة وجهة اتصال، من إيصالات التسليم نفسها."
 section: api
 order: 15
 slug: api/messaging-costs
