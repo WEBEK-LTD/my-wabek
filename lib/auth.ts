@@ -27,6 +27,8 @@ export function isJwtConfigured(): boolean {
 
 /** The one answer (HTTP 403) for the owner and the team of a suspended or deleted account, on requests and at sign-in. */
 export const ACCOUNT_SUSPENDED_ERROR = { error: 'Account suspended', code: 'account_suspended' } as const
+/** The answer (HTTP 403) for a team member whose place in the team is suspended or gone. */
+export const TEAM_ACCESS_ENDED_ERROR = { error: 'Team access revoked', code: 'team_access_revoked' } as const
 
 // Supabase signs its own access/anon/service tokens with SUPABASE_JWT_SECRET,
 // which may be our signing key (fallback above). Those tokens must never be
@@ -394,7 +396,7 @@ async function resolveAccount(u: UserRow, base: JWTPayload, ws: string | null): 
         return { ok: false, status: 503, error: 'Service unavailable' }
       }
       const m = memberships?.[0]
-      if (!m) return { ok: false, status: 403, error: 'Team access revoked' }
+      if (!m) return { ok: false, status: 403, ...TEAM_ACCESS_ENDED_ERROR }
       if (owner.row?.is_active === false) return { ok: false, status: 403, ...ACCOUNT_SUSPENDED_ERROR }
       const memberRole: MemberRole = (['admin', 'agent', 'viewer'] as const).includes(m.role) ? m.role : 'viewer'
       const memberPermissions = effectivePermissions(memberRole, (m as { permissions?: unknown }).permissions)

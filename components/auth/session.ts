@@ -24,6 +24,7 @@ export function describeAuthError(err: any): AuthErrorView {
   // Account governance (IP allow-list, SSO required).
   if (err.response.data?.code === 'ip_not_allowed') return { body: 'err_ip_blocked', tone: 'warning' }
   if (err.response.data?.code === 'sso_required') return { body: 'err_sso_required', tone: 'warning' }
+  if (err.response.data?.code === 'team_access_revoked') return QUERY_ERRORS.team_access_revoked
   if (/suspended/i.test(msg)) return { title: 'err_suspended_t', body: 'err_suspended_d', tone: 'danger' }
   const locked = msg.match(/locked\. Try again in (\d+)/i)
   if (locked) return { title: 'err_locked_t', body: 'err_locked_d', vars: { mins: Number(locked[1]) }, tone: 'warning' }
@@ -43,6 +44,7 @@ export function describeAuthError(err: any): AuthErrorView {
 
 const QUERY_ERRORS: Record<string, AuthErrorView> = {
   account_suspended: { title: 'err_suspended_t', body: 'err_suspended_d', tone: 'danger' },
+  team_access_revoked: { title: 'err_team_access_t', body: 'err_team_access_d', tone: 'danger' },
   server_error: { body: 'err_generic', tone: 'danger' },
   invalid_link: { body: 'err_magic', tone: 'danger' },
   oauth_unverified: { title: 'err_oauth_unverified_t', body: 'err_oauth_unverified', tone: 'warning' },

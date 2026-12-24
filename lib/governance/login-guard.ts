@@ -3,8 +3,9 @@
 // suspended account, and the governance settings (#101), which are no-ops
 // unless the account owner turned them on.
 import type { NextApiRequest } from 'next'
-import { ACCOUNT_SUSPENDED_ERROR } from '../auth'
+import { ACCOUNT_SUSPENDED_ERROR, TEAM_ACCESS_ENDED_ERROR } from '../auth'
 import { isAccountSuspended } from '../account-state'
+import { supabaseAdmin } from '../supabase'
 import { govSettings } from './settings'
 import { ipAllowed } from './ip'
 import { IP_BLOCKED_ERROR, requestIp } from './guard'
@@ -21,6 +22,9 @@ export const SSO_REQUIRED_ERROR = {
  * null → the sign-in may continue. Otherwise the response to send:
  *   403 account_suspended — a team member of a suspended or deleted account
  *                        (the person's own login is checked before this)
+ *   403 team_access_revoked — a member whose place in the team is suspended:
+ *                        every request would be refused, and the browser would
+ *                        only show the empty sign-in form again
  *   403 ip_not_allowed — outside the account's IP allow-list
  *   403 sso_required   — a team member of an account that requires SSO
  *                        (password / Google / magic link refused; owners can
@@ -31,6 +35,13 @@ export async function signInGuard(req: NextApiRequest, user: GuardUser, method: 
   const isOwner = !user.sub_account_of
   if (!isOwner && await isAccountSuspended(ownerId, { fresh: true })) {
     return { status: 403, body: { ...ACCOUNT_SUSPENDED_ERROR } }
+  }
+  if (!isOwner) {
+    const { data, error } = await supabaseAdmin().from('team_members').select('id')
+      .eq('owner_id', ownerId).eq('user_id', user.id).eq('status', 'active').limit(1)
+    // A failed read refuses nobody here: every request asks again (lib/auth.ts).
+    if (error) console.error('[sign-in] membership lookup failed:', error.message)
+    else if (!data?.length) return { status: 403, body: { ...TEAM_ACCESS_ENDED_ERROR } }
   }
   let s
   try { s = await govSettings(ownerId) } catch { return null }

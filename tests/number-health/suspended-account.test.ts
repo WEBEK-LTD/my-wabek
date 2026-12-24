@@ -51,6 +51,7 @@ test('sign-in: the owner and the team are refused with the same answer', async (
   const password_hash = await hashPassword('correct horse')
   const owner = user({ password_hash })
   const member = user({ password_hash, sub_account_of: owner.id })
+  tables.team_members.push({ id: randomUUID(), owner_id: owner.id, user_id: member.id, status: 'active', role: 'agent', permissions: null })
   const signIn = (u: Row, password = 'correct horse') => call('auth/login', { body: { email: u.email, password } })
   assert.equal((await signIn(member)).code, 200)
   owner.is_active = false

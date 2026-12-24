@@ -58,7 +58,7 @@ export default function Login() {
         pendingLogin.email = email.trim().toLowerCase()
         pendingLogin.password = password
         router.push({ pathname: '/verify', params: { userId: e.data.userId, purpose: 'registration', method: 'email', email: typeof e.data.email === 'string' ? e.data.email : '', sent: e.data.codeSent === false ? '0' : '1' } })
-      } else if (e instanceof ApiError && e.status === 403) setError(t('err_suspended'))
+      } else if (e instanceof ApiError && e.status === 403 && e.code !== 'team_access_revoked') setError(t('err_suspended'))
       else setError(errText(e))
     } finally {
       setBusy(false)

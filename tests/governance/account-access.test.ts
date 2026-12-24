@@ -88,6 +88,19 @@ test('a suspended account: its team gets the owner\'s answer on every request an
   for (const method of ['password', 'sso'] as const) assert.deepEqual(await signInGuard(req(null), m as never, method), { status: 403, body: SUSPENDED })
 })
 
+test('a suspended team member is told why, on every request and at sign-in, until the owner lets them back in', async () => {
+  const o = user()
+  const { m, link } = member(o)
+  const { signInGuard } = await import('../../lib/governance/login-guard')
+  const ENDED = { error: 'Team access revoked', code: 'team_access_revoked' }
+  link.status = 'suspended'
+  assert.deepEqual(await auth.getAuthUser(req(await sign(m))), { ok: false, status: 403, ...ENDED })
+  for (const method of ['password', 'sso'] as const) assert.deepEqual(await signInGuard(req(null), m as never, method), { status: 403, body: ENDED })
+  assert.equal(await signInGuard(req(null), o as never), null)
+  link.status = 'active'
+  assert.equal(await signInGuard(req(null), m as never), null)
+})
+
 test('API keys rest while the member who made them is suspended', async () => {
   const o = user()
   const { m, link } = member(o)

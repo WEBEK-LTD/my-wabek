@@ -57,7 +57,8 @@ export function useAuth({ required = true, adminOnly = false } = {}) {
       return
     }
     if (required && !user) {
-      router.replace(`/auth/login?redirect=${encodeURIComponent(router.asPath)}`)
+      const { blocked } = useAuthStore.getState()
+      router.replace(blocked ? `/auth/login?error=${blocked}` : `/auth/login?redirect=${encodeURIComponent(router.asPath)}`)
       return
     }
     if (adminOnly && user && user.role !== 'admin') {
