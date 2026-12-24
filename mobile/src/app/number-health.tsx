@@ -13,6 +13,8 @@ import { Badge, Btn, Card, Empty, Loader, Ltr, Screen, SectionTitle, T, TopBar, 
 import { CardTitle, GateView, InfoRow, useRunner } from '@/components/CrmKit'
 import { Guard, Meter, Row } from '@/components/ops/OpsKit'
 
+const ALERTS = ['quality_drop', 'flagged', 'unflagged', 'restricted', 'limit_near', 'tier_down', 'tier_up', 'web_score', 'budget_near', 'budget_reached', 'account_event']
+
 export default function NumberHealth() {
   const o = useOpsT()
   return (
@@ -58,7 +60,7 @@ function Body() {
           <SectionTitle>{unread.length ? o('nh_alerts_unread', { n: fmtNumber(unread.length) }) : o('nh_alerts')}</SectionTitle>
           <Card padded={false} style={{ overflow: 'hidden' }}>
             {d.alerts.slice(0, 15).map((a, i, arr) => (
-              <Row key={a.id} icon="alert" tone={severityTone(a.severity)} title={o(`nh_alert_${a.kind}` as OpsKey) || a.kind}
+              <Row key={a.id} icon="alert" tone={severityTone(a.severity)} title={o(`nh_alert_${ALERTS.includes(a.kind) ? a.kind : 'other'}` as OpsKey)}
                 subtitle={d.numbers.find(n => n.id === a.instance_id)?.name || null} meta={fmtRelative(a.created_at)}
                 right={!a.read_at ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: C.dangerDot }} /> : null}
                 last={i === arr.length - 1} />

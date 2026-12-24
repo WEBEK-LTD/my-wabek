@@ -10,6 +10,7 @@ import { LoadError } from '@/components/analytics/LoadError'
 import { CommerceGate, ProductThumb, apiErr, useMoney } from '@/components/commerce/shared'
 import { ProductPicker, type PickedProduct } from '@/components/commerce/ProductPicker'
 import { useT } from '@/lib/i18n-local'
+import { cn } from '@/components/ui/utils'
 import messages from '@/locales/dashboard/commerce/misc'
 import common from '@/locales/dashboard/commerce/common'
 import { phoneText } from '@/lib/channels/phone-display'
@@ -44,7 +45,7 @@ export default function PriceListsPage() {
               : (
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                   {data.price_lists.map(l => (
-                    <Card key={l.id} interactive={canEdit} className={l.is_active ? 'cursor-pointer' : 'cursor-pointer opacity-60'} onClick={() => canEdit && setEditing(l)}>
+                    <Card key={l.id} interactive={canEdit} className={cn(canEdit && 'cursor-pointer', !l.is_active && 'opacity-60')} onClick={() => canEdit && setEditing(l)}>
                       <div className="flex items-start justify-between gap-3">
                         <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-chip text-brand-ink"><TagIcon className="h-5 w-5" aria-hidden="true" /></span>
                         <Badge tone={TYPE_TONE[l.customer_type] || 'neutral'}>{typeLabel(l.customer_type)}</Badge>
