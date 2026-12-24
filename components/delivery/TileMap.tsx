@@ -43,7 +43,7 @@ const TONE: Record<NonNullable<MapPoint['tone']>, string> = {
   warning: 'bg-warning text-surface',
   neutral: 'bg-surface-3 text-ink',
   courier: 'bg-[#04282C] text-white ring-2 ring-brand-teal',
-  store: 'bg-violet text-white',
+  store: 'bg-violet text-surface',
 }
 
 export function TileMap({ points, className, height = 320, attribution = '© OpenStreetMap', ariaLabel }: {

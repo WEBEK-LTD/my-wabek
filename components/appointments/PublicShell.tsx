@@ -8,18 +8,14 @@ import { Button, Card, Skeleton, cn } from '@/components/ui'
 import { useT, localeFor } from '@/lib/i18n-local'
 import { LANGUAGES, isLangChosen, isLangCode, rememberLangChosen, setStoredLang, whenLangLoaded } from '@/lib/i18n'
 import messages from '@/locales/public/appointments'
+import { inkOn } from '@/lib/portal/core'
 
 export interface PublicBusiness { name?: string | null; logo_url?: string | null; brand_color?: string | null; timezone?: string | null }
 
 const HEX = /^#[0-9a-fA-F]{6}$/
 
 /** Dark or white text on a hex background (WCAG relative luminance). */
-export function onColor(hex: string): string {
-  if (!HEX.test(hex)) return '#04282C'
-  const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
-  const L = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
-  return L > 0.36 ? '#04282C' : '#FFFFFF'
-}
+export const onColor = inkOn
 
 export function accentVars(color?: string | null): React.CSSProperties {
   const c = color && HEX.test(color) ? color : '#12B5BE'

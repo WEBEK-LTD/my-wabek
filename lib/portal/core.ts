@@ -264,5 +264,6 @@ export function inkOn(hex: string): '#04282C' | '#FFFFFF' {
     return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
   })
   const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
-  return lum > 0.4 ? '#04282C' : '#FFFFFF'
+  // White needs at least 3:1 (bold button text); above this the dark ink reads better.
+  return lum > 0.3 ? '#04282C' : '#FFFFFF'
 }

@@ -10,6 +10,7 @@ import { translate } from '@/lib/i18n-local'
 import { waLink, type Block, type FormField, type PageTheme } from '@/lib/journeys/landing-blocks'
 import { toLatinDigits } from '@/lib/bot-text'
 import messages from '@/locales/public/landing'
+import { inkOn } from '@/lib/portal/core'
 
 export interface ViewProduct { id: string; name: string; price: number; currency: string; image_url: string | null; product_url: string | null }
 export interface ViewReview { id: string; author: string; rating: number; text: string }
@@ -34,14 +35,9 @@ function hexToRgb(hex: string): [number, number, number] {
   const m = hex.replace('#', '')
   return [parseInt(m.slice(0, 2), 16), parseInt(m.slice(2, 4), 16), parseInt(m.slice(4, 6), 16)]
 }
-const luminance = ([r, g, b]: [number, number, number]) => {
-  const c = [r, g, b].map(v => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 })
-  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
-}
-
 export function themeVars(theme: PageTheme): React.CSSProperties {
   const rgb = hexToRgb(theme.color)
-  const onAccent = luminance(rgb) > 0.45 ? '#0B1F21' : '#FFFFFF'
+  const onAccent = inkOn(theme.color)
   const dark = theme.background === 'dark'
   const bg = dark ? '#0B1A1C' : theme.background === 'tint' ? `rgba(${rgb.join(',')},0.08)` : '#F5F8F8'
   return {
@@ -89,7 +85,7 @@ export function PageView({ page, mode, onClick, onLead }: {
   const placeholder = (text: string) => mode === 'preview' ? <p className="rounded-[var(--pg-radius)] border border-dashed border-[var(--pg-border)] p-4 text-center text-sm text-[var(--pg-muted)]">{text}</p> : null
 
   return (
-    <div dir={dir} lang={lang} style={vars} className="min-h-full bg-[var(--pg-bg)] text-[var(--pg-text)]">
+    <div dir={dir} lang={lang} style={vars} className={`${mode === 'live' ? 'min-h-screen' : 'min-h-full'} bg-[var(--pg-bg)] text-[var(--pg-text)] [&_h1]:text-inherit [&_h2]:text-inherit`}>
       <main className={`mx-auto flex w-full flex-col gap-5 px-4 ${compact ? 'py-6' : 'py-8 sm:py-12'} ${narrow ? 'max-w-md' : 'max-w-2xl'}`}>
         {page.blocks.map(b => {
           switch (b.type) {
@@ -219,7 +215,7 @@ export function PageView({ page, mode, onClick, onLead }: {
           }
         })}
         <footer className="pt-4 text-center text-xs text-[var(--pg-muted)]">
-          <a href="https://waabek.com" target="_blank" rel="noopener noreferrer" className="hover:underline">{t('powered')}</a>
+          <a href="https://waabek.com" target="_blank" rel="noopener noreferrer" className="text-inherit hover:underline">{t('powered')}</a>
         </footer>
       </main>
     </div>

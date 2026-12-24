@@ -64,7 +64,7 @@ export default function TrackDeliveryPage() {
             <div className="mt-3 flex justify-center">
               {st === 'delivered' ? <CheckCircleIcon className="h-12 w-12 text-success" aria-hidden="true" /> : st === 'failed' || st === 'cancelled' ? <XCircleIcon className="h-12 w-12 text-muted" aria-hidden="true" /> : <TruckIcon className={cn('h-12 w-12', st === 'on_the_way' ? '' : 'text-[var(--accent)]')} aria-hidden="true" />}
             </div>
-            <h1 className="mt-2 text-2xl font-bold" aria-live="polite">{t(`t_${data.status}`)}</h1>
+            <h1 className="mt-2 text-2xl font-bold text-inherit" aria-live="polite">{t(`t_${data.status}`)}</h1>
             {st === 'delivered' && <p className="mt-1 text-sm text-muted">{t('t_delivered_desc')}</p>}
             {st === 'failed' && <p className="mt-1 text-sm text-muted">{t('t_failed_desc')}</p>}
             {data.eta_at && !final && (

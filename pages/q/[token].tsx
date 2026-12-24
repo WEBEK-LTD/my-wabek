@@ -4,6 +4,7 @@ import axios from 'axios'
 import { ArrowDownTrayIcon, CheckCircleIcon, ClockIcon, DocumentTextIcon, ExclamationTriangleIcon, XCircleIcon } from '@heroicons/react/24/outline'
 import { Button, Field, Input, Modal, Skeleton, Textarea, cn } from '@/components/ui'
 import { PublicShell, usePublicT, type PublicBrand, type PublicLang } from '@/components/growth/PublicShell'
+import { inkOn } from '@/lib/portal/core'
 
 interface PublicQuote {
   number: string; title: string | null; language: PublicLang; currency: string
@@ -190,7 +191,7 @@ export default function PublicQuotePage() {
               <div className="flex justify-between"><dt className="text-muted">{t('subtotal')}</dt><dd className="tabular">{money(q.subtotal, q.currency)}</dd></div>
               {q.discount_total > 0 && <div className="flex justify-between"><dt className="text-muted">{t('discount')}{q.discount_type === 'percent' ? ` (${num(q.discount_value)}%)` : ''}</dt><dd className="tabular">{money(-q.discount_total, q.currency)}</dd></div>}
               {q.tax_total > 0 && <div className="flex justify-between"><dt className="text-muted">{t('tax')}</dt><dd className="tabular">{money(q.tax_total, q.currency)}</dd></div>}
-              <div className="mt-1 flex items-baseline justify-between rounded-xl px-3 py-2.5 text-white" style={{ background: color }}>
+              <div className="mt-1 flex items-baseline justify-between rounded-xl px-3 py-2.5" style={{ background: color, color: inkOn(color) }}>
                 <dt className="font-semibold">{t('total')}</dt><dd className="tabular text-xl font-bold">{money(q.total, q.currency)}</dd>
               </div>
             </dl>
@@ -210,7 +211,7 @@ export default function PublicQuotePage() {
           {open && !done && (
             <div className="flex flex-col-reverse gap-3 sm:flex-row">
               <Button variant="ghost" onClick={() => { setError(''); setDialog('decline') }}>{t('decline')}</Button>
-              <Button size="lg" icon={CheckCircleIcon} onClick={() => { setError(''); setDialog('accept') }} className="border-0 text-white" style={{ background: color }}>{t('accept')}</Button>
+              <Button size="lg" icon={CheckCircleIcon} onClick={() => { setError(''); setDialog('accept') }} className="border-0" style={{ background: color, color: inkOn(color) }}>{t('accept')}</Button>
             </div>
           )}
         </div>

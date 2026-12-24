@@ -60,7 +60,7 @@ export default function EventTicketPage() {
         <Card padding="none" className="overflow-hidden rounded-hero">
           <div className="bg-[var(--accent)] px-6 py-5 text-[var(--on-accent)]">
             <p className="text-[13px] font-medium uppercase tracking-[0.14em] opacity-85">{t('t_title')}</p>
-            <h1 className="mt-1 text-xl font-bold leading-snug">{event.title}</h1>
+            <h1 className="mt-1 text-xl font-bold leading-snug text-inherit">{event.title}</h1>
           </div>
           <div className="flex flex-col items-center gap-4 px-6 py-7">
             {valid && origin ? (

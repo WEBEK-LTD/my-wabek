@@ -5,6 +5,7 @@ import { ArrowTopRightOnSquareIcon, CheckCircleIcon, StarIcon as StarOutline } f
 import { StarIcon } from '@heroicons/react/20/solid'
 import { Button, Skeleton, Textarea, cn } from '@/components/ui'
 import { PublicShell, usePublicT, type PublicBrand, type PublicLang } from '@/components/growth/PublicShell'
+import { inkOn } from '@/lib/portal/core'
 
 interface Data { brand: PublicBrand; language: string; name: string | null; rating: number | null; feedback_sent: boolean; route: 'google' | 'feedback' | null; google_url: string | null }
 const LANGS = ['en', 'ar', 'fr', 'tr']
@@ -94,7 +95,7 @@ export default function ReviewRequestPage() {
             <CheckCircleIcon className="mx-auto h-14 w-14" style={{ color }} aria-hidden="true" />
             <h1 className="mt-3 text-2xl font-bold text-ink">{data.name ? t('review_thanks', { name: data.name.split(' ')[0] }) : t('review_thanks_plain')}</h1>
             <p className="mt-2 text-sm text-muted">{t('review_google')}</p>
-            <Button size="lg" iconEnd={ArrowTopRightOnSquareIcon} onClick={goGoogle} className="mt-6 border-0 text-white" style={{ background: color }}>{t('review_google_btn')}</Button>
+            <Button size="lg" iconEnd={ArrowTopRightOnSquareIcon} onClick={goGoogle} className="mt-6 border-0" style={{ background: color, color: inkOn(color) }}>{t('review_google_btn')}</Button>
           </>
         ) : sent ? (
           <>
@@ -107,7 +108,7 @@ export default function ReviewRequestPage() {
             <h1 className="text-xl font-bold text-ink">{t('review_sorry')}</h1>
             <p className="mt-1 text-sm text-muted">{t('review_tell')}</p>
             <Textarea rows={5} className="mt-4" maxLength={2000} value={feedback} placeholder={t('review_feedback_ph')} aria-label={t('review_feedback_ph')} onChange={e => setFeedback(e.target.value)} />
-            <Button fullWidth size="lg" className={cn('mt-4 border-0 text-white')} style={{ background: color }} loading={busy} disabled={!feedback.trim()} onClick={sendFeedback}>{t('review_send')}</Button>
+            <Button fullWidth size="lg" className={cn('mt-4 border-0')} style={{ background: color, color: inkOn(color) }} loading={busy} disabled={!feedback.trim()} onClick={sendFeedback}>{t('review_send')}</Button>
             {error && <p className="mt-3 text-center text-sm text-danger" role="alert">{t('error')}</p>}
             {googleUrl && <p className="mt-4 text-center"><button type="button" onClick={goGoogle} className="text-xs text-muted underline-offset-2 hover:underline">{t('review_still_google')}</button></p>}
           </div>

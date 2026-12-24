@@ -8,6 +8,7 @@ import { BuildingStorefrontIcon } from '@heroicons/react/24/outline'
 import { translate, localeFor } from '@/lib/i18n-local'
 import { currencyDecimals } from '@/lib/commerce/money'
 import messages from '@/locales/public/growth'
+import { inkOn } from '@/lib/portal/core'
 
 export interface PublicBrand { company: string; logo_url: string; color: string; address?: string; phone?: string; email?: string; website?: string; footer?: string; hide_powered_by?: boolean }
 export type PublicLang = 'en' | 'ar' | 'fr' | 'tr'
@@ -55,7 +56,7 @@ export function PublicShell({ brand, lang, title, children }: { brand: PublicBra
             // eslint-disable-next-line @next/next/no-img-element
             <img src={brand.logo_url} alt={brand.company} className="h-10 max-w-[160px] object-contain" onError={() => setLogoOk(false)} />
           ) : (
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl text-white" style={{ background: color }}><BuildingStorefrontIcon className="h-5 w-5" aria-hidden="true" /></span>
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl" style={{ background: color, color: inkOn(color) }}><BuildingStorefrontIcon className="h-5 w-5" aria-hidden="true" /></span>
           )}
           {brand?.company && <span className="truncate text-lg font-bold text-ink">{brand.company}</span>}
         </header>

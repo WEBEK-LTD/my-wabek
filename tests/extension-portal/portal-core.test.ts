@@ -107,4 +107,9 @@ test('tokens and cookie', () => {
 test('readable ink on brand colour', () => {
   assert.equal(inkOn('#FFFFFF'), '#04282C')
   assert.equal(inkOn('#111111'), '#FFFFFF')
+  // The default teal and WhatsApp green are too light for white text (2.5:1 and 2:1).
+  assert.equal(inkOn('#12B5BE'), '#04282C')
+  assert.equal(inkOn('#25D366'), '#04282C')
+  assert.equal(inkOn('#0B8A92'), '#FFFFFF')
+  assert.equal(inkOn('#2563EB'), '#FFFFFF')
 })
