@@ -223,14 +223,45 @@ async function postBody(url: string, headers: Record<string, string>, body: Form
   } finally { clearTimeout(t) }
 }
 
-export async function sendEmail(c: EmailProviderConfig, m: OutgoingEmail): Promise<SendResult> {
+type SmtpTransport = { sendMail: (m: Record<string, unknown>) => Promise<{ messageId?: string }>; close: () => void }
+
+/** `pool`: connections kept open for several emails (0 = one email, then closed). */
+async function openSmtp(s: NonNullable<EmailProviderConfig['smtp']>, timeoutMs: number, pool: number): Promise<SmtpTransport> {
+  const nodemailer = (await import('nodemailer')).default
+  return nodemailer.createTransport({
+    host: s.host, port: s.port, secure: s.secure, auth: { user: s.user, pass: s.pass },
+    connectionTimeout: timeoutMs, greetingTimeout: Math.min(timeoutMs, 10000), socketTimeout: Math.round(timeoutMs * 4 / 3),
+    ...(pool ? { pool: true, maxConnections: pool, maxMessages: 200 } : {}),
+  } as never) as unknown as SmtpTransport
+}
+
+/** Emails that a mail server / provider API takes at the same time. */
+export const sendLanes = (p: EmailProvider) => (p === 'smtp' ? 3 : 5)
+
+/**
+ * For many emails in a row: a mail server gets a few connections that stay
+ * open (one login per email is slow, and mailboxes lock after many logins).
+ */
+export function openMailer(c: EmailProviderConfig, opts: { timeoutMs?: number } = {}): { send: (m: OutgoingEmail, fromName?: string | null) => Promise<SendResult>; close: () => void } {
+  let smtp: Promise<SmtpTransport> | null = null
+  return {
+    send: (m, fromName) => sendEmail(fromName ? { ...c, from_name: fromName } : c, m, {
+      timeoutMs: opts.timeoutMs,
+      smtp: () => (smtp ||= openSmtp(c.smtp!, opts.timeoutMs || 15000, sendLanes('smtp'))),
+    }),
+    close: () => { void smtp?.then(t => t.close()).catch(() => {}) },
+  }
+}
+
+export async function sendEmail(c: EmailProviderConfig, m: OutgoingEmail, opts: { timeoutMs?: number; smtp?: () => Promise<SmtpTransport> } = {}): Promise<SendResult> {
+  const ms = opts.timeoutMs || 15000
   if (!isEmail(m.to)) return { ok: false, error: 'invalid_recipient', permanent: true }
   try {
     switch (c.provider) {
       case 'sendgrid': {
         if (!c.sendgrid?.api_key) return { ok: false, error: 'not_configured', permanent: true }
         const r = await postJson('https://api.sendgrid.com/v3/mail/send',
-          { Authorization: `Bearer ${c.sendgrid.api_key}`, 'Content-Type': 'application/json' }, JSON.stringify(sendgridBody(c, m)))
+          { Authorization: `Bearer ${c.sendgrid.api_key}`, 'Content-Type': 'application/json' }, JSON.stringify(sendgridBody(c, m)), ms)
         if (r.status >= 200 && r.status < 300) return { ok: true, providerMessageId: r.headers.get('x-message-id') }
         return { ok: false, error: `sendgrid_${r.status}`, permanent: permanentStatus(r.status) }
       }
@@ -242,7 +273,7 @@ export async function sendEmail(c: EmailProviderConfig, m: OutgoingEmail): Promi
         const url = `https://${host}/v3/${encodeURIComponent(g.domain)}/messages`
         const r = m.attachments?.length
           ? await postBody(url, { Authorization: auth }, mailgunMultipart(c, m), 30000)
-          : await postJson(url, { Authorization: auth, 'Content-Type': 'application/x-www-form-urlencoded' }, mailgunForm(c, m).toString())
+          : await postJson(url, { Authorization: auth, 'Content-Type': 'application/x-www-form-urlencoded' }, mailgunForm(c, m).toString(), ms)
         if (r.status >= 200 && r.status < 300) {
           let id: string | null = null
           try { id = String(JSON.parse(r.text)?.id || '').replace(/^<|>$/g, '') || null } catch { /* id is optional */ }
@@ -259,7 +290,7 @@ export async function sendEmail(c: EmailProviderConfig, m: OutgoingEmail): Promi
         const sig = sigV4({ method: 'POST', host, path, region: s.region, service: 'ses', body, accessKeyId: s.access_key_id, secretAccessKey: s.secret_access_key })
         const r = await postJson(`https://${host}${path}`, {
           'Content-Type': 'application/json', 'X-Amz-Date': sig.amzDate, Authorization: sig.authorization,
-        }, body)
+        }, body, ms)
         if (r.status >= 200 && r.status < 300) {
           let id: string | null = null
           try { id = JSON.parse(r.text)?.MessageId || null } catch { /* optional */ }
@@ -272,32 +303,30 @@ export async function sendEmail(c: EmailProviderConfig, m: OutgoingEmail): Promi
         if (!s?.host || !s.user || !s.pass) return { ok: false, error: 'not_configured', permanent: true }
         // The host is typed by the account: never let it reach our private network.
         try { await assertPublicUrl(`https://${s.host}`) } catch { return { ok: false, error: 'smtp_host_not_allowed', permanent: true } }
-        const nodemailer = (await import('nodemailer')).default
-        const transport = nodemailer.createTransport({
-          host: s.host, port: s.port, secure: s.secure, auth: { user: s.user, pass: s.pass },
-          connectionTimeout: 15000, greetingTimeout: 10000, socketTimeout: 20000,
-        })
+        const transport = opts.smtp ? await opts.smtp() : await openSmtp(s, ms, 0)
         const reply = m.replyTo || c.reply_to
-        const info = await transport.sendMail({
-          from: formatAddress(c.from_email, c.from_name),
-          to: formatAddress(m.to, m.toName),
-          subject: cleanHeader(m.subject),
-          ...(m.text ? { text: m.text } : {}),
-          ...(m.html ? { html: m.html } : {}),
-          ...(reply ? { replyTo: reply } : {}),
-          headers: Object.fromEntries(Object.entries(m.headers || {}).map(([k, v]) => [k, cleanHeader(v)])),
-          ...(m.attachments?.length ? { attachments: m.attachments.map(a => ({ filename: attachmentName(a.filename), content: a.content, contentType: a.contentType })) } : {}),
-        })
-        transport.close()
-        return { ok: true, providerMessageId: String(info?.messageId || '').replace(/^<|>$/g, '') || null }
+        try {
+          const info = await transport.sendMail({
+            from: formatAddress(c.from_email, c.from_name),
+            to: formatAddress(m.to, m.toName),
+            subject: cleanHeader(m.subject),
+            ...(m.text ? { text: m.text } : {}),
+            ...(m.html ? { html: m.html } : {}),
+            ...(reply ? { replyTo: reply } : {}),
+            headers: Object.fromEntries(Object.entries(m.headers || {}).map(([k, v]) => [k, cleanHeader(v)])),
+            ...(m.attachments?.length ? { attachments: m.attachments.map(a => ({ filename: attachmentName(a.filename), content: a.content, contentType: a.contentType })) } : {}),
+          })
+          return { ok: true, providerMessageId: String(info?.messageId || '').replace(/^<|>$/g, '') || null }
+        } finally { if (!opts.smtp) transport.close() }
       }
     }
     return { ok: false, error: 'provider', permanent: true }
   } catch (e) {
     const msg = (e as { responseCode?: number; message?: string })
     const code = typeof msg.responseCode === 'number' ? msg.responseCode : 0
-    // SMTP 55x = mailbox / policy rejection (do not retry); 4xx / network = retry later.
-    return { ok: false, error: (msg.message || 'send_failed').slice(0, 200), permanent: code >= 550 && code < 560 }
+    // SMTP 55x = mailbox / policy rejection, 53x = login refused (do not retry); 4xx / network = retry later.
+    const login = code === 530 || code === 534 || code === 535 || (e as { code?: string })?.code === 'EAUTH' && !(code >= 400 && code < 500)
+    return { ok: false, error: (e as Error)?.name === 'AbortError' ? 'provider_timeout' : (msg.message || 'send_failed').slice(0, 200), permanent: login || (code >= 550 && code < 560) }
   }
 }
 

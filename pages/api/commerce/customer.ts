@@ -6,6 +6,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess } from '@/lib/auth'
 import { getCommerceAccess } from '@/lib/commerce/access'
 import { allow, isUuid, q, sendError } from '@/lib/commerce/api'
+import { applyAccess, recordAccess, recordVisible } from '@/lib/governance/scope'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!allow(req, res, ['GET'])) return
@@ -15,17 +16,24 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!access.commerce) return res.status(200).json({ enabled: false })
   const db = supabaseAdmin()
   try {
+    const seen = await recordAccess(user)
     let contactId = isUuid(q(req, 'contact_id')) ? q(req, 'contact_id') : null
     let phone = q(req, 'phone').replace(/\D/g, '')
     if (contactId) {
       const { data: ct } = await db.from('contacts').select('phone').eq('id', contactId).eq('user_id', user.userId).maybeSingle()
-      if (!ct) return res.status(404).json({ error: 'Contact not found' })
+      if (!ct || !(await recordVisible(seen, 'contact', contactId))) return res.status(404).json({ error: 'Contact not found' })
       phone = String(ct.phone || '').replace(/\D/g, '') || phone
     }
     if (!contactId && phone.length < 7) return res.status(400).json({ error: 'contact_id or phone required' })
+    // By phone only: recurring orders and alerts belong to the customer with this number.
+    let open = true
+    if (!contactId && seen.limited) {
+      const { data: ct } = await db.from('contacts').select('id').eq('user_id', user.userId).in('phone', [phone, `+${phone}`]).limit(1)
+      open = await recordVisible(seen, 'contact', ct?.[0]?.id)
+    }
     const ors = contactId ? `contact_id.eq.${contactId},customer_phone.eq.${phone}` : `customer_phone.eq.${phone}`
     const [orders, subs, alerts, pl] = await Promise.all([
-      db.from('commerce_orders').select('id, number, status, payment_status, total, currency, created_at, approval_status').eq('user_id', user.userId).or(ors).order('created_at', { ascending: false }).limit(5),
+      applyAccess(db.from('commerce_orders').select('id, number, status, payment_status, total, currency, created_at, approval_status').eq('user_id', user.userId).or(ors), seen, 'order').order('created_at', { ascending: false }).limit(5),
       db.from('commerce_subscriptions').select('id, status, next_run_on, interval_unit, interval_count, items').eq('user_id', user.userId).eq('customer_phone', phone).neq('status', 'cancelled').limit(5),
       db.from('commerce_stock_alerts').select('id, kind, product_id, created_at').eq('user_id', user.userId).eq('phone', phone).eq('status', 'waiting').limit(10),
       contactId && access.priceLists ? db.from('commerce_customer_price_lists').select('price_list_id').eq('user_id', user.userId).eq('contact_id', contactId).maybeSingle() : Promise.resolve({ data: null }),
@@ -39,7 +47,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { data: products } = productIds.length ? await db.from('commerce_products').select('id, name').in('id', productIds) : { data: [] }
     return res.status(200).json({
       enabled: true, price_lists: access.priceLists, phone,
-      orders: orders.data || [], subscriptions: subs.data || [], alerts: alerts.data || [], products: products || [], price_list: priceList,
+      orders: orders.data || [], subscriptions: open ? subs.data || [] : [], alerts: open ? alerts.data || [] : [], products: products || [], price_list: priceList,
     })
   } catch (e) { return sendError(res, e, 'customer') }
 }

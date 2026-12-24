@@ -54,15 +54,23 @@ export function qboStatus(inv: any): InvoicePaymentStatus { // eslint-disable-li
 }
 
 function mapInvoice(inv: any): InvoiceResult { // eslint-disable-line @typescript-eslint/no-explicit-any
-  return { externalId: str(inv?.Id), number: str(inv?.DocNumber) || undefined, status: qboStatus(inv), raw: inv }
+  return { externalId: str(inv?.Id), number: str(inv?.DocNumber) || undefined, status: qboStatus(inv), total: Number(inv?.TotalAmt) || undefined, raw: inv }
 }
 
-function toCustomer(c: any): NormalizedCustomer { // eslint-disable-line @typescript-eslint/no-explicit-any
+function toCustomer(c: any, cc?: string): NormalizedCustomer { // eslint-disable-line @typescript-eslint/no-explicit-any
   return {
     externalId: str(c.Id), name: str(c.DisplayName), firstName: str(c.GivenName) || undefined, lastName: str(c.FamilyName) || undefined,
-    phone: normalizePhone(c.Mobile?.FreeFormNumber || c.PrimaryPhone?.FreeFormNumber), email: str(c.PrimaryEmailAddr?.Address) || undefined,
+    phone: normalizePhone(c.Mobile?.FreeFormNumber || c.PrimaryPhone?.FreeFormNumber, cc), email: str(c.PrimaryEmailAddr?.Address) || undefined,
     updatedAt: str(c.MetaData?.LastUpdatedTime) || undefined,
   }
+}
+
+/** The customer of this name there is ours unless its number or address says that it is somebody else. */
+function sameCustomer(there: any, c: NormalizedCustomer): boolean { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const phones = [there.Mobile, there.PrimaryPhone, there.AlternatePhone].map(p => str(p?.FreeFormNumber).replace(/\D/g, '')).filter(Boolean)
+  const mail = str(there.PrimaryEmailAddr?.Address).toLowerCase()
+  if (c.phone && phones.length) return phones.some(p => p.endsWith(c.phone.slice(-9)))
+  return !(c.email && mail) || mail === c.email.toLowerCase()
 }
 
 export const connector: AccountingConnector = {
@@ -76,30 +84,41 @@ export const connector: AccountingConnector = {
     const start = Number(cursor) || 1
     const res = await query<{ Customer?: unknown[] }>(ctx, `select * from Customer STARTPOSITION ${start} MAXRESULTS 100`)
     const list = res.Customer || []
-    return { items: list.map(toCustomer), next: list.length >= 100 ? String(start + 100) : null }
+    return { items: list.map(c => toCustomer(c, ctx.countryCode)), next: list.length >= 100 ? String(start + 100) : null }
   },
 
-  async upsertCustomer(ctx, c) {
-    if (c.email) {
-      const res = await query<{ Customer?: any[] }>(ctx, `select Id from Customer where PrimaryEmailAddr = '${q(c.email)}'`) // eslint-disable-line @typescript-eslint/no-explicit-any
-      if (res.Customer?.[0]?.Id) return { externalId: str(res.Customer[0].Id) }
+  async upsertCustomer(ctx, c, known) {
+    const find = async (field: 'Id' | 'PrimaryEmailAddr' | 'DisplayName', value: string) =>
+      (await query<{ Customer?: any[] }>(ctx, `select * from Customer where ${field} = '${q(value)}'`)).Customer?.[0] // eslint-disable-line @typescript-eslint/no-explicit-any
+    const hit = (known && await find('Id', known)) || (c.email && await find('PrimaryEmailAddr', c.email))
+    if (hit?.Id) return { externalId: str(hit.Id) }
+    // Names are unique in QuickBooks, people are not: another "Ahmed Ali" is told apart by the number.
+    const plain = (c.name || c.email || `+${c.phone}`).replace(/[:\t\r\n]+/g, ' ').trim()
+    const mark = plain === `+${c.phone}` || plain === c.email ? '' : ` (${c.phone ? `+${c.phone}` : c.email})`
+    const named = [plain.slice(0, 100), ...(mark.length > 3 ? [plain.slice(0, 100 - mark.length) + mark] : [])]
+    let name = ''
+    for (const n of named) {
+      const twin = await find('DisplayName', n)
+      if (!twin) { name = name || n; continue }
+      if (sameCustomer(twin, c)) return { externalId: str(twin.Id) }
     }
-    const name = c.name || c.email || `+${c.phone}`
-    const res = await query<{ Customer?: any[] }>(ctx, `select Id from Customer where DisplayName = '${q(name)}'`) // eslint-disable-line @typescript-eslint/no-explicit-any
-    if (res.Customer?.[0]?.Id) return { externalId: str(res.Customer[0].Id) }
-    const r = ensureOk(await ctx.http<any>({ // eslint-disable-line @typescript-eslint/no-explicit-any
+    if (!name) throw new ConnectorError('provider_error', 'QuickBooks has another customer with this name', 400, named[0])
+    const create = async (display: string) => ctx.http<any>({ // eslint-disable-line @typescript-eslint/no-explicit-any
       method: 'POST', url: `${base(ctx)}/customer`, headers: await headers(ctx), query: { minorversion: MINOR },
       json: {
-        DisplayName: name.slice(0, 100), GivenName: c.firstName, FamilyName: c.lastName,
+        DisplayName: display, GivenName: c.firstName, FamilyName: c.lastName,
         PrimaryEmailAddr: c.email ? { Address: c.email } : undefined, Mobile: c.phone ? { FreeFormNumber: `+${c.phone}` } : undefined,
       },
-    }), 'QuickBooks create customer')
-    return { externalId: str(r.data?.Customer?.Id) }
+    })
+    let r = await create(name)
+    // 6240: a supplier or an employee has the name.
+    if (!r.ok && /6240/.test(r.text || '') && named[1] && name !== named[1]) r = await create(named[1])
+    return { externalId: str(ensureOk(r, 'QuickBooks create customer').data?.Customer?.Id) }
   },
 
   async createInvoice(ctx, inv) {
     const s = ctx.settings as Record<string, string>
-    const cust = await connector.upsertCustomer(ctx, inv.customer)
+    const cust = await connector.upsertCustomer(ctx, inv.customer, inv.customerId)
     const r = ensureOk(await ctx.http<any>({ // eslint-disable-line @typescript-eslint/no-explicit-any
       method: 'POST', url: `${base(ctx)}/invoice`, headers: await headers(ctx), query: { minorversion: MINOR },
       json: {
@@ -111,7 +130,7 @@ export const connector: AccountingConnector = {
         })),
       },
     }), 'QuickBooks create invoice')
-    return mapInvoice(r.data?.Invoice)
+    return { ...mapInvoice(r.data?.Invoice), customerId: cust.externalId }
   },
 
   async getInvoice(ctx, id) {

@@ -1,8 +1,11 @@
 // Campaign helpers shared by the campaign API (create / update / send).
 import { z } from 'zod'
 import { supabaseAdmin } from './supabase'
-import { CampaignContactFilter, cleanSegmentConditions } from './segments'
+import { CampaignContactFilter, cleanSegmentConditions, segmentRulesUsable } from './segments'
+import { customerWord, emptyTemplateValues, openPlaceholders } from './campaign-text'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
+import { cleanTemplateText } from './whatsapp'
+import { ownAudience, type RecordAccess } from './governance/scope'
 
 const LANG = /^[a-z]{2,3}(_[A-Z]{2,4})?$/
 
@@ -19,27 +22,37 @@ export const campaignTemplateFields = {
   template_param_names: z.array(z.string().regex(/^[a-z0-9_]{1,64}$/)).max(20).optional(),
 }
 
+export type AudienceError = { error: string; code: 'segment_not_found' | 'segment_without_rules' | 'audience_required' }
+
+/** Answer for a campaign that names no audience (hasCampaignAudience in lib/segments.ts). */
+export const AUDIENCE_REQUIRED: AudienceError = { error: 'Choose who receives the campaign', code: 'audience_required' }
+
 /**
  * Resolve a campaign audience filter: a segment id is turned into a copy of
- * that segment's rules (the segment must belong to the account).
+ * that segment's rules (the segment must belong to the account). Everybody
+ * only with `all: true`; an empty choice is an error, never everybody. `access`: of
+ * the person who chooses it.
  */
 export async function resolveContactFilter(
   db: ReturnType<typeof supabaseAdmin>,
   userId: string,
   raw: { tags?: string[]; all?: boolean; segment_id?: string; tag_operator?: 'any' | 'all' },
-  segmentId?: string
-): Promise<{ filter: CampaignContactFilter } | { error: string }> {
+  segmentId: string | undefined,
+  access: RecordAccess
+): Promise<{ filter: CampaignContactFilter } | AudienceError> {
   const sid = segmentId || raw.segment_id
   if (sid) {
-    const { data: seg } = await db.from('contact_segments').select('id, name, conditions, operator')
+    const { data: seg, error } = await db.from('contact_segments').select('id, name, conditions, operator')
       .eq('id', sid).eq('user_id', userId).maybeSingle()
-    if (!seg) return { error: 'Segment not found' }
-    const conditions = cleanSegmentConditions(seg.conditions) || []
-    return { filter: { segment_id: seg.id, conditions, operator: seg.operator === 'OR' ? 'OR' : 'AND' } }
+    if (error) throw new Error(`segment lookup failed: ${error.message}`)
+    if (!seg) return { error: 'Segment not found', code: 'segment_not_found' }
+    const conditions = cleanSegmentConditions(seg.conditions)
+    if (!segmentRulesUsable(conditions)) return { error: 'The segment has no usable rules, so it would reach every contact', code: 'segment_without_rules' }
+    return { filter: ownAudience<CampaignContactFilter>(access, { segment_id: seg.id, conditions, operator: seg.operator === 'OR' ? 'OR' : 'AND' }) }
   }
   const tags = (raw.tags || []).map(t => t.trim()).filter(Boolean)
-  if (!tags.length) return { filter: { all: true } }
-  return { filter: raw.tag_operator === 'all' ? { tags, tag_operator: 'all' } : { tags } }
+  if (tags.length) return { filter: ownAudience<CampaignContactFilter>(access, raw.tag_operator === 'all' ? { tags, tag_operator: 'all' } : { tags }) }
+  return raw.all === true ? { filter: ownAudience<CampaignContactFilter>(access, { all: true }) } : AUDIENCE_REQUIRED
 }
 
 export async function userTimeZone(db: ReturnType<typeof supabaseAdmin>, userId: string): Promise<string | null> {
@@ -95,6 +108,9 @@ export function parseScheduledAt(value: unknown, timeZone?: string | null): stri
   return new Date(utc).toISOString()
 }
 
+/** A send time that has clearly passed (a few minutes are allowed for filling in the form). */
+export const scheduledInPast = (iso: string, now = Date.now()): boolean => Date.parse(iso) < now - 5 * 60_000
+
 // ── Template variables ────────────────────────────────────────────────────────
 export interface CampaignContactVars {
   name: string | null
@@ -121,24 +137,62 @@ export function personalize(text: string, c: CampaignContactVars, fallbackName?:
     .replace(/\{([\w.-]+)\}/g, (m, b) => { const k = String(b).toLowerCase(); return has(k) ? vars[k] : m })
 }
 
-/** Meta template text parameters may not contain newlines/tabs or 4+ spaces. */
-export function cleanTemplateParam(v: string): string {
-  const out = String(v || '').replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim().slice(0, 1024)
-  return out || '-'
-}
+/** A template variable as it will be sent (previews show the same); an empty {placeholder} leaves no double space. */
+export const cleanTemplateParam = (v: string): string => cleanTemplateText(String(v || '').replace(/ {2,}/g, ' '))
 
 /**
  * Build the template BODY parameters for one contact.
  *  - `paramNames` set (named-parameter template, e.g. {{customer_name}}):
  *    each value is sent as `parameter_name`.
  *  - otherwise positional: values[0] → {{1}}, values[1] → {{2}} ...
+ * `language` of the template: how a contact without a name is addressed.
  */
-export function buildTemplateBodyParams(values: string[], c: CampaignContactVars, paramNames?: string[] | null): Array<{ type: string; text: string; parameter_name?: string }> {
+export function buildTemplateBodyParams(values: string[], c: CampaignContactVars, paramNames?: string[] | null, language?: string | null): Array<{ type: string; text: string; parameter_name?: string }> {
   return values.map((raw, i) => {
-    const text = cleanTemplateParam(personalize(raw, c, 'Customer'))
+    const text = cleanTemplateParam(personalize(raw, c, customerWord(language)))
     const name = paramNames?.[i]
     return name ? { type: 'text', parameter_name: name, text } : { type: 'text', text }
   })
+}
+
+/** The names of the contact variables that at least one contact of the account has a value for. */
+export async function contactVariableNames(db: ReturnType<typeof supabaseAdmin>, userId: string): Promise<string[]> {
+  const { data, error } = await db.rpc('contact_variable_names', { p_owner: userId })
+  if (!error) return ((data || []) as Array<{ name: string }>).map(r => r.name)
+  if (!isMissingDbObject(error)) throw new Error(`contact variables failed: ${error.message}`)
+  // Before migration 428: the newest contacts only.
+  warnMissingOnce('contact_variable_names (migration 428)', error)
+  const { data: rows, error: rowsErr } = await db.from('contacts').select('variables').eq('user_id', userId)
+    .order('created_at', { ascending: false }).limit(1000)
+  if (rowsErr) throw new Error(`contact variables failed: ${rowsErr.message}`)
+  return Array.from(new Set((rows || []).flatMap(r => Object.entries((r.variables as Record<string, unknown> | null) || {})
+    .filter(([, v]) => String(v ?? '').trim()).map(([k]) => k))))
+}
+
+export const openPlaceholdersError = (names: string[]) => ({
+  error: `Fill in or remove: ${names.map(n => `{{${n}}}`).join(', ')}`, code: 'open_placeholders' as const, placeholders: names,
+})
+
+/**
+ * What a campaign would send blank: {{placeholders}} that no contact has a
+ * value for, and template values left empty. Looks only at the texts that are
+ * really sent, with those of A/B variant B (`b`).
+ */
+export async function campaignBlanks(
+  db: ReturnType<typeof supabaseAdmin>, userId: string,
+  c: { message?: string | null; template_name?: string | null; template_variables?: unknown; meta?: Record<string, any> | null },
+  isWAWeb: boolean,
+  b: { message?: string | null; templateName?: string | null; templateVariables?: string[] | null } = {},
+): Promise<string[]> {
+  const list = (v: unknown): any[] => (Array.isArray(v) ? v : [])
+  const template = !isWAWeb && !!c.template_name
+  const values = template ? list(c.template_variables).map(v => String(v ?? '')) : []
+  const texts = [
+    ...(template ? [...values, ...list(c.meta?.template_header_params), ...list(c.meta?.template_button_params).map(p => p?.text)] : [c.message]),
+    ...(!isWAWeb && (template || b.templateName) ? b.templateVariables || [] : [b.message]),
+  ]
+  const open = openPlaceholders(texts).length ? openPlaceholders(texts, await contactVariableNames(db, userId)) : []
+  return Array.from(new Set([...emptyTemplateValues(values, c.meta?.template_param_names), ...open]))
 }
 
 // ── Pre-032 databases (no campaigns.template_* columns) ───────────────────────
@@ -228,34 +282,79 @@ export function mediaFileName(url: string): string {
   try { return decodeURIComponent(last).slice(0, 120) || 'document' } catch { return last.slice(0, 120) || 'document' }
 }
 
+/** The part of a template WABEK has no field for: Meta refuses the template without its values. */
+export type TemplateBlock = 'location' | 'code' | 'form' | 'products' | 'cards'
+const BLOCKING_BUTTONS: Record<string, TemplateBlock> = { COPY_CODE: 'code', OTP: 'code', FLOW: 'form', MPM: 'products', SPM: 'products' }
+
+/**
+ * What a template (`components` as Meta lists them) needs besides the body variables:
+ *  - headerFormat TEXT (with headerVariableCount, and headerParamName when the
+ *    variable has a name), IMAGE, VIDEO or DOCUMENT (a media link on every send);
+ *  - urlButtons: URL buttons with a dynamic suffix ({{1}}) need a value.
+ * `blocked`: why it cannot be sent at all. `unsupported` marks templates
+ * campaigns cannot fill: also catalog buttons, more than one or a named header variable.
+ */
+export function templateExtras(components: any[]) {
+  const header = components.find((c: any) => c.type === 'HEADER')
+  const headerFormat = header ? String(header.format || 'TEXT').toUpperCase() : null
+  const headerText: string = header && headerFormat === 'TEXT' ? String(header.text || '') : ''
+  const headerVars = (headerText.match(/\{\{\s*[a-z0-9_]+\s*\}\}/gi) || []).map(m => m.replace(/[{}\s]/g, ''))
+  const headerParamName = headerVars.find(v => !/^\d+$/.test(v)) || null
+  const buttons = ((components.find((c: any) => c.type === 'BUTTONS')?.buttons || []) as any[])
+    .map((b, index) => ({ index, type: String(b.type || '').toUpperCase(), text: String(b.text || ''), url: String(b.url || '') }))
+  const blocked: TemplateBlock | null =
+    headerFormat === 'LOCATION' ? 'location'
+      : headerFormat === 'PRODUCT' ? 'products'
+        : components.some((c: any) => c.type === 'CAROUSEL') ? 'cards'
+          : buttons.map(b => BLOCKING_BUTTONS[b.type]).find(Boolean) || null
+  return {
+    headerFormat,
+    headerText,
+    headerVariableCount: headerVars.length,
+    headerParamName,
+    urlButtons: buttons.filter(b => b.type === 'URL' && /\{\{\s*1\s*\}\}/.test(b.url)).map(b => ({ index: b.index, text: b.text, url: b.url })),
+    blocked,
+    unsupported: !!blocked || buttons.some(b => b.type === 'CATALOG') || headerVars.length > 1 || !!headerParamName,
+  }
+}
+
 type Param = { type: string; text?: string; parameter_name?: string; [k: string]: unknown }
 
 /**
  * All template components for one contact: header (media or text param),
  * body params and dynamic URL buttons. Components without parameters are
- * left out (Meta rejects an empty `parameters` array).
+ * left out (Meta rejects an empty `parameters` array). Without a `contact`
+ * (written by a person for one customer) the values are sent as typed.
  */
 export function buildTemplateComponents(p: {
   bodyParams: Param[]
   headerFormat?: string | null
   headerParams?: string[] | null
+  /** Name of the header variable ({{customer}}); null when it is {{1}}. */
+  headerParamName?: string | null
   mediaUrl?: string | null
+  /** File name of a document header; without one the end of the link. */
+  mediaName?: string | null
   buttonParams?: Array<{ index: number; text: string }> | null
-  contact: CampaignContactVars
+  contact?: CampaignContactVars
+  /** Language of the template, for a contact without a name. */
+  language?: string | null
 }): Array<Record<string, unknown>> {
   const out: Array<Record<string, unknown>> = []
   const fmt = String(p.headerFormat || '').toUpperCase()
+  const fill = (v: string, fallbackName: string) => (p.contact ? personalize(v, p.contact, fallbackName) : v)
   if ((fmt === 'IMAGE' || fmt === 'VIDEO' || fmt === 'DOCUMENT') && p.mediaUrl) {
     const kind = fmt.toLowerCase()
     const media: Record<string, string> = { link: p.mediaUrl }
-    if (kind === 'document') media.filename = mediaFileName(p.mediaUrl)
+    if (kind === 'document') media.filename = p.mediaName || mediaFileName(p.mediaUrl)
     out.push({ type: 'header', parameters: [{ type: kind, [kind]: media }] })
   } else if (fmt === 'TEXT' && p.headerParams?.length) {
-    out.push({ type: 'header', parameters: p.headerParams.map(v => ({ type: 'text', text: cleanTemplateParam(personalize(v, p.contact, 'Customer')).slice(0, 60) })) })
+    const name = p.headerParamName ? { parameter_name: p.headerParamName } : {}
+    out.push({ type: 'header', parameters: p.headerParams.map(v => ({ type: 'text', ...name, text: cleanTemplateParam(fill(v, customerWord(p.language))).slice(0, 60) })) })
   }
   if (p.bodyParams.length) out.push({ type: 'body', parameters: p.bodyParams })
   for (const b of p.buttonParams || []) {
-    const text = personalize(b.text, p.contact, '').trim()
+    const text = fill(b.text, '').trim()
     if (!text) continue
     out.push({ type: 'button', sub_type: 'url', index: String(b.index), parameters: [{ type: 'text', text: text.slice(0, 2000) }] })
   }

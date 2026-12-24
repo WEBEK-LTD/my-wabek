@@ -16,9 +16,11 @@ import { JourneySettingsModal } from '@/components/journeys/builder/JourneySetti
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/journeys/builder'
 import common from '@/locales/dashboard/journeys/common'
+import { Notice } from '@/components/settings/Shared'
+import { ArchiveDialog } from '@/components/journeys/ArchiveDialog'
 
 interface Row {
-  id: string; name: string; description: string | null; status: 'draft' | 'active' | 'paused' | 'archived'; published_version: number; trigger_type: string | null
+  id: string; name: string; description: string | null; status: 'draft' | 'active' | 'paused' | 'archived'; paused_reason?: string | null; published_version: number; trigger_type: string | null
   enrolled_total: number; converted_total: number; active_count: number; updated_at: string
   summary: { steps: number; messages: number; waits: number; branches: number }
 }
@@ -39,9 +41,13 @@ export default function JourneysPage() {
   const [tpl, setTpl] = useState<string>('welcome')
   const [name, setName] = useState('')
   const [toDelete, setToDelete] = useState<Row | null>(null)
-  const q = useQuery<{ journeys: Row[]; access: { maxJourneys: number } }>('journeys', () => axios.get('/api/journeys').then(r => r.data), { retry: false })
+  const q = useQuery<{ journeys: Row[]; access: { journeys: boolean; maxJourneys: number } }>('journeys', () => axios.get('/api/journeys').then(r => r.data), { retry: false })
   const create = useMutation(() => axios.post('/api/journeys', { name: name.trim() || t(`tpl_${tpl}` as 'tpl_welcome'), template: tpl === 'blank' ? undefined : tpl, lang }).then(r => r.data as { id: string }), {
     onSuccess: d => { qc.invalidateQueries('journeys'); router.push(`/dashboard/journeys/${d.id}`) },
+    onError: (e: unknown) => { toast.error(errText(e)) },
+  })
+  const pause = useMutation((r: Row) => axios.post(`/api/journeys/${r.id}/status`, { status: 'paused' }), {
+    onSuccess: () => { qc.invalidateQueries('journeys'); setToDelete(null); toast.success(t('status_done_paused')) },
     onError: (e: unknown) => { toast.error(errText(e)) },
   })
   const remove = useMutation((r: Row) => (r.enrolled_total > 0 ? axios.post(`/api/journeys/${r.id}/status`, { status: 'archived' }) : axios.delete(`/api/journeys/${r.id}`)), {
@@ -51,6 +57,8 @@ export default function JourneysPage() {
 
   const gated = q.isError && ['plan_feature', 'not_migrated'].includes(errorCode(q.error) || '')
   const rows = q.data?.journeys || []
+  /** The plan ended: what is there can be looked at and stopped. */
+  const lapsed = q.data?.access.journeys === false
   const live = rows.filter(r => r.status === 'active').length
   const enrolled = rows.reduce((s, r) => s + (r.enrolled_total || 0), 0)
   const converted = rows.reduce((s, r) => s + (r.converted_total || 0), 0)
@@ -58,20 +66,22 @@ export default function JourneysPage() {
   const openNew = () => { setTpl('welcome'); setName(''); setCreateOpen(true) }
 
   return (
-    <DashboardLayout title={t('page_title')}>
+    <DashboardLayout title={t('page_title')} ownPlanGate>
       {gated ? <GateFor error={q.error} feature="journeys" /> : (
         <div className="flex flex-col gap-6">
           <PageHeader eyebrow={tc('eyebrow')} title={t('title')} description={t('description')}
             actions={<div className="flex flex-wrap gap-2">
-              <Button variant="secondary" icon={BeakerIcon} href="/dashboard/sandbox">{t('open_sandbox')}</Button>
-              <Button variant="secondary" icon={Cog6ToothIcon} onClick={() => setSettingsOpen(true)}>{t('settings')}</Button>
-              {canEdit && <Button icon={PlusIcon} onClick={openNew}>{t('new_journey')}</Button>}
+              {!lapsed && <Button variant="secondary" icon={BeakerIcon} href="/dashboard/sandbox">{t('open_sandbox')}</Button>}
+              {!lapsed && <Button variant="secondary" icon={Cog6ToothIcon} onClick={() => setSettingsOpen(true)}>{t('settings')}</Button>}
+              {canEdit && !lapsed && <Button icon={PlusIcon} onClick={openNew}>{t('new_journey')}</Button>}
             </div>} />
 
+          {lapsed ? <Notice tone="warning" title={t('lapsed_title')} action={<Button size="sm" href="/dashboard/billing">{tc('upgrade_cta')}</Button>}>{t('lapsed_desc')}</Notice>
+            : rows.some(r => r.status === 'paused' && r.paused_reason === 'plan') && <Notice tone="info" title={t('plan_back_title')}>{t('plan_back_list')}</Notice>}
           {!q.isError && (
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <StatCard label={t('stat_live')} value={fmtNumber(live)} icon={MapIcon} loading={q.isLoading}
-                sub={q.data && q.data.access.maxJourneys >= 0 ? t('stat_live_of', { n: fmtNumber(q.data.access.maxJourneys) }) : undefined} />
+                sub={q.data && !lapsed && q.data.access.maxJourneys >= 0 ? t('stat_live_of', { n: fmtNumber(q.data.access.maxJourneys) }) : undefined} />
               <StatCard label={t('stat_in_progress')} value={fmtNumber(inProgress)} icon={ClockIcon} loading={q.isLoading} />
               <StatCard label={t('stat_enrolled')} value={fmtNumber(enrolled)} icon={UsersIcon} loading={q.isLoading} />
               <StatCard label={t('stat_converted')} value={fmtNumber(converted)} icon={ArrowTrendingUpIcon} loading={q.isLoading}
@@ -145,10 +155,12 @@ export default function JourneysPage() {
         </div>
       </Modal>
       <JourneySettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} journeyId="" settings={{}} canEdit={canEdit} accountOnly />
-      <ConfirmDialog open={!!toDelete} onClose={() => setToDelete(null)} onConfirm={() => { if (toDelete) remove.mutate(toDelete) }} loading={remove.isLoading} destructive
-        title={toDelete && toDelete.enrolled_total > 0 ? t('archive_title') : t('delete_title')}
-        description={toDelete && toDelete.enrolled_total > 0 ? t('archive_desc') : t('delete_desc')}
-        confirmLabel={toDelete && toDelete.enrolled_total > 0 ? t('archive') : tc('delete')} cancelLabel={tc('cancel')} />
+      <ArchiveDialog open={!!toDelete && toDelete.enrolled_total > 0} onClose={() => setToDelete(null)} inside={toDelete?.active_count || 0} loading={remove.isLoading || pause.isLoading}
+        onArchive={() => { if (toDelete) remove.mutate(toDelete) }} onPause={toDelete?.status === 'active' ? () => pause.mutate(toDelete) : undefined} />
+      <ConfirmDialog open={!!toDelete && !(toDelete.enrolled_total > 0)} onClose={() => setToDelete(null)} onConfirm={() => { if (toDelete) remove.mutate(toDelete) }} loading={remove.isLoading} destructive
+        title={t('delete_title')}
+        description={t('delete_desc')}
+        confirmLabel={tc('delete')} cancelLabel={tc('cancel')} />
     </DashboardLayout>
   )
 }

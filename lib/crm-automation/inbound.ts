@@ -20,6 +20,8 @@ export async function crmAutomationInbound(p: {
   /** Instagram / Messenger / Telegram / SMS / email conversation (lib/channels/bots.ts). */
   channelAccountId?: string | null
   contactId: string | null
+  /** The stored message (messages.id): an automatic step that answers it ends the wait (endWatchOf). */
+  messageId: string | null
   /** The message text (media: caption or empty). */
   text: string | null | undefined
   /** Cloud API: the first message came from a click-to-WhatsApp ad (msg.referral). */
@@ -46,7 +48,7 @@ export async function crmAutomationInbound(p: {
       const { data: contact } = await db.from('contacts').select('id, phone, name, tags, lifecycle_stage, source, variables').eq('id', p.contactId).eq('user_id', p.ownerId).maybeSingle()
       await routeConversation({
         db, ownerId: p.ownerId, plan, settings,
-        conversation: { id: conv.id as string, assigned_to: (conv.assigned_to as string | null) || null, priority: (conv.priority as string | null) || null },
+        conversation: { id: conv.id as string, instance_id: p.instanceId, assigned_to: (conv.assigned_to as string | null) || null, priority: (conv.priority as string | null) || null },
         contact: contact ? {
           id: contact.id as string, phone: contact.phone as string, name: (contact.name as string) || null, tags: (contact.tags as string[]) || [],
           lifecycle_stage: (contact.lifecycle_stage as string) || null, source: (contact.source as string) || null,
@@ -55,7 +57,7 @@ export async function crmAutomationInbound(p: {
         text: String(p.text || ''), fromAd: !!p.fromAd,
       })
     }
-    await watchInbound({ db, ownerId: p.ownerId, plan, settings, conversationId: conv.id as string, contactId: p.contactId, instanceId: p.instanceId })
+    await watchInbound({ db, ownerId: p.ownerId, plan, settings, conversationId: conv.id as string, contactId: p.contactId, instanceId: p.instanceId, messageId: p.messageId })
   } catch (e) {
     console.error('[crm-automation] inbound hook failed:', (e as Error).message)
   }

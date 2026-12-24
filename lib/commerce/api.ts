@@ -2,6 +2,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { CommerceError } from './orders'
 import { sendDbError } from './access'
+import { phoneSearch } from '@/lib/security'
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID.test(v)
@@ -34,6 +35,15 @@ export function page(req: NextApiRequest, def = 25): { from: number; to: number;
 
 /** Escapes a search term for PostgREST ilike filters inside .or(). */
 export const likeTerm = (s: string) => s.replace(/[%_\\,()*"']/g, ' ').trim().slice(0, 80)
+
+/** Order search inside .or(): digits find the order number or the customer's phone, other words the name or payment reference. */
+export function orderSearch(raw: string): string {
+  const digits = phoneSearch(raw)
+  const term = likeTerm(raw)
+  if (!digits) return term && `customer_name.ilike.%${term}%,payment_reference.ilike.%${term}%`
+  // commerce_orders.number is an integer: a larger value makes the database refuse the whole query.
+  return `customer_phone.ilike.%${digits}%${Number(digits) <= 2147483647 ? `,number.eq.${digits}` : ''}`
+}
 
 /** Maps thrown errors to responses (CommerceError → its status/code; DB errors → 500/503). */
 export function sendError(res: NextApiResponse, e: unknown, where: string) {

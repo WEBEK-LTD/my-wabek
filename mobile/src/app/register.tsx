@@ -9,10 +9,10 @@ import { useErrorText } from '@/lib/useApi'
 import { AuthShell } from '@/components/AuthShell'
 import { Btn, Field, T } from '@/components/ui'
 import { C } from '@/lib/theme'
-import { pendingRegistration } from '@/lib/device'
+import { deviceTimeZone, pendingRegistration } from '@/lib/device'
 
 export default function Register() {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const { completeSignIn } = useAuth()
   const errText = useErrorText()
   const [name, setName] = useState('')
@@ -31,7 +31,7 @@ export default function Register() {
     if (cleanPhone && !/^\+?\d{8,15}$/.test(cleanPhone)) return setError(t('err_invalid_phone'))
     setBusy(true)
     try {
-      const body = { name: name.trim(), email: email.trim().toLowerCase(), password, phone: cleanPhone ? (cleanPhone.startsWith('+') ? cleanPhone : `+${cleanPhone}`) : '' }
+      const body = { name: name.trim(), email: email.trim().toLowerCase(), password, phone: cleanPhone ? (cleanPhone.startsWith('+') ? cleanPhone : `+${cleanPhone}`) : '', language: lang, timezone: deviceTimeZone() }
       const r = await api<{ token?: string; requiresVerification?: boolean; userId?: string; email?: string; codeSent?: boolean }>('/api/auth/register', {
         method: 'POST',
         auth: false,

@@ -57,10 +57,10 @@ curl -X POST https://waabek.com/api/v1/governance/consent \
 ```
 
 ```json
-{ "id": "6f1c9a52-0d7e-4a7f-9c41-2b8f0e3d5a10" }
+{ "id": "6f1c9a52-0d7e-4a7f-9c41-2b8f0e3d5a10", "opted_out": false }
 ```
 
-The entry is linked to the contact with that phone number when it exists. The log is append-only: to record a withdrawal, post a new entry with `"status": "withdrawn"`.
+The entry is linked to the contact with that phone number when it exists. For the purposes `marketing` and `all`, `withdrawn` also unsubscribes the contact (a new number is saved as an unsubscribed contact) and `granted` subscribes it again, unless the customer unsubscribed with STOP or the opt-out was set another way. `opted_out` is the state afterwards. The log is append-only: to record a withdrawal, post a new entry with `"status": "withdrawn"`.
 
 ## Read the consent log
 
@@ -72,7 +72,7 @@ The entry is linked to the contact with that phone number when it exists. The lo
 | `contact_id` | Contact id |
 | `status` | `granted` \| `withdrawn` |
 | `channel` | One of the channels above |
-| `from`, `to` | `YYYY-MM-DD` |
+| `from`, `to` | `YYYY-MM-DD`, in the account's time zone |
 | `limit`, `offset` | ≤ 200, default 50 |
 
 ```json
@@ -93,11 +93,11 @@ Newest first. Opt-out keywords on WhatsApp and the opt-out switch in the dashboa
 
 | Query | |
 |---|---|
-| `entity_type` | `deal`, `contact`, `task`, `ticket`, `settings`, `permissions`, `team`, `export`, `privacy`, `consent`, `security`, `session`, `backup`, `retention`, `recycle_bin`, `workspace` |
+| `entity_type` | `deal`, `pipeline`, `contact`, `task`, `ticket`, `order`, `appointment`, `portal`, `api_key`, `marketplace_app`, `settings`, `permissions`, `team`, `export`, `privacy`, `consent`, `security`, `session`, `backup`, `retention`, `recycle_bin`, `workspace` |
 | `action` | `create`, `update`, `delete`, `restore`, `export`, `erase`, `anonymise`, `grant`, `withdraw`, `enable`, `disable`, `revoke`, `login`, `switch`, `invite`, `accept`, `download` |
 | `actor_id` | Who did it (user id) |
 | `entity_id` | One record |
-| `from`, `to` | `YYYY-MM-DD` |
+| `from`, `to` | `YYYY-MM-DD`, in the account's time zone |
 | `limit`, `offset` | ≤ 200, default 50 |
 
 ```json
@@ -115,7 +115,7 @@ Newest first. Opt-out keywords on WhatsApp and the opt-out switch in the dashboa
 
 ## Record access and the CRM API
 
-When the account limits what team members see (CRM → Record access), the CRM endpoints — `/api/v1/crm/deals`, `/api/v1/crm/tasks`, `/api/v1/crm/contacts/{id}`, `/api/v1/tickets` — apply the same rule to **keys created by a team member** and to dashboard sessions of members: they only list and open the records that member may see; other records answer `404 not_found`. Keys created by the owner are not affected.
+When the account limits what team members see (CRM → Record access), the CRM endpoints — `/api/v1/crm/deals`, `/api/v1/crm/tasks`, `/api/v1/crm/contacts/{id}`, `/api/v1/tickets` — and every other endpoint that returns or changes customer data apply the same rule to **keys created by a team member** and to dashboard sessions of members: they only list and open the records that member may see; other records answer `404 not_found`. Keys created by the owner are not affected.
 
 ## IP allow-list
 

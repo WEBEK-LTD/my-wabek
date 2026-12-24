@@ -118,14 +118,17 @@ export interface CashSummary { jobs: number; delivered: number; failed: number; 
 /**
  * End-of-day cash for one courier: due = COD of delivered jobs, collected =
  * what the courier entered, unsettled = collected and not yet handed over.
+ * Money is counted in one currency, `currency` or else the first one; the other
+ * currencies of the day are in cashByCurrency().
  */
-export function cashSummary(jobs: CashJob[]): CashSummary {
-  const s: CashSummary = { jobs: jobs.length, delivered: 0, failed: 0, due: 0, collected: 0, short: 0, unsettled: 0, currency: null }
+export function cashSummary(jobs: CashJob[], currency?: string): CashSummary {
+  const first = currency || jobs.find(j => j.status === 'delivered' && (num(j.cod_amount) > 0 || num(j.cash_collected) > 0) && j.currency)?.currency || jobs.find(j => j.currency)?.currency || null
+  const s: CashSummary = { jobs: jobs.length, delivered: 0, failed: 0, due: 0, collected: 0, short: 0, unsettled: 0, currency: first }
   for (const j of jobs) {
-    if (!s.currency && j.currency) s.currency = j.currency
     if (j.status === 'failed') s.failed++
     if (j.status !== 'delivered') continue
     s.delivered++
+    if ((j.currency || first) !== first) continue
     s.due += num(j.cod_amount)
     const c = num(j.cash_collected)
     s.collected += c
@@ -134,6 +137,13 @@ export function cashSummary(jobs: CashJob[]): CashSummary {
   s.due = round3(s.due); s.collected = round3(s.collected); s.unsettled = round3(s.unsettled)
   s.short = round3(Math.max(0, s.due - s.collected))
   return s
+}
+
+/** The same per currency: amounts of two currencies are never added up. Only currencies with money in them. */
+export function cashByCurrency(jobs: CashJob[]): CashSummary[] {
+  const main = cashSummary(jobs).currency
+  const all = [...new Set([main, ...jobs.map(j => j.currency)])].filter((c): c is string => !!c)
+  return all.map(c => cashSummary(jobs, c)).filter(s => s.due > 0 || s.collected > 0)
 }
 
 /** Settlement difference: received − expected (negative = courier handed over less). */

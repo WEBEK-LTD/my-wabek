@@ -1,11 +1,10 @@
 // Plans & billing: your plan next to any other plan, from the real plan columns (/api/plans).
 import React, { useMemo, useState } from 'react'
-import { Platform, RefreshControl, ScrollView, View } from 'react-native'
+import { RefreshControl, ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
-import * as WebBrowser from 'expo-web-browser'
 import { useI18n } from '@/i18n'
 import { useOpsT, type OpsKey } from '@/i18n/ops'
-import { API_URL } from '@/lib/api'
+import { iapSupported } from '@/lib/iap'
 import { useApi } from '@/lib/useApi'
 import { cellFor, compareRows, type Cell } from '@/lib/ops/logic'
 import { COMPARE_GROUPS } from '@/lib/ops/plans'
@@ -33,7 +32,8 @@ export default function PlansCompare() {
 
   const show = (c: Cell) => c.kind === 'yes' ? <Icon name="check" size={16} color={C.success} /> : c.kind === 'no' ? <Icon name="close" size={14} color={C.faint} />
     : <Ltr w="semibold" size={13}>{c.kind === 'unlimited' ? '∞' : fmtNumber(c.value)}</Ltr>
-  const billing = () => (Platform.OS === 'ios' ? router.push('/plans') : void WebBrowser.openBrowserAsync(`${API_URL}/dashboard/billing`))
+  // In-app store billing on both platforms (no web payment link inside the app).
+  const billing = () => router.push('/plans')
   const price = (p: PublicPlan) => (p.price_monthly ? `${p.currency || 'USD'} ${fmtNumber(Number(p.price_monthly))}${o('pc_per_month')}` : o('pc_free'))
 
   return (
@@ -73,7 +73,7 @@ export default function PlansCompare() {
             </View>
           ) : <T size={13.5} color={C.muted} style={{ paddingHorizontal: 18 }}>{o('pc_only_one')}</T>}
           <View style={{ paddingHorizontal: 16 }}>
-            <Btn title={o('pc_billing')} icon="card" variant="teal" size="md" onPress={billing} />
+            {iapSupported ? <Btn title={o('pc_billing')} icon="card" variant="teal" size="md" onPress={billing} /> : null}
           </View>
         </ScrollView>
       )}

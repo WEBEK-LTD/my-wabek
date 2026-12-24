@@ -11,6 +11,8 @@ import { phoneDigits, quoteLines } from '@/lib/growth/core'
 import { Btn, Field, IconBtn, Ltr, Screen, T, TopBar, useToast } from '@/components/ui'
 import { Icon } from '@/components/Icon'
 import { ContactPicker, Guard, Panel, type PickedContact } from '@/components/GrowthKit'
+import { usePhone } from '@/lib/usePhone'
+import { dialDigits } from '@/lib/digits'
 
 type Line = { name: string; qty: string; price: string }
 
@@ -30,17 +32,18 @@ function QuoteForm() {
   const toast = useToast()
   const errText = useErrorText()
   const money = useMoney()
+  const { who } = usePhone()
   const params = useLocalSearchParams<{ contact_id?: string; name?: string; phone?: string; deal_id?: string }>()
   const [contact, setContact] = useState<PickedContact | null>(params.contact_id ? { id: params.contact_id, name: params.name || null, phone: params.phone || '' } : null)
   const [name, setName] = useState(params.name || '')
-  const [phone, setPhone] = useState(params.phone || '')
+  const [phone, setPhone] = useState(dialDigits(params.phone))
   const [title, setTitle] = useState('')
   const [lines, setLines] = useState<Line[]>([{ name: '', qty: '1', price: '' }])
   const [picking, setPicking] = useState(false)
   const [busy, setBusy] = useState<'draft' | 'send' | null>(null)
   const parsed = quoteLines(lines)
 
-  const pick = (c: PickedContact) => { setContact(c); setName(c.name || ''); setPhone(c.phone || '') }
+  const pick = (c: PickedContact) => { setContact(c); setName(c.name || ''); setPhone(dialDigits(c.phone)) }
   const setLine = (i: number, patch: Partial<Line>) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)))
 
   const save = async (send: boolean) => {
@@ -80,7 +83,7 @@ function QuoteForm() {
           {contact ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, borderRadius: 14, backgroundColor: C.chip }}>
               <Icon name="user" size={16} color={C.chipInk} />
-              <T w="medium" size={13.5} color={C.chipInk} style={{ flex: 1 }} numberOfLines={1}>{contact.name || `+${contact.phone}`}</T>
+              <T w="medium" size={13.5} color={C.chipInk} style={{ flex: 1 }} numberOfLines={1}>{who(contact.name, contact.phone)}</T>
               <Pressable accessibilityRole="button" accessibilityLabel={t('cx_clear')} hitSlop={10} onPress={() => setContact(null)}><Icon name="close" size={16} color={C.chipInk} /></Pressable>
             </View>
           ) : null}

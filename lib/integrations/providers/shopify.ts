@@ -13,7 +13,7 @@ import type {
   ConnectorContext, InboundEvent, NormalizedCart, NormalizedCustomer, NormalizedOrder, NormalizedProduct, Page, StoreConnector,
 } from '../types'
 import { ConnectorError } from '../types'
-import { ensureOk, fullName, header, normalizePhone, num, parseJson, safeEqual, str } from '../util'
+import { callingCode, ensureOk, fullName, header, normalizePhone, num, parseJson, safeEqual, str } from '../util'
 
 export const SHOPIFY_API_VERSION = '2024-10'
 
@@ -22,7 +22,7 @@ type Obj = Record<string, any>
 
 export const SHOPIFY_TOPICS = [
   'orders/create', 'orders/updated', 'orders/cancelled', 'orders/fulfilled',
-  'customers/create', 'customers/update', 'checkouts/create', 'checkouts/update', 'app/uninstalled',
+  'customers/create', 'customers/update', 'checkouts/create', 'checkouts/update', 'app/uninstalled', 'fulfillments/update',
 ]
 
 /** "My Store.myshopify.com/" / "https://x.myshopify.com/admin" → "x.myshopify.com". */
@@ -58,15 +58,20 @@ export function nextPageInfo(link: string | undefined): string | null {
   return null
 }
 
-function mapCustomer(c: Obj | null | undefined, fallbackPhone?: unknown): NormalizedCustomer {
+/** Where a number written without its country code belongs: the address, else the shop's country, else the account's. */
+const codeOf = (ctx: ConnectorContext | undefined, ...countries: unknown[]) =>
+  [...countries, ctx?.settings.shop_country].map(callingCode).find(Boolean) || ctx?.countryCode
+
+function mapCustomer(c: Obj | null | undefined, ctx?: ConnectorContext, fallback: { phone?: unknown; country?: unknown } = {}): NormalizedCustomer {
   const o = c || {}
   const addr = o.default_address || {}
+  const cc = codeOf(ctx, fallback.country, addr.country_code)
   return {
     externalId: str(o.id),
     name: fullName(o.first_name, o.last_name, str(addr.name)),
     firstName: o.first_name || undefined,
     lastName: o.last_name || undefined,
-    phone: normalizePhone(o.phone || addr.phone || fallbackPhone),
+    phone: normalizePhone(o.phone || addr.phone, cc) || normalizePhone(fallback.phone, cc),
     email: o.email || undefined,
     tags: o.tags ? str(o.tags).split(',').map(s => s.trim()).filter(Boolean) : undefined,
     createdAt: o.created_at || undefined,
@@ -74,23 +79,23 @@ function mapCustomer(c: Obj | null | undefined, fallbackPhone?: unknown): Normal
   }
 }
 
-export function mapOrder(o: Obj): NormalizedOrder {
+export function mapOrder(o: Obj, ctx?: ConnectorContext): NormalizedOrder {
   const fin = str(o.financial_status)
   const ful = str(o.fulfillment_status)
   const gateways: string[] = (o.payment_gateway_names || []).map(str)
   const isCod = gateways.some(g => /(cash on delivery|\bcod\b|cash_on_delivery|kap[ıi]da)/i.test(g))
+  const sent = ((o.fulfillments || []) as Obj[]).filter(x => x.status !== 'cancelled')
   const stage = o.cancelled_at ? 'cancelled'
     : fin === 'refunded' ? 'refunded'
-    : ful === 'fulfilled' ? 'shipped'
+    : ful === 'fulfilled' ? (sent.length && sent.every(x => x.shipment_status === 'delivered') ? 'delivered' : 'shipped')
     : ful === 'partial' ? 'processing'
     : fin === 'paid' || fin === 'partially_paid' || fin === 'authorized' ? 'confirmed'
     : fin === 'voided' ? 'cancelled'
     : 'pending'
   const ship = o.shipping_address || {}
-  const f = (o.fulfillments || []).find((x: Obj) => x.tracking_number) || {}
-  const phone = o.phone || ship.phone || o.billing_address?.phone
-  const customer = mapCustomer(o.customer, phone)
-  if (!customer.phone) customer.phone = normalizePhone(phone)
+  const f = sent.find(x => x.tracking_number) || {}
+  const country = ship.country_code || o.billing_address?.country_code
+  const customer = mapCustomer(o.customer, ctx, { phone: o.phone || ship.phone || o.billing_address?.phone, country })
   if (!customer.name) customer.name = str(ship.name || o.billing_address?.name)
   if (!customer.email && o.email) customer.email = str(o.email)
   return {
@@ -102,9 +107,12 @@ export function mapOrder(o: Obj): NormalizedOrder {
     isCod,
     paid: fin === 'paid',
     total: { amount: num(o.total_price), currency: str(o.currency || o.presentment_currency) },
+    taxTotal: o.total_tax === undefined ? undefined : num(o.total_tax),
+    shippingTotal: num(o.total_shipping_price_set?.shop_money?.amount ?? (o.shipping_lines || []).reduce((n: number, l: Obj) => n + num(l.discounted_price ?? l.price), 0)),
+    taxIncluded: typeof o.taxes_included === 'boolean' ? o.taxes_included : undefined,
     customer,
     shippingAddress: o.shipping_address ? {
-      name: ship.name, phone: normalizePhone(ship.phone), line1: ship.address1, line2: ship.address2 || undefined,
+      name: ship.name, phone: normalizePhone(ship.phone, codeOf(ctx, country)), line1: ship.address1, line2: ship.address2 || undefined,
       city: ship.city, region: ship.province || undefined, postalCode: ship.zip || undefined, country: ship.country_code || undefined,
     } : undefined,
     items: (o.line_items || []).map((i: Obj) => ({
@@ -120,10 +128,10 @@ export function mapOrder(o: Obj): NormalizedOrder {
   }
 }
 
-function mapCheckout(c: Obj): NormalizedCart {
-  const phone = c.phone || c.shipping_address?.phone || c.billing_address?.phone
-  const customer = mapCustomer(c.customer, phone)
-  if (!customer.phone) customer.phone = normalizePhone(phone)
+function mapCheckout(c: Obj, ctx?: ConnectorContext): NormalizedCart {
+  const customer = mapCustomer(c.customer, ctx, {
+    phone: c.phone || c.shipping_address?.phone || c.billing_address?.phone, country: c.shipping_address?.country_code || c.billing_address?.country_code,
+  })
   if (!customer.email && c.email) customer.email = str(c.email)
   return {
     externalId: str(c.id || c.token),
@@ -138,24 +146,24 @@ function mapCheckout(c: Obj): NormalizedCart {
 
 async function page<T>(ctx: ConnectorContext, path: string, key: string, map: (o: Obj) => T, cursor?: string | null, filters: Obj = {}): Promise<Page<T>> {
   // With page_info only `limit` (and fields) may be sent.
-  const query: Obj = cursor ? { limit: 250, page_info: cursor } : { limit: 250, ...filters }
+  const query: Obj = cursor ? { limit: 50, page_info: cursor } : { limit: 50, ...filters }
   const r = await call<Obj>(ctx, path, { query })
-  return { items: (r.data?.[key] || []).map(map), next: nextPageInfo(r.headers.link) }
+  return { items: (r.data?.[key] || []).map((o: Obj) => map(o)), next: nextPageInfo(r.headers.link) }
 }
 
 export const connector: StoreConnector = {
   async verify(ctx) {
     const r = await call<Obj>(ctx, '/shop.json')
     const s = r.data?.shop || {}
-    return { accountId: shopDomain(s.myshopify_domain || ctx.settings.shop_domain), accountName: str(s.name) }
+    return { accountId: shopDomain(s.myshopify_domain || ctx.settings.shop_domain), accountName: str(s.name), settings: s.country_code ? { shop_country: str(s.country_code) } : undefined }
   },
 
   listOrders(ctx, cursor, since) {
-    return page(ctx, '/orders.json', 'orders', mapOrder, cursor, { status: 'any', updated_at_min: since || undefined })
+    return page(ctx, '/orders.json', 'orders', o => mapOrder(o, ctx), cursor, { status: 'any', updated_at_min: since || undefined })
   },
 
   listCustomers(ctx, cursor) {
-    return page(ctx, '/customers.json', 'customers', o => mapCustomer(o), cursor)
+    return page(ctx, '/customers.json', 'customers', o => mapCustomer(o, ctx), cursor)
   },
 
   listProducts(ctx, cursor): Promise<Page<NormalizedProduct>> {
@@ -182,7 +190,8 @@ export const connector: StoreConnector = {
       })
       // 422 = this topic/address is already subscribed.
       if (r.ok || r.status === 422) registered.push(topic)
-      else if (r.status === 401 || r.status === 403) ensureOk(r, 'Shopify webhook registration')
+      // Apps made before this topic was used may lack its scope: everything else works without it.
+      else if ((r.status === 401 || r.status === 403) && topic !== 'fulfillments/update') ensureOk(r, 'Shopify webhook registration')
     }
     return { registered }
   },
@@ -195,18 +204,23 @@ export const connector: StoreConnector = {
     return safeEqual(sig, expected)
   },
 
-  parseWebhook(input): InboundEvent[] {
+  parseWebhook(input, ctx): InboundEvent[] {
     const topic = header(input.headers, 'x-shopify-topic')
     const body = parseJson(input.rawBody)
     if (!body || typeof body !== 'object') return [{ kind: 'ignored', reason: 'invalid JSON' }]
-    if (topic === 'orders/create') return [{ kind: 'order.created', order: mapOrder(body) }]
-    if (topic.startsWith('orders/')) return [{ kind: 'order.updated', order: mapOrder(body) }]
-    if (topic.startsWith('customers/')) return [{ kind: 'customer.upsert', customer: mapCustomer(body) }]
+    if (topic === 'orders/create') return [{ kind: 'order.created', order: mapOrder(body, ctx) }]
+    if (topic.startsWith('orders/')) return [{ kind: 'order.updated', order: mapOrder(body, ctx) }]
+    // The carrier's news reaches the order through its fulfillment.
+    if (topic === 'fulfillments/update') {
+      if (body.shipment_status !== 'delivered' || !body.order_id) return [{ kind: 'ignored', reason: `fulfillment ${body.shipment_status || body.status || ''}` }]
+      return [{ kind: 'order.stage', orderId: str(body.order_id), stage: 'delivered', trackingNumber: body.tracking_number || undefined, trackingUrl: body.tracking_url || undefined, carrier: body.tracking_company || undefined }]
+    }
+    if (topic.startsWith('customers/')) return [{ kind: 'customer.upsert', customer: mapCustomer(body, ctx) }]
     // checkouts/* fire for every checkout; only those not completed are abandoned candidates
     // (the caller waits before sending, and skips carts that became orders).
     if (topic.startsWith('checkouts/')) {
       if (body.completed_at) return [{ kind: 'ignored', reason: 'checkout completed' }]
-      return [{ kind: 'cart.abandoned', cart: mapCheckout(body) }]
+      return [{ kind: 'cart.abandoned', cart: mapCheckout(body, ctx) }]
     }
     if (topic === 'app/uninstalled') return [{ kind: 'app.uninstalled' }]
     return [{ kind: 'ignored', reason: `topic ${topic || 'unknown'}` }]

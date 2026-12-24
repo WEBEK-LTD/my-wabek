@@ -6,10 +6,11 @@
 // summaries; when the voice note is still the customer's last message and the
 // number's AI is on, the AI answers it now (one AI, same orchestrator path).
 import { supabaseAdmin } from '@/lib/supabase'
+import { waAddress } from '@/lib/channels/types'
 import { parseDataUrl } from '@/lib/media-storage'
 import { normLang } from './core'
-import { MAX_AUDIO_BYTES, sttProvider, transcribeAudio } from './provider'
-import { consumeQuota, featureOn, loadSettings, planAccess } from './server'
+import { aiDeadline, MAX_AUDIO_BYTES, sttProvider, transcribeAudio } from './provider'
+import { consumeQuota, featureOn, loadSettings, planAccess, releaseQuota } from './server'
 
 export type TranscribeOutcome = 'done' | 'off' | 'quota' | 'too_large' | 'failed' | 'not_audio' | 'not_configured' | 'exists'
 
@@ -66,6 +67,7 @@ export async function transcribeMessage(ownerId: string, messageId: string, opts
     await save({ transcript: t.text.slice(0, 8000), transcript_lang: normLang(t.language), audio_seconds: t.seconds, transcript_status: 'done' })
   } catch (e) {
     console.error('[ai-crm] transcription failed:', (e as Error)?.message)
+    await releaseQuota(ownerId, 'transcription')
     await save({ transcript_status: 'failed' })
     return 'failed'
   }
@@ -93,7 +95,7 @@ async function answerVoiceNote(ownerId: string, msg: { id: string; instance_id: 
   const aiSettings = await loadInstanceAISettings(ownerId, msg.instance_id)
   if (!aiSettings?.is_enabled) return
   await processAIReply({
-    userId: ownerId, instanceId: msg.instance_id, instance: inst as Record<string, unknown>, from: String(c.phone).replace(/\D/g, ''),
-    message: text, contactName: c.name || undefined, contactId: msg.contact_id, allowQueue: false, repliedSinceSkip: msg.created_at, settings: aiSettings,
+    userId: ownerId, instanceId: msg.instance_id, instance: inst as Record<string, unknown>, from: waAddress(c.phone),
+    message: text, contactName: c.name || undefined, contactId: msg.contact_id, deadline: aiDeadline(), allowQueue: true, repliedSinceSkip: msg.created_at, settings: aiSettings,
   })
 }

@@ -91,3 +91,17 @@ export async function accountPeople(ownerId: string): Promise<{ id: string; name
   }
   return out
 }
+
+/** Everybody the audit trail can be filtered by: the people of the account, then whoever else is in it (former members, an agency). */
+export async function accountActors(ownerId: string): Promise<{ id: string; name: string; email: string; role: string }[]> {
+  const { supabaseAdmin } = await import('../supabase')
+  const db = supabaseAdmin()
+  const people = await accountPeople(ownerId)
+  let q = db.from('audit_events').select('actor_id').eq('user_id', ownerId).not('actor_id', 'is', null).is('impersonated_by', null)
+  if (people.length) q = q.not('actor_id', 'in', `(${people.map(p => p.id).join(',')})`)
+  const { data } = await q.order('created_at', { ascending: false }).limit(1000)
+  const others = Array.from(new Set((data || []).map(r => r.actor_id as string))).filter(id => !people.some(p => p.id === id)).slice(0, 100)
+  if (!others.length) return people
+  const { data: users } = await db.from('users').select('id, name, email').in('id', others)
+  return [...people, ...(users || []).map(u => ({ id: u.id as string, name: String(u.name || u.email), email: String(u.email), role: 'former' }))]
+}

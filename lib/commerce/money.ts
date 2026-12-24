@@ -1,5 +1,6 @@
 // Money maths for orders: rounding per currency, VAT (inclusive / exclusive),
 // discounts, delivery fees, exchange rates, installments. Pure functions.
+import { symbolOrder } from '../symbol-order'
 import { CURRENCIES } from './constants'
 
 export const currencyDecimals = (currency: string): number => CURRENCIES[String(currency || '').toUpperCase()] ?? 2
@@ -27,6 +28,10 @@ export interface TotalsInput {
   /** true: prices already contain VAT (shown separately); false: VAT is added on top. */
   pricesIncludeVat: boolean
   discountPct?: number
+  /** The discount as an amount of the goods (a fixed discount, a store's own, the one kept on the order). Wins over the percentage. */
+  discountTotal?: number | null
+  /** VAT the customer already agreed to (an accepted quote): used as it is. */
+  vatTotal?: number | null
   deliveryFee?: number
 }
 
@@ -50,7 +55,6 @@ const clampPct = (p: unknown) => Math.min(100, Math.max(0, toNumber(p)))
 export function computeTotals(input: TotalsInput): Totals {
   const { currency } = input
   const orderRate = clampPct(input.vatRate)
-  const discountPct = clampPct(input.discountPct)
   const delivery = Math.max(0, roundMoney(toNumber(input.deliveryFee), currency))
 
   const lines = input.lines.map(l => ({
@@ -58,8 +62,11 @@ export function computeTotals(input: TotalsInput): Totals {
     rate: l.vatRate === null || l.vatRate === undefined ? orderRate : clampPct(l.vatRate),
   }))
   const subtotal = roundMoney(lines.reduce((s, l) => s + l.lineTotal, 0), currency)
-  const discountTotal = roundMoney(subtotal * discountPct / 100, currency)
-  const keep = 1 - discountPct / 100
+  const discountTotal = input.discountTotal === null || input.discountTotal === undefined
+    ? roundMoney(subtotal * clampPct(input.discountPct) / 100, currency)
+    : Math.min(subtotal, Math.max(0, roundMoney(toNumber(input.discountTotal), currency)))
+  // From the rounded amount: recalculating an order from its stored discount gives the same VAT again.
+  const keep = subtotal > 0 ? 1 - discountTotal / subtotal : 1
 
   let vat = 0
   for (const l of lines) {
@@ -67,11 +74,23 @@ export function computeTotals(input: TotalsInput): Totals {
     vat += input.pricesIncludeVat ? net - net / (1 + l.rate / 100) : net * l.rate / 100
   }
   vat += input.pricesIncludeVat ? delivery - delivery / (1 + orderRate / 100) : delivery * orderRate / 100
-  const vatTotal = roundMoney(vat, currency)
+  const vatTotal = roundMoney(input.vatTotal === null || input.vatTotal === undefined ? vat : Math.max(0, toNumber(input.vatTotal)), currency)
 
   const goods = subtotal - discountTotal
   const total = roundMoney(input.pricesIncludeVat ? goods + delivery : goods + delivery + vatTotal, currency)
   return { lines: lines.map(l => ({ lineTotal: l.lineTotal })), subtotal, discountTotal, vatTotal, deliveryFee: delivery, total }
+}
+
+/**
+ * Order lines hold whole quantities. A line that cannot be written that way
+ * without changing its total (2.5 hours, 3 pieces for 10.00) becomes one piece
+ * at the full price with the quantity in its name.
+ */
+export function wholeLine(name: string, quantity: number, lineTotal: number, currency = 'USD'): { name: string; quantity: number; unit_price: number } {
+  const total = roundMoney(lineTotal, currency)
+  const unit = roundMoney(total / quantity, currency)
+  if (Number.isInteger(quantity) && quantity >= 1 && quantity <= 100000 && roundMoney(unit * quantity, currency) === total) return { name, quantity, unit_price: unit }
+  return { name: `${name.slice(0, 270)} (× ${quantity})`, quantity: 1, unit_price: total }
 }
 
 // ── Exchange rates ───────────────────────────────────────────────────────────
@@ -84,6 +103,15 @@ export function rateFor(currency: string, base: string, rates: Record<string, un
   if (!c || c === b) return 1
   const r = toNumber(rates?.[c], NaN)
   return Number.isFinite(r) && r > 0 ? r : null
+}
+
+/** The same rates for another base currency. null = the rate of the new base is not known, so they cannot be converted. */
+export function rebaseRates(rates: Record<string, number>, from: string, to: string): Record<string, number> | null {
+  const r = rateFor(to, from, rates)
+  if (!r) return null
+  const out: Record<string, number> = {}
+  for (const [c, v] of Object.entries({ ...rates, [from]: 1 })) if (c !== to) out[c] = Number((v / r).toPrecision(10))
+  return out
 }
 
 /** Amount in `currency` → amount in the base currency, at `rate` (units of currency per 1 base). */
@@ -101,6 +129,19 @@ export function splitInstallments(total: number, count: number, currency = 'USD'
   const base = Math.floor(minor / n)
   const rest = minor - base * n
   return Array.from({ length: n }, (_, i) => (base + (i < rest ? 1 : 0)) / f)
+}
+
+/**
+ * What each unpaid installment (earliest first) still asks for when `left` is
+ * due on the order: money that came in outside the plan covers the earliest ones.
+ */
+export function openInstallments(amounts: number[], left: number, currency = 'USD'): number[] {
+  let covered = Math.max(0, roundMoney(amounts.reduce((s, a) => s + a, 0) - Math.max(0, left), currency))
+  return amounts.map(a => {
+    const taken = Math.min(a, covered)
+    covered = roundMoney(covered - taken, currency)
+    return roundMoney(a - taken, currency)
+  })
 }
 
 // ── Price lists / discounts ──────────────────────────────────────────────────
@@ -124,12 +165,21 @@ export function paymentStatusFor(amountPaid: number, total: number, currency = '
   return paid + 10 ** -currencyDecimals(currency) / 2 >= due ? 'paid' : 'partially_paid'
 }
 
+/**
+ * What a provider's payment settles of the amount that was asked. Cards are
+ * charged in hundredths, so 10.124 dinars charged as 10.12 are paid in full;
+ * what a bank adds on top (card installments) is not the store's money.
+ */
+export function settledAmount(asked: number, charged?: number | null): number {
+  return !charged || charged <= 0 || charged > asked - 0.006 ? asked : charged
+}
+
 /** Display formatting (server messages and UI). Latin digits in Arabic, like the rest of the UI. */
 export function formatMoney(amount: number, currency: string, lang = 'en'): string {
   const locale = lang === 'ar' ? 'ar-u-nu-latn' : lang === 'en' ? 'en-GB' : lang
   const d = currencyDecimals(currency)
   try {
-    return new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: d, maximumFractionDigits: d }).format(toNumber(amount))
+    return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: d, maximumFractionDigits: d }).format(toNumber(amount)))
   } catch {
     return `${toNumber(amount).toFixed(d)} ${currency}`
   }

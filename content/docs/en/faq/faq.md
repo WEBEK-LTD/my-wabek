@@ -22,7 +22,7 @@ A `200` response means the message was accepted for sending, not that it was del
 
 ## Can I send images or files through the API?
 
-The current public API endpoints send text only. Attachments (up to 16 MB) can be sent from the inbox.
+[`POST /api/v1/send`](/docs/api/send-message) sends WhatsApp text and templates only. For Instagram, Messenger, Telegram and email, [`POST /api/v1/channels/messages`](/docs/api/channels) also takes a file link where the channel supports it. Attachments (media up to 16 MB, documents up to 50 MB) can be sent from the inbox.
 
 ## Are Arabic templates supported?
 
@@ -42,11 +42,15 @@ No. Only the account owner can manage and view keys.
 
 ## How do I stop the AI assistant for one customer?
 
-On the contact's page, click **Disable AI**. The assistant also stops automatically if the customer types one of the escalation keywords. See [AI assistant](/docs/guides/ai-assistant).
+On the contact's page, turn off the **AI auto-reply** switch. The assistant also stops automatically if the customer types one of the escalation keywords. See [AI assistant](/docs/guides/ai-assistant).
 
 ## Does WABEK sign webhook notifications?
 
-Not in this release. Secure your endpoint with a secret token in the URL. See [Outgoing webhooks](/docs/api/outgoing-webhooks).
+Yes. Every request has the headers `X-WABEK-Signature` (HMAC-SHA256 with the webhook's own secret) and `X-WABEK-Timestamp`. Check them before you trust a request. See [Verifying the signature](/docs/api/outgoing-webhooks#verifying-the-signature).
+
+## Can I get announcements when the dashboard is closed?
+
+Yes, in the browser. Open **Settings → Account → Notifications** and click **Enable notifications**; your browser asks once for permission. Do this in every browser you use, and turn it off in the same place. The card is not shown while the platform has browser notifications switched off. Alerts about new messages, numbers and campaigns reach the bell in the dashboard and the mobile app.
 
 ## Where do I find the Instance ID?
 

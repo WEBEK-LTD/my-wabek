@@ -12,15 +12,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     if (req.method === 'GET') {
       const days = [7, 30, 90, 365].includes(Number(req.query.days)) ? Number(req.query.days) : 30
-      const [cards, people, branches, { data: links }] = await Promise.all([
+      const [cards, people, branches] = await Promise.all([
         db.from('business_cards').select('*').eq('user_id', ownerId).order('created_at'),
         accountPeople(db, ownerId),
         listBranches(db, ownerId),
-        db.from('crm_wa_links').select('id, code, is_active').eq('user_id', ownerId).eq('channel', 'salesperson'),
       ])
       const rows = (check(cards) || []) as CardRow[]
       const visible = ctx.isManager ? rows : rows.filter(c => c.member_id === ctx.actorId)
-      const stats = await cardStats(db, ownerId, visible, days)
+      // Cards made before the account had a WhatsApp number.
+      for (const c of visible) if (!c.wa_link_id && !(c.wa_link_id = await ensureRepLink(db, c, ctx.actorId))) break
+      const [stats, { data: links }] = await Promise.all([
+        cardStats(db, ownerId, visible, days),
+        db.from('crm_wa_links').select('id, code, is_active').eq('user_id', ownerId).eq('channel', 'salesperson'),
+      ])
       const linkCode = new Map(((links || []) as { id: string; code: string; is_active: boolean }[]).map(l => [l.id, l]))
       return res.status(200).json({
         cards: visible.map(c => ({ ...c, url: cardUrl(c.slug), wa_code: c.wa_link_id ? linkCode.get(c.wa_link_id)?.code || null : null, stats: stats.get(c.id) })),

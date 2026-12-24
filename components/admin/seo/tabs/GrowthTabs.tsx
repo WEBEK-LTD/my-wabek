@@ -21,11 +21,7 @@ export function KeywordsTab({ s }: { s: SeoState }) {
   const { t, fmtNumber } = useAdminT(messages)
   const pageLabel = usePageLabel()
   const [lang, setLang] = useState<SeoLang>('ar')
-  const gsc = (kw: string) => {
-    if (!s.gscData) return null
-    const k = kw.toLowerCase().trim()
-    return s.gscData.find((r: { query?: string }) => String(r.query).toLowerCase() === k) as { impressions?: number; position?: number } | undefined || null
-  }
+  const gsc = (kw: string) => (s.gscData ? s.gscKeyword(kw) : null)
   const rows = Object.entries(KEYWORD_MAP).map(([path, byLang]) => ({ path, kws: byLang[lang] || [] })).filter(r => r.kws.length)
   const trackAll = () => {
     for (const r of rows) r.kws.forEach(kw => s.trackKeyword(kw, r.path, lang))

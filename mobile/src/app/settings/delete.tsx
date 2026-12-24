@@ -11,7 +11,9 @@ import { Icon } from '@/components/Icon'
 
 export default function DeleteAccount() {
   const { t } = useI18n()
-  const { signOut } = useAuth()
+  const { me, signOut } = useAuth()
+  // Signed up with Google, Facebook or a link: the open session is the proof.
+  const withPassword = me?.has_password !== false
   const toast = useToast()
   const errText = useErrorText()
   const [password, setPassword] = useState('')
@@ -19,7 +21,7 @@ export default function DeleteAccount() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const word = t('delete_confirm_word')
-  const ready = confirm.trim().toUpperCase() === word.toUpperCase()
+  const ready = confirm.trim().toUpperCase() === word.toUpperCase() && (!withPassword || !!password)
 
   const run = async () => {
     setError(null)
@@ -27,7 +29,7 @@ export default function DeleteAccount() {
     try {
       await api('/api/mobile/delete-account', { method: 'POST', body: { password, confirm: 'DELETE' } })
       toast(t('delete_done'))
-      await signOut()
+      await signOut({ forget: true })
       router.replace('/welcome')
     } catch (e) {
       setError(e instanceof ApiError && e.code === 'wrong_password' ? t('err_wrong_password') : e instanceof ApiError && e.code === 'owner_only' ? t('owner_only') : errText(e))
@@ -44,7 +46,7 @@ export default function DeleteAccount() {
           <Icon name="alert" size={22} color={C.danger} />
           <T size={13.5} color={C.danger} style={{ flex: 1 }}>{t('delete_warning')}</T>
         </Card>
-        <Field label={t('delete_password')} icon="lock" value={password} onChangeText={setPassword} secure ltr />
+        {withPassword ? <Field label={t('delete_password')} icon="lock" value={password} onChangeText={setPassword} secure ltr /> : null}
         <Field label={t('delete_type')} icon="trash" value={confirm} onChangeText={setConfirm} autoCapitalize="characters" placeholder={word} />
         {error ? <T size={13} color={C.danger}>{error}</T> : null}
         <Btn title={t('delete_button')} variant="danger" onPress={run} loading={busy} disabled={!ready} />

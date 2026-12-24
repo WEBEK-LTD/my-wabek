@@ -2,7 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireOwnerOrRole } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject } from '@/lib/db-compat'
-import { runResellerCampaign } from '@/lib/reseller-campaigns'
+import { canResume, resumeResellerCampaign, runResellerCampaign } from '@/lib/reseller-campaigns'
 import { v4 as uuidv4 } from 'uuid'
 
 // Reseller → referred customers WhatsApp campaigns.
@@ -10,6 +10,7 @@ import { v4 as uuidv4 } from 'uuid'
 //   POST { instance_id, message, target, scheduled_at?, delay_seconds? }   create (sends the first batch now unless scheduled)
 //   POST { action: 'continue', campaign_id }                              send the next batch (the open page calls this;
 //                                                                          the cron /api/reseller/campaigns-run does it otherwise)
+//   POST { action: 'resume', campaign_id }                                continue one that stopped while its number was offline
 type DB = ReturnType<typeof supabaseAdmin>
 
 /** Of `userIds`, those with an active (or trialing) subscription — the "active subscribers" audience. */
@@ -44,7 +45,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Get reseller's own instances
     const { data: instances } = await db
       .from('whatsapp_instances')
-      .select('id, display_name, phone_number, status, type')
+      .select('id, display_name, phone_number, status, type, instance_type')
       .eq('user_id', user.userId)
       .eq('status', 'connected')
 
@@ -73,13 +74,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       active_referral_count: (referrals || []).filter(r => r.status === 'active').length,
       subscriber_count: subscriberCount,
       instances: instances || [],
-      campaigns: (campaigns || []).map(({ target_user_ids: _ids, locked_until: _l, ...c }: Record<string, unknown>) => c),
+      campaigns: (campaigns || []).map(({ target_user_ids: _ids, locked_until: _l, ...c }: Record<string, unknown>) => ({ ...c, can_resume: canResume(c as never) })),
     })
   }
 
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
-  if (req.body?.action === 'continue') {
+  if (req.body?.action === 'continue' || req.body?.action === 'resume') {
     const id = req.body?.campaign_id
     if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) return res.status(400).json({ error: 'Invalid campaign', code: 'invalid_input' })
     const { data: own, error } = await db.from('reseller_campaigns').select('id, status, scheduled_at')
@@ -89,6 +90,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(500).json({ error: 'Could not continue the campaign', code: 'server_error' })
     }
     if (!own) return res.status(404).json({ error: 'Campaign not found', code: 'not_found' })
+    if (req.body.action === 'resume') {
+      const state = await resumeResellerCampaign(user.userId, id).catch(e => { console.error('[reseller/campaigns] resume failed:', e?.message); return 'server_error' as const })
+      if (state === 'server_error') return res.status(500).json({ error: 'Could not continue the campaign', code: state })
+      if (state !== 'ok') return res.status(409).json({ error: state === 'not_resumable' ? 'This campaign cannot be resumed' : 'Instance is not connected', code: state })
+      own.status = 'sending'
+    }
     const r = (own.status === 'sending' || own.status === 'scheduled') ? await runResellerCampaign(id) : null
     const { data: fresh } = await db.from('reseller_campaigns')
       .select('id, status, target_count, sent_count, failed_count, cursor, scheduled_at, completed_at, error')

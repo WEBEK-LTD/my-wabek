@@ -40,7 +40,7 @@ export default function AffiliatesPage() {
     { icon: CursorArrowRaysIcon, label: t('t_cookie'), value: t('t_days', { n: fmtNumber(p.cookie_days) }) },
     { icon: ClockIcon, label: t('t_hold'), value: t('t_days', { n: fmtNumber(p.hold_days) }) },
     { icon: WalletIcon, label: t('t_min'), value: money(p.min_payout, 'USD') },
-    { icon: BanknotesIcon, label: t('t_methods'), value: p.payout_methods.map(m => td(`method_${m}` as keyof typeof dash.en)).join(' · ') },
+    { icon: BanknotesIcon, label: t('t_methods'), value: p.payout_methods.map(m => `\u2068${td(`method_${m}` as keyof typeof dash.en)}\u2069`).join(' · ') },
   ] : []
 
   return (

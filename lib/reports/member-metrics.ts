@@ -15,7 +15,7 @@ export async function memberMetricSamples(db: DB, p: { ownerId: string; metric: 
   if (!(SHARED_METRICS as readonly string[]).includes(p.metric)) return null
   const metric = p.metric as SharedMetric
   if (metric === 'revenue' && !p.currency) return null
-  let q = db.from('crm_deals').select('owner_member_id, value, currency').eq('user_id', p.ownerId).eq('status', 'won').gte('closed_at', p.from).lt('closed_at', p.to)
+  let q = db.from('crm_deals').select('owner_member_id, value, currency').eq('user_id', p.ownerId).eq('status', 'won').gte('closed_at', p.from).lt('closed_at', p.to).order('id')
   if (metric === 'revenue') q = q.eq('currency', p.currency!)
   const deals = await selectAll<DealLite>(q, 20000)
   return samplesFromDeals(deals, metric, p.ownerId, p.members, p.currency || null)

@@ -32,6 +32,7 @@ Requires a plan with **Warranties & maintenance**. A key needs `contacts:read` t
 | `contact_id` | string (UUID) | Customer ID (instead of `phone`) |
 | `status` | string | `active` (includes expiring), `expiring` (30 days or less left), `expired` or `void` |
 | `limit` | integer | `1`–`500`. Default `100` |
+| `page` | integer | Default `1` |
 
 Without `phone` or `contact_id` you get the account's warranties, soonest expiry first. An unknown `phone` returns an empty list.
 
@@ -80,7 +81,7 @@ Without `phone` or `contact_id` you get the account's warranties, soonest expiry
 }
 ```
 
-The list returns `{ "warranties": [ … ] }` with the same fields. `state` is `active`, `expiring`, `expired` or `void`, computed in the account's time zone.
+The list returns `{ "warranties": [ … ], "total": 240, "page": 1, "limit": 100 }` with the same fields. `state` is `active`, `expiring`, `expired` or `void`, computed in the account's time zone.
 
 ## Errors
 

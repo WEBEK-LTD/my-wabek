@@ -29,19 +29,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     { data: revenueData },
     { data: dailySignups },
   ] = await Promise.all([
-    db.from('users').select('*', { count: 'exact', head: true }),
-    db.from('users').select('*', { count: 'exact', head: true }).eq('is_active', true),
-    db.from('users').select('*', { count: 'exact', head: true }).gte('created_at', monthStart),
-    db.from('messages').select('*', { count: 'exact', head: true }),
-    db.from('messages').select('*', { count: 'exact', head: true }).gte('created_at', monthStart),
-    db.from('contacts').select('*', { count: 'exact', head: true }),
+    db.from('users').select('id', { count: 'exact', head: true }),
+    db.from('users').select('id', { count: 'exact', head: true }).eq('is_active', true),
+    db.from('users').select('id', { count: 'exact', head: true }).gte('created_at', monthStart),
+    db.from('messages').select('id', { count: 'exact', head: true }),
+    db.from('messages').select('id', { count: 'exact', head: true }).gte('created_at', monthStart),
+    db.from('contacts').select('id', { count: 'exact', head: true }),
     // Paying subscriptions: billed by Stripe or Apple (admin-assigned plans have no billing id), incl. past_due.
     // Customers billed on a reseller's own Stripe account ('rs:' ids) pay the reseller, not the platform.
-    db.from('subscriptions').select('*', { count: 'exact', head: true }).in('status', ['active', 'past_due']).not('stripe_subscription_id', 'is', null).not('stripe_subscription_id', 'like', 'rs:%'),
-    db.from('campaigns').select('*', { count: 'exact', head: true }),
-    db.from('chatbot_flows').select('*', { count: 'exact', head: true }),
-    db.from('whatsapp_instances').select('*', { count: 'exact', head: true }),
-    db.from('whatsapp_instances').select('*', { count: 'exact', head: true }).eq('status', 'connected'),
+    db.from('subscriptions').select('id', { count: 'exact', head: true }).in('status', ['active', 'past_due']).not('stripe_subscription_id', 'is', null).not('stripe_subscription_id', 'like', 'rs:%'),
+    db.from('campaigns').select('id', { count: 'exact', head: true }),
+    db.from('chatbot_flows').select('id', { count: 'exact', head: true }),
+    db.from('whatsapp_instances').select('id', { count: 'exact', head: true }),
+    db.from('whatsapp_instances').select('id', { count: 'exact', head: true }).eq('status', 'connected'),
     db.from('system_logs').select('*').order('created_at', { ascending: false }).limit(50),
     db.from('plans').select('id, name, price_monthly, is_active'),
     db.from('subscriptions').select('status, billing_cycle, stripe_subscription_id, plans(price_monthly, price_yearly)').in('status', ['active', 'past_due', 'trialing']).not('stripe_subscription_id', 'is', null),
@@ -75,10 +75,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   let mrr = 0
   let trialingSubs = 0
   let appleSubs = 0
+  let googleSubs = 0
   for (const row of (revenueData || []) as { status: string; billing_cycle?: string | null; stripe_subscription_id?: string | null; plans?: { price_monthly?: number | string | null; price_yearly?: number | string | null } | null }[]) {
     if (row.status === 'trialing') { trialingSubs++; continue }
     if (String(row.stripe_subscription_id || '').startsWith('rs:')) continue // paid to a reseller's own Stripe
     if (String(row.stripe_subscription_id || '').startsWith('apple:')) appleSubs++
+    if (String(row.stripe_subscription_id || '').startsWith('google:')) googleSubs++
     const monthly = Number(row.plans?.price_monthly || 0)
     const yearly = Number(row.plans?.price_yearly || 0)
     mrr += row.billing_cycle === 'yearly' && yearly > 0 ? yearly / 12 : monthly
@@ -112,6 +114,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       mrr: mrr,
       trialing_subscriptions: trialingSubs,
       apple_subscriptions: appleSubs,
+      google_subscriptions: googleSubs,
     },
     plan_distribution: planStats,
     daily_signups: Object.entries(signupsByDay).map(([date, count]) => ({ date, count })),

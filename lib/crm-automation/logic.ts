@@ -5,7 +5,8 @@
 //   • assignment (#30/#33): round-robin / load picks, availability, shifts, routing matches
 //   • no-reply alerts (#31): business-hours due times, what counts as our reply
 //   • sequences (#32): validation, step timing (optional send window), stop decisions
-import { addBusinessMinutes, parseBusinessHours, type BusinessHours } from '../crm-support/sla'
+import { addBusinessMinutes, openSpan, parseBusinessHours, type BusinessHours } from '../crm-support/sla'
+import { RAW_SOURCES } from '../message-logs/sources'
 
 export type { BusinessHours }
 export { parseBusinessHours }
@@ -62,6 +63,11 @@ export interface TriggerConfig {
   tag?: string | null
   /** customer_no_reply: what we are waiting on */
   scope?: 'quote' | 'message'
+  /**
+   * deal_idle: deals that were already stuck before this moment are left out
+   * (set by the server: when the rule was set up, or 1970 to include them all).
+   */
+  from?: string | null
 }
 
 export const ACTION_TYPES = [
@@ -174,7 +180,11 @@ export function sanitizeCondition(raw: unknown): RuleCondition | null {
   if (!(CONDITION_FIELDS as readonly unknown[]).includes(r.field)) return null
   if (!(CONDITION_OPS as readonly unknown[]).includes(r.op)) return null
   const c: RuleCondition = { field: r.field as ConditionField, op: r.op as ConditionOp }
-  if (c.op !== 'is_set' && c.op !== 'not_set') c.value = str(r.value, 200)
+  if (c.op !== 'is_set' && c.op !== 'not_set') {
+    c.value = str(r.value, 200)
+    // An empty value never matches, or always does ("does not contain").
+    if (!c.value || (['gt', 'gte', 'lt', 'lte'].includes(c.op) && num(c.value) === null)) return null
+  }
   if (c.field === 'contact.field') {
     const key = str(r.key, 64)
     if (!/^[A-Za-z0-9_.-]{1,64}$/.test(key)) return null
@@ -200,8 +210,16 @@ export function sanitizeTriggerConfig(trigger: RuleTrigger, raw: unknown): Trigg
   return c
 }
 
-/** Validate a posted rule. `partial` (PATCH) keeps unspecified fields out. */
-export function sanitizeRule(raw: unknown, partial = false): { ok: true; rule: Partial<RuleInput> } | { ok: false; errors: FieldError[] } {
+/** Deal conditions and "Move to stage" need a deal: only rules that start with one have it. */
+export const conditionFits = (trigger: RuleTrigger, c: Pick<RuleCondition, 'field'>): boolean => DEAL_TRIGGERS.includes(trigger) || !c.field.startsWith('deal.')
+export const actionFits = (trigger: RuleTrigger, a: Pick<RuleAction, 'type'>): boolean => DEAL_TRIGGERS.includes(trigger) || a.type !== 'move_stage'
+
+/**
+ * Validate a posted rule. `partial` (PATCH) keeps unspecified fields out;
+ * `current` is the rule as it is stored, so that a new trigger is also
+ * checked against the conditions and actions it keeps.
+ */
+export function sanitizeRule(raw: unknown, partial = false, current?: Pick<RuleInput, 'trigger' | 'conditions' | 'actions'>): { ok: true; rule: Partial<RuleInput> } | { ok: false; errors: FieldError[] } {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const errors: FieldError[] = []
   const out: Partial<RuleInput> = {}
@@ -240,6 +258,11 @@ export function sanitizeRule(raw: unknown, partial = false): { ok: true; rule: P
       else acts.push(x.action)
     })
     out.actions = acts
+  }
+  const trigger = out.trigger || current?.trigger
+  if (trigger && !errors.length && (out.trigger || out.conditions || out.actions)) {
+    ;(out.conditions || current?.conditions || []).forEach((c, i) => { if (!conditionFits(trigger, c)) errors.push({ field: `conditions.${i}`, code: 'not_for_trigger' }) })
+    ;(out.actions || current?.actions || []).forEach((a, i) => { if (!actionFits(trigger, a)) errors.push({ field: `actions.${i}`, code: 'not_for_trigger' }) })
   }
   return errors.length ? { ok: false, errors } : { ok: true, rule: out }
 }
@@ -373,13 +396,6 @@ export function messageVars(p: {
   return v
 }
 
-/** Dedupe keys of time-based triggers (one run per thing). */
-export const dedupe = {
-  idle: (dealId: string, stageChangedAt: string) => `idle:${dealId}:${stageChangedAt.slice(0, 19)}`,
-  overdue: (taskId: string, dueAt: string) => `overdue:${taskId}:${dueAt.slice(0, 19)}`,
-  noReply: (scope: string, ref: string) => `noreply:${scope}:${ref}`,
-}
-
 /** Loop guard: at most this many runs of one rule for the same deal / contact in 24 h. */
 export const MAX_RUNS_PER_ENTITY_DAY = 5
 
@@ -417,15 +433,12 @@ export function wallClock(now: Date, tz: string): { weekday: number; minutes: nu
   return { weekday: Math.max(0, WEEKDAYS.indexOf(get('weekday'))), minutes: (parseInt(get('hour'), 10) % 24) * 60 + parseInt(get('minute'), 10) }
 }
 
-const toMin = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m }
-
-/** Inside the opening hours / shift right now? (also handles a shift that ends at 24:00) */
+/** Inside the opening hours / shift right now? (a shift of the day before may run past midnight) */
 export function withinHours(hours: BusinessHours | null | undefined, now: Date = new Date()): boolean {
   if (!hours) return true
   const { weekday, minutes } = wallClock(now, hours.timezone)
-  const d = hours.days[weekday]
-  if (!d?.open) return false
-  return minutes >= toMin(d.start) && minutes < toMin(d.end)
+  const today = openSpan(hours.days[weekday]), before = openSpan(hours.days[(weekday + 6) % 7])
+  return (!!today && minutes >= today[0] && minutes < today[1]) || (!!before && minutes < before[1] - 1440)
 }
 
 export interface PresenceRow { member_id: string; status: string; away_until?: string | null }
@@ -511,7 +524,11 @@ export function sanitizeRoutingRule(raw: unknown, partial = false): { ok: true; 
   return errors.length ? { ok: false, errors } : { ok: true, rule: out }
 }
 
-/** Rough language of a customer message: Arabic script, Turkish / French letters and words, else English. */
+// Words that say which of the two it is; the letters ö, ü and ç alone do not (Turkish and French both have ü and ç).
+const TURKISH_WORDS = /(?<!\p{L})(merhaba|selam|teşekkür(ler)?|tesekkur(ler)?|nasıl|nasil|fiyat[ıi]?|ücreti?|ucreti?|lütfen|lutfen|evet|hayır|hayir|ne kadar|kaç|kac|var m[ıi]|çok|cok|için|icin|kargo|sipariş(im)?|siparis(im)?|adet|tane|bir|bu|şu|ve|istiyorum|iyi günler|günaydın|gunaydin|türkçe|turkce|beden|renk|stokta?|ürün|urun)(?!\p{L})/u
+const FRENCH_WORDS = /(?<!\p{L})(bonjour|bonsoir|salut|merci|prix|combien|svp|je|vous|nous|est-ce|c'est|quel(le)?s?|avez|voudrais|oui|avec|pour|les|des|une|livraison|commande|taille|couleur)(?!\p{L})/u
+
+/** Rough language of a customer message: Arabic script, Turkish / French words and letters, else English. */
 export function detectLanguage(text: string | null | undefined): 'ar' | 'tr' | 'fr' | 'en' | null {
   const t = String(text || '').trim()
   if (!t) return null
@@ -519,9 +536,12 @@ export function detectLanguage(text: string | null | undefined): 'ar' | 'tr' | '
   if (!letters) return null
   const arabic = (letters.match(/[؀-ۿݐ-ݿࢠ-ࣿ]/g) || []).length
   if (arabic / letters.length >= 0.3) return 'ar'
-  const lower = ` ${t.toLowerCase().replace(/[^\p{L}\s']/gu, ' ')} `
-  if (/[ğış]/.test(t.toLowerCase()) || /\b(merhaba|teşekkür|tesekkur|nasıl|fiyat|lütfen|evet|hayır|selam)\b/.test(lower)) return 'tr'
-  if (/[àâæçéèêëîïôœùûüÿ]/.test(t.toLowerCase()) || /\b(bonjour|salut|merci|prix|combien|svp|je|vous|est-ce)\b/.test(lower)) return 'fr'
+  const lower = t.replace(/İ/g, 'i').toLowerCase().replace(/’/g, "'")
+  if (/[ğış]/.test(lower)) return 'tr'
+  const french = FRENCH_WORDS.test(lower), turkish = TURKISH_WORDS.test(lower)
+  if (turkish && !french) return 'tr'
+  if (french || /[àâæéèêëîïôœùûÿ]/.test(lower)) return 'fr'
+  if (/[öüç]/.test(lower)) return 'tr'
   return /[a-z]/i.test(letters) ? 'en' : null
 }
 
@@ -575,15 +595,30 @@ export function noReplyDueTimes(since: Date, s: NoReplySettings): { alertAt: Dat
 }
 
 /** Sources of automatic outbound messages: they do not count as "we answered". */
-export const AUTOMATIC_SOURCES = ['automation', 'chatbot', 'flow', 'ai_assistant', 'campaign', 'notification', 'appointments', 'crm_sequence', 'otp'] as const
+export const AUTOMATIC_SOURCES = [
+  'automation', 'chatbot', 'flow', 'ai', 'ai_assistant', 'campaign', 'auto_campaign', 'notification', 'appointments', 'sequence', 'crm_sequence', 'journey', 'otp',
+  'cod_confirmation', 'receipt_reader', 'commerce', 'opt_out_confirmation',
+] as const
 
 /** An outbound message that is a person's answer (inbox, support desk, API, app). */
 export function isHumanReply(meta: Record<string, unknown> | null | undefined): boolean {
   const m = meta || {}
   if (m.sent_by) return true
+  if (m.automated === true) return false
   const src = typeof m.source === 'string' ? m.source : ''
-  if (!src) return true
-  return !(AUTOMATIC_SOURCES as readonly string[]).includes(src)
+  return !src.startsWith('wa_flow') && !(AUTOMATIC_SOURCES as readonly string[]).includes(src)
+}
+
+/** meta.source of messages a person wrote or the account's API sent. */
+export const OUR_SOURCES: readonly string[] = [...RAW_SOURCES.inbox, ...RAW_SOURCES.api]
+
+/**
+ * "Our last message" of the rule "The customer does not reply": written by a person or sent by the account's API.
+ * crm_rule_due() (migration 555) makes the same test in the database.
+ */
+export function isOurMessage(meta: Record<string, unknown> | null | undefined): boolean {
+  const m = meta || {}
+  return !!m.sent_by || (m.automated !== true && (!m.source || OUR_SOURCES.includes(String(m.source))))
 }
 
 /* ══ Sequences (#32) ══════════════════════════════════════════════════════ */
@@ -651,7 +686,10 @@ export function sanitizeSequence(raw: unknown, partial = false): { ok: true; seq
   for (const k of ['stop_on_reply', 'stop_on_booking', 'stop_on_payment', 'stop_on_deal_closed'] as const) {
     if (r[k] !== undefined) out[k] = r[k] === true
   }
-  if (r.send_window !== undefined) out.send_window = r.send_window ? parseBusinessHours(r.send_window) : null
+  if (r.send_window !== undefined) {
+    out.send_window = r.send_window ? parseBusinessHours(r.send_window) : null
+    if (r.send_window && (!out.send_window || neverOpen(out.send_window))) errors.push({ field: 'send_window', code: 'no_open_day' })
+  }
   let steps: StepInput[] | undefined
   if (r.steps !== undefined || !partial) {
     const list = Array.isArray(r.steps) ? r.steps : []
@@ -667,9 +705,13 @@ export function sanitizeSequence(raw: unknown, partial = false): { ok: true; seq
   return errors.length ? { ok: false, errors } : { ok: true, seq: out, steps }
 }
 
-/** First moment at or after `at` inside `window` (no window = `at`). */
+/** Hours without a single open day: nothing may ever be sent, so messages wait until the hours are changed. */
+export const neverOpen = (window: BusinessHours | null | undefined): boolean => !!window && !window.days.some(d => d.open)
+
+/** First moment at or after `at` inside `window` (no window = `at`; never open = an hour later, to look again). */
 export function nextOpenTime(at: Date, window: BusinessHours | null | undefined): Date {
-  if (!window || !window.days.some(d => d.open)) return at
+  if (!window) return at
+  if (neverOpen(window)) return new Date(at.getTime() + 3600_000)
   if (withinHours(window, at)) return at
   // addBusinessMinutes(at, 1) lands 1 min after the next opening; step back.
   const t = addBusinessMinutes(at, 1, window)
@@ -721,9 +763,50 @@ export function sanitizeRefs(raw: unknown): ChatRef[] {
   return out
 }
 
+/** Adds the messages the list does not have yet, in the order they were written. */
+export function mergeMessages<T extends { id: string; created_at: string }>(list: T[], more: T[]): T[] {
+  const byId = new Map([...list, ...more].map(m => [m.id, m])) // an edited or deleted one replaces what is on screen
+  return Array.from(byId.values()).sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0))
+}
+
 /** @mentions in a chat message: tokens "@[Name](uuid)". */
 export function extractMentions(body: string): string[] {
   const ids = new Set<string>()
   for (const m of body.matchAll(/@\[[^\]]{1,80}\]\(([0-9a-f-]{36})\)/gi)) if (isUuid(m[1])) ids.add(m[1].toLowerCase())
   return Array.from(ids)
+}
+
+/** Someone who can be mentioned; `name` as it stands in the text, after the "@". */
+export interface Mentionable { id: string; name: string }
+export const mentionName = (name: string): string => name.replace(/[[\]()@]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80)
+
+/** A stored message as people read and edit it: "@Name" for every token, and who that was. */
+export function readableMentions(body: string): { text: string; mentioned: Mentionable[] } {
+  const mentioned: Mentionable[] = []
+  const text = body.replace(/@\[([^\]]{1,80})\]\(([0-9a-f-]{36})\)/gi, (_m, name: string, id: string) => { mentioned.push({ id, name }); return `@${name}` })
+  return { text, mentioned }
+}
+
+/**
+ * The text as it is stored: "@Name" becomes a token. `picked` = chosen from the list, in order; other
+ * people count when their full name was typed and nobody else has it.
+ */
+export function storedMentions(text: string, picked: Mentionable[], people: Mentionable[]): string {
+  const ids = new Map<string, string[]>()
+  for (const p of picked) ids.set(p.name, [...(ids.get(p.name) || []), p.id])
+  for (const p of people) {
+    const name = mentionName(p.name)
+    if (name && !ids.has(name) && people.filter(x => mentionName(x.name) === name).length === 1) ids.set(name, [p.id])
+  }
+  const names = Array.from(ids.keys()).sort((a, b) => b.length - a.length) // "@Omar Saleh" before "@Omar"
+  let out = ''
+  for (let i = 0; i < text.length;) {
+    const name = text[i] === '@' && !/[\p{L}\p{N}]/u.test(text[i - 1] || '')
+      ? names.find(n => text.startsWith(n, i + 1) && !/[\p{L}\p{N}]/u.test(text[i + 1 + n.length] || '')) : undefined
+    if (!name) { out += text[i++]; continue }
+    const left = ids.get(name)!
+    out += `@[${name}](${left.length > 1 ? left.shift() : left[0]})` // two people of one name: in the order they were chosen
+    i += name.length + 1
+  }
+  return out
 }

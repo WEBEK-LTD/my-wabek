@@ -8,10 +8,12 @@ import {
   sendOne, settingsAad, webhookUrl, type Lang,
 } from '@/lib/email-marketing/server'
 import { escapeHtml } from '@/lib/email-marketing/blocks'
+import { hexColor } from '@/lib/hex-color'
 
 /**
  * GET → { settings (secrets redacted), webhooks: {sendgrid, mailgun, ses}, ready }
- * PUT { provider_config?, company_name?, physical_address?, brand_color?, default_language?, webhook_signing_key? }
+ * PUT (only what is sent changes; another provider clears the signing key of the old one)
+ *     { provider_config?, company_name?, physical_address?, brand_color?, default_language?, webhook_signing_key? }
  * POST { action: 'test', email } → sends a short test email with the saved provider
  * POST { action: 'rotate_webhook' } → new webhook URL token
  */
@@ -63,13 +65,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           if (bad) return res.status(400).json({ error: `Invalid ${bad}`, code: 'invalid_config', field: bad })
           const sealed = sealConfig(c, settingsAad(ownerId), prev)
           patch.provider_config = sealed
+          // Each provider signs with its own key: the old one would refuse every event of the new provider.
+          if (row?.provider_config?.provider && row.provider_config.provider !== c.provider) patch.webhook_signing_key = null
         }
       }
       if (typeof b.company_name === 'string') patch.company_name = b.company_name.trim().slice(0, 120) || null
       if (typeof b.physical_address === 'string') patch.physical_address = b.physical_address.trim().slice(0, 400) || null
       if (typeof b.brand_color === 'string') {
-        if (!/^#[0-9a-f]{6}$/i.test(b.brand_color)) return res.status(400).json({ error: 'Invalid brand_color', code: 'invalid_config', field: 'brand_color' })
-        patch.brand_color = b.brand_color
+        const color = hexColor(b.brand_color)
+        if (!color) return res.status(400).json({ error: 'Invalid brand_color', code: 'invalid_config', field: 'brand_color' })
+        patch.brand_color = color
       }
       if (typeof b.default_language === 'string' && LANGS.includes(b.default_language as Lang)) patch.default_language = b.default_language
       if (typeof b.webhook_signing_key === 'string') patch.webhook_signing_key = b.webhook_signing_key.trim() ? sealSigningKey(ownerId, b.webhook_signing_key.trim().slice(0, 2000)) : null

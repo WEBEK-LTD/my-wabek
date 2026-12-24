@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   starToNumber, isNegative, clampThreshold, normalizeReview, mergePages, needMorePages, diffReviews, fillTemplate,
-  computeStats, matchRequest, nameTokens, parseSettings, parseFilter, v4LocationPath, formatAddress, reviewsStateUser,
+  statsFrom, matchRequest, nameTokens, parseSettings, parseFilter, v4LocationPath, formatAddress, reviewsStateUser,
 } from '../../lib/google-reviews/core'
 
 test('star enum mapping', () => {
@@ -76,24 +76,10 @@ test('template fill', () => {
   assert.equal(fillTemplate('شكراً {name}، نسعد بزيارتك', { name: '' }), 'شكراً، نسعد بزيارتك')
 })
 
-test('stats', () => {
-  const now = new Date('2026-12-11T10:00:00Z')
-  const s = computeStats([
-    { star: 5, reply: 'x', review_created_at: '2026-12-02T00:00:00Z' },
-    { star: 4, reply: null, review_created_at: '2026-11-20T00:00:00Z' },
-    { star: 1, reply: null, review_created_at: '2026-12-05T00:00:00Z' },
-    { star: null, reply: null, review_created_at: null },
-  ], 3, now)
-  assert.equal(s.total, 4)
-  assert.equal(s.average, 3.3)
-  assert.equal(s.byStar[5], 1)
-  assert.equal(s.byStar[1], 1)
-  assert.equal(s.replied, 1)
-  assert.equal(s.responseRate, 25)
-  assert.equal(s.unanswered, 3)
-  assert.equal(s.newThisMonth, 2)
-  assert.equal(s.negative, 1)
-  assert.equal(computeStats([], 3, now).average, null)
+test('stats from the figures of the database', () => {
+  const s = statsFrom({ total: 4, average: '3.3333', s1: 1, s4: 1, s5: 1, replied: 1, new_this_month: 2, negative: 1 })
+  assert.deepEqual(s, { total: 4, average: 3.3, byStar: { 1: 1, 2: 0, 3: 0, 4: 1, 5: 1 }, replied: 1, responseRate: 25, unanswered: 3, newThisMonth: 2, negative: 1 })
+  assert.deepEqual([statsFrom(null).average, statsFrom(null).responseRate, statsFrom(null).total], [null, null, 0])
 })
 
 test('review request attribution (best effort)', () => {

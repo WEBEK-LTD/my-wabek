@@ -643,7 +643,7 @@ INSERT INTO plans (
   allow_api_access, allow_white_label, allow_sub_accounts,
   allow_reseller, allow_gift_invites,
   is_active, sort_order
-) VALUES (
+) SELECT
   uuid_generate_v4(), 'Free', 'Basic free plan',
   0, 0,
   500, 100, 1, 3,
@@ -652,7 +652,7 @@ INSERT INTO plans (
   false, false, false,
   false, false,
   true, 0
-) ON CONFLICT DO NOTHING;
+WHERE NOT EXISTS (SELECT 1 FROM plans WHERE name = 'Free');
 
 -- ============================================================
 -- DONE ✅
@@ -660,6 +660,8 @@ INSERT INTO plans (
 SELECT 'WABEK database setup complete!' AS status;
 
 -- Fix sub_accounts: ensure owner_id column exists (API uses owner_id)
+-- 006 already created sub_accounts, without owner_id.
+ALTER TABLE sub_accounts ADD COLUMN IF NOT EXISTS owner_id UUID REFERENCES users(id) ON DELETE CASCADE;
 ALTER TABLE sub_accounts ADD COLUMN IF NOT EXISTS parent_id UUID REFERENCES users(id) ON DELETE CASCADE;
 UPDATE sub_accounts SET parent_id = owner_id WHERE parent_id IS NULL AND owner_id IS NOT NULL;
 

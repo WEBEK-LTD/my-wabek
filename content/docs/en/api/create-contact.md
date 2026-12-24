@@ -32,7 +32,7 @@ Creates a contact, or updates it if the same number already exists in your accou
 
 > **Warning:** When updating an existing contact, its tags are replaced with the list you send — send the full list. Fields you omit (`name`, `email`, `tags`) keep their current values.
 
-> **Note:** The number is stored exactly as you send it, without normalization. Send numbers in one consistent format (digits only with country code, no `+` or spaces), or the same customer may end up as two contacts.
+> **Note:** Send the number with its country code. `+`, a leading `00`, spaces and dashes are removed: `+966 50 000 0000` is stored as `966500000000`. A contact already saved with the same number in another form is found and updated; its stored number does not change.
 
 ## Response
 
@@ -67,6 +67,7 @@ A new contact counts toward your plan's contact limit (an update doesn't). The `
 | Status | `error` | Cause |
 |---|---|---|
 | `400` | `phone required` | Missing number |
+| `400` | `phone must be an international number (7-15 digits)` (code `invalid_phone`) | Not a phone number |
 | `401` | `Invalid API key` | Invalid key |
 | `403` | `Contact limit reached: your plan allows 500 contacts. Upgrade your plan to add more.` (code `plan_limit`, with `upgrade_required: true` and `limit`) | New contact, but your plan's contact limit is reached. Also `plan_no_api` / `permission_denied` |
 | `429` | `Too many requests` | Request limit exceeded |

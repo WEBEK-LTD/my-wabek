@@ -17,19 +17,22 @@ import { LoadError } from '@/components/analytics/LoadError'
 import { DeliveryBar, funnel } from '@/components/campaigns/DeliveryBar'
 import { Funnel } from '@/components/campaigns/Funnel'
 import { CampaignSendOptions } from '@/components/number-health/CampaignSendOptions'
+import { DeletedNumberNotice } from '@/components/campaigns/DeletedNumberNotice'
 import { WhatsAppPreview } from '@/components/campaigns/WhatsAppPreview'
+import { CampaignTextDialog } from '@/components/campaigns/CampaignTextDialog'
 import {
-  DELIVERY_COLORS, campaignStatusOf, errorStatus, friendlyError, isCampaignActive, isMemberForbidden, messageStatus, pct,
-  startResultMessage, translateServerMessage, useTeamRole,
+  DELIVERY_COLORS, campaignStatusOf, campaignTrouble, errorStatus, friendlyError, isCampaignActive, isMemberForbidden, messageStatus, pct,
+  placeholderList, startResultMessage, translateServerMessage, useTeamRole,
 } from '@/components/campaigns/shared'
+import { openPlaceholders } from '@/lib/campaign-text'
 import { useT } from '@/lib/i18n-local'
 import dict from '@/locales/dashboard/campaign-detail'
 import common from '@/locales/dashboard/common-a'
 import componentMessages from '@/locales/dashboard/campaign-components'
+import logMessages from '@/locales/dashboard/message-logs/page'
+import { Pagination } from '@/components/commerce/shared'
 
 const PAGE = 50
-/** The list grows page by page up to this many rows (the API returns at most 200 per request). */
-const MAX_ROWS = 200
 
 interface Counts { total: number; pending: number; sent: number; delivered: number; read: number; failed: number }
 interface Reason { reason: string | null; code: string | null; count: number }
@@ -38,25 +41,29 @@ export default function CampaignDetailPage() {
   const { t, fmtNumber, fmtDate, fmtDateTime, fmtTime } = useT(dict)
   const { t: tc } = useT(common)
   const { t: tcomp } = useT(componentMessages)
+  const { t: tl } = useT(logMessages)
   const fmtNum = (n: number | null | undefined) => fmtNumber(Number(n) || 0)
   const router = useRouter()
   const { id } = router.query
   const [campaign, setCampaign] = useState<any>(null)
+  const [blanks, setBlanks] = useState<string[]>([])
+  const [editText, setEditText] = useState(false)
   const [summary, setSummary] = useState<{ counts: Counts; reasons: Reason[] } | null>(null)
   const [rows, setRows] = useState<any[]>([])
   const [rowsTotal, setRowsTotal] = useState(0)
+  const [ownOnly, setOwnOnly] = useState(false)
   const [rowsLoading, setRowsLoading] = useState(false)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<unknown>(null)
   const [filter, setFilter] = useState('all')
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
-  const [limit, setLimit] = useState(PAGE)
+  const [page, setPage] = useState(1)
   const [busy, setBusy] = useState<'start' | 'pause' | 'cancel' | 'duplicate' | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [confirmStop, setConfirmStop] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const { canWrite, roleLabel } = useTeamRole()
+  const { canWrite } = useTeamRole()
   const canManage = canWrite('campaigns')
   // Latest list request wins (filter / search / polling can overlap).
   const listSeq = useRef(0)
@@ -74,6 +81,7 @@ export default function CampaignDetailPage() {
         axios.get(`/api/campaigns/${id}/messages`, { params: { summary: 1 } }),
       ])
       setCampaign(cRes.data.campaign)
+      setBlanks(cRes.data.open_placeholders || [])
       setSummary(sRes.data)
       setLoadError(null)
     } catch (e) {
@@ -88,10 +96,13 @@ export default function CampaignDetailPage() {
     const seq = ++listSeq.current
     if (!quiet) setRowsLoading(true)
     try {
-      const r = await axios.get(`/api/campaigns/${id}/messages`, { params: { status: filter, q: debouncedSearch || undefined, limit, offset: 0 } })
+      const r = await axios.get(`/api/campaigns/${id}/messages`, { params: { status: filter, q: debouncedSearch || undefined, limit: PAGE, offset: (page - 1) * PAGE } })
       if (seq !== listSeq.current) return
+      // Fewer rows than before (another filter, or the list changed): never an empty page behind the last one.
+      if (page > 1 && !r.data.messages?.length) { setPage(1); return }
       setRows(r.data.messages || [])
       setRowsTotal(Number(r.data.total) || 0)
+      setOwnOnly(!!r.data.limited)
     } catch (e) {
       if (seq === listSeq.current && !quiet) setLoadError(e)
     } finally {
@@ -107,7 +118,7 @@ export default function CampaignDetailPage() {
   useEffect(() => {
     if (!id) return
     loadRows()
-  }, [id, filter, debouncedSearch, limit]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [id, filter, debouncedSearch, page]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Poll while sending, between batches or queued.
   const active = isCampaignActive(campaign)
@@ -115,7 +126,7 @@ export default function CampaignDetailPage() {
     if (!active) return
     const interval = setInterval(() => { load(); loadRows(true) }, 3000)
     return () => clearInterval(interval)
-  }, [active, id, filter, debouncedSearch, limit]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [active, id, filter, debouncedSearch, page]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const counts: Counts = summary?.counts || { total: 0, pending: 0, sent: 0, delivered: 0, read: 0, failed: 0 }
   const stats = {
@@ -211,7 +222,7 @@ export default function CampaignDetailPage() {
 
   const st = campaignStatusOf(campaign, tc)
   const running = active
-  const startable = ['draft', 'scheduled', 'paused'].includes(campaign.status) && !active
+  const startable = ['draft', 'scheduled', 'paused'].includes(campaign.status) && !active && campaign.meta?.paused_reason !== 'audience_required'
   const stoppable = ['draft', 'scheduled', 'running', 'paused'].includes(campaign.status)
   const total = Math.max(campaign.total_contacts || 0, stats.total)
   const f = funnel({ total, sent: stats.sent, delivered: stats.delivered + stats.read, read: stats.read, failed: stats.failed })
@@ -219,19 +230,25 @@ export default function CampaignDetailPage() {
   const progress = pct(processed, f.total)
   const meta = campaign.meta || {}
   const filterInfo = campaign.contact_filter || {}
-  const audience = filterInfo.segment_id ? (Array.isArray(filterInfo.conditions) ? t('aud_segment_rules', { n: fmtNum(filterInfo.conditions.length) }) : t('aud_segment'))
-    : Array.isArray(filterInfo.tags) && filterInfo.tags.length ? t('aud_tags', { tags: filterInfo.tags.join(t('list_sep')) }) : t('aud_all')
+  const chosen = filterInfo.segment_id ? (Array.isArray(filterInfo.conditions) ? t('aud_segment_rules', { n: fmtNum(filterInfo.conditions.length) }) : t('aud_segment'))
+    : Array.isArray(filterInfo.tags) && filterInfo.tags.length ? t('aud_tags', { tags: filterInfo.tags.join(t('list_sep')) })
+    : filterInfo.all ? t('aud_all') : t('aud_none')
+  const audience = filterInfo.limit ? t('aud_own', { audience: chosen }) : chosen
+  const reason = campaignTrouble(campaign)
+  const trouble = reason === 'hold_open_placeholders' && !blanks.length ? null : reason // filled in: only Resume is left
+  const downReason = trouble && ['hold_sender_refused', 'wait_retry'].includes(trouble) && meta.down_reason !== 'error' ? String(meta.down_reason || '') : ''
+  const blanksInText = !!campaign.template_name || openPlaceholders([campaign.message]).some(n => blanks.includes(n)) // else in version B of the A/B test
   const visible = rows
   const tplLabel = `${campaign.template_name}${campaign.template_language ? ` · ${campaign.template_language}` : ''}`
 
   const tabs = [
     { id: 'all', label: t('tab_all'), count: stats.total },
     { id: 'sent', label: tc('ms_sent'), count: stats.sent },
-    { id: 'delivered', label: tc('ms_delivered'), count: stats.delivered },
+    { id: 'delivered', label: tc('ms_delivered'), count: stats.delivered + stats.read },
     { id: 'read', label: tc('ms_read'), count: stats.read },
     { id: 'failed', label: tc('ms_failed'), count: stats.failed },
     ...(stats.pending ? [{ id: 'pending', label: tc('ms_pending'), count: stats.pending }] : []),
-  ]
+  ].map(x => (ownOnly ? { id: x.id, label: x.label } : x))
 
   return (
     <DashboardLayout title={campaign.name || t('page_title')}>
@@ -249,7 +266,7 @@ export default function CampaignDetailPage() {
           }
           actions={canManage ? (
             <>
-              {startable && (
+              {startable && campaign.instance_id && (
                 <Button icon={PlayIcon} loading={busy === 'start'} disabled={!!busy} onClick={() => runAction('start')}>
                   {campaign.status === 'paused' ? t('resume') : campaign.status === 'scheduled' ? t('start_now') : t('start')}
                 </Button>
@@ -270,22 +287,42 @@ export default function CampaignDetailPage() {
 
         {!canManage && (
           <Notice tone="info" icon={LockClosedIcon}>
-            {t('role_note', { role: roleLabel })}
+            {t('role_note')}
           </Notice>
         )}
         {loadError && <Notice tone="warning">{t('stale_note', { error: friendlyError(loadError) })}</Notice>}
         {meta.error && <Notice tone="danger" title={t('stopped_title')}>{meta.error === 'Campaign stopped due to an internal error' ? t('stopped_internal') : translateServerMessage(String(meta.error))}</Notice>}
+        {startable && !campaign.instance_id && <DeletedNumberNotice campaign={campaign} canManage={canManage} onSaved={load} />}
         {campaign.status === 'paused' && meta.paused_reason === 'plan_limit' && (
           <Notice tone="danger" icon={ExclamationTriangleIcon} title={t('paused_limit_title')}
             action={canManage ? <Button size="sm" variant="secondary" href="/dashboard/billing">{t('upgrade')}</Button> : undefined}>
             {t('paused_limit_body', { done: fmtNum(processed), total: fmtNum(f.total) })}
           </Notice>
         )}
-        {campaign.status === 'paused' && meta.paused_reason !== 'plan_limit' && processed > 0 && (
+        {campaign.status === 'paused' && meta.paused_reason === 'account_suspended' && (
+          <Notice tone="danger" icon={ExclamationTriangleIcon} title={t('paused_suspended_title')}>{t('paused_suspended_body')}</Notice>
+        )}
+        {campaign.status === 'paused' && meta.paused_reason !== 'plan_limit' && !trouble && campaign.instance_id && processed > 0 && (
           <Notice tone="warning" icon={PauseIcon}>{t('paused_note', { done: fmtNum(processed), total: fmtNum(f.total) })}</Notice>
         )}
+        {trouble && trouble !== 'hold_open_placeholders' && (
+          <Notice tone="warning" icon={ExclamationTriangleIcon} title={tcomp(trouble)}
+            action={trouble === 'hold_instance_disconnected' || trouble === 'wait_number'
+              ? <Button size="sm" variant="secondary" href="/dashboard/instances">{t('open_numbers')}</Button>
+              : trouble === 'hold_audience_required' && canManage
+                ? <Button size="sm" variant="secondary" href="/dashboard/campaigns?new=1">{t('new_campaign')}</Button> : undefined}>
+            {downReason && <p>{tl(`r_${downReason}` as never)}</p>}
+            <p>{t(`${trouble}_body`)}</p>
+          </Notice>
+        )}
+        {blanks.length > 0 && (
+          <Notice tone="warning" icon={ExclamationTriangleIcon} title={tcomp(trouble === 'hold_open_placeholders' ? trouble : 'blanks_title')}
+            action={canManage && blanksInText ? <Button size="sm" variant="secondary" onClick={() => setEditText(true)}>{t('edit_text')}</Button> : undefined}>
+            {blanksInText ? tcomp('blanks_body', { list: placeholderList(blanks) }) : t('blanks_body_b', { list: placeholderList(blanks) })}
+          </Notice>
+        )}
         {campaign.status === 'scheduled' && meta.queued_reason === 'instance_busy' && (
-          <Notice tone="info" icon={ClockIcon}>{t('queued_note')}</Notice>
+          <Notice tone="info" icon={ClockIcon}>{t('queued_note')}{!meta.start_now && !campaign.started_at && ` ${t('queued_late')}`}</Notice>
         )}
         {campaign.status === 'failed' && meta.cancelled && (
           <Notice tone="info" icon={StopIcon}>{t('cancelled_note', { done: fmtNum(processed), total: fmtNum(f.total) })}</Notice>
@@ -387,12 +424,12 @@ export default function CampaignDetailPage() {
         {/* Recipients */}
         <Card padding="none">
           <CardHeader className="px-5 pt-5 sm:px-6" title={t('recipients_title')} icon={InboxIcon}
-            subtitle={filter !== 'all' || q ? t('recipients_sub_match', { n: fmtNum(rowsTotal) }) : t('recipients_sub', { n: fmtNum(rowsTotal) })} />
+            subtitle={ownOnly ? t('recipients_sub_own', { n: fmtNum(rowsTotal) }) : filter !== 'all' || q ? t('recipients_sub_match', { n: fmtNum(rowsTotal) }) : t('recipients_sub', { n: fmtNum(rowsTotal) })} />
           <div className="flex flex-col gap-3 px-5 pb-4 pt-3 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
             <div className="-mx-1 overflow-x-auto px-1 scrollbar-none">
-              <Tabs variant="segmented" size="sm" value={filter} onChange={v => { setFilter(v); setLimit(PAGE) }} aria-label={t('msg_filter_aria')} tabs={tabs} />
+              <Tabs variant="segmented" size="sm" value={filter} onChange={v => { setFilter(v); setPage(1) }} aria-label={t('msg_filter_aria')} tabs={tabs} />
             </div>
-            <SearchInput size="sm" value={search} onChange={v => { setSearch(v); setLimit(PAGE) }} placeholder={t('search_ph')} className="lg:w-64" />
+            <SearchInput size="sm" value={search} onChange={v => { setSearch(v); setPage(1) }} placeholder={t('search_ph')} className="lg:w-64" />
           </div>
           {rowsLoading && rows.length === 0 ? (
             <div className="space-y-2 px-5 pb-5 sm:px-6">{[0, 1, 2].map(i => <Skeleton key={i} className="h-12 w-full" />)}</div>
@@ -415,7 +452,7 @@ export default function CampaignDetailPage() {
                 </THead>
                 <TBody>
                   {visible.map((msg: any) => {
-                    const ms = messageStatus(msg.status, tc)
+                    const ms = messageStatus(msg.status, tc, msg.meta?.code)
                     const errMsg = msg.meta?.error || msg.meta?.error_msg || ''
                     const errText = errMsg ? translateServerMessage(String(errMsg)) : ''
                     const name = msg.contacts?.name || ''
@@ -426,7 +463,7 @@ export default function CampaignDetailPage() {
                           <div className="flex items-center gap-2.5">
                             <Avatar name={name || phone || '?'} size="sm" />
                             <div className="min-w-0">
-                              <p className="truncate font-medium text-ink">{name || '—'}</p>
+                              <p className="truncate font-medium text-ink" dir="auto">{name || '—'}</p>
                               <p dir="ltr" className="text-start font-mono text-xs text-muted">{phone || '—'}</p>
                             </div>
                           </div>
@@ -446,14 +483,7 @@ export default function CampaignDetailPage() {
                   })}
                 </TBody>
               </Table>
-              {rowsTotal > rows.length && (
-                <div className="flex items-center justify-center gap-3 border-t border-line-soft p-4">
-                  <span className="text-xs text-muted">{t('shown_of', { n: fmtNum(rows.length), total: fmtNum(rowsTotal) })}</span>
-                  {limit < MAX_ROWS && (
-                    <Button size="sm" variant="secondary" loading={rowsLoading} onClick={() => setLimit(l => Math.min(MAX_ROWS, l + PAGE * 2))}>{t('show_more')}</Button>
-                  )}
-                </div>
-              )}
+              <Pagination page={page} total={rowsTotal} limit={PAGE} onChange={setPage} />
             </>
           )}
         </Card>
@@ -487,6 +517,7 @@ export default function CampaignDetailPage() {
         <CampaignSendOptions campaignId={campaign.id} usesTemplate={!!campaign.template_name} />
       </div>
 
+      <CampaignTextDialog campaign={campaign} blanks={blanks} open={editText} onClose={() => setEditText(false)} onSaved={load} />
       <ConfirmDialog
         destructive
         open={confirmStop}

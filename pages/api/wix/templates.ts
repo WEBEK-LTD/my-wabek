@@ -2,6 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireWixCaller } from '@/lib/wix-auth'
 import { WIX_EVENTS, isUntouchedDefault, pickWixLanguage } from '@/lib/wix-events'
+import { settingObject } from '@/lib/settings'
 
 const MAX_TEMPLATE_LENGTH = 2000
 const KEY_RE = /^[a-z_]{1,40}$/
@@ -44,7 +45,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const loadUserTemplates = async () => {
     const { data, error } = await db.from('system_settings').select('value').eq('key', userKey).maybeSingle()
     if (error) throw new Error(error.message)
-    return { ...((data?.value || {}) as Record<string, string>) }
+    return { ...settingObject(data?.value) } as Record<string, string>
   }
 
   if (req.method === 'GET') {
@@ -54,7 +55,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       console.error('[wix templates] load failed:', error.message)
       return res.status(500).json({ error: 'Could not load templates' })
     }
-    const byKey = new Map((data || []).map(r => [r.key as string, (r.value || {}) as Record<string, unknown>]))
+    const byKey = new Map((data || []).map(r => [r.key as string, settingObject(r.value)]))
     const { data: u } = await db.from('users').select('language').eq('id', caller.userId).maybeSingle()
     const lang = pickWixLanguage(u?.language)
     // Same precedence as the webhook: account texts over legacy per-store ones;
@@ -95,7 +96,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const reset = Object.entries(input).filter(([k, v]) => KEY_RE.test(k) && typeof v === 'string' && (!v.trim() || isUntouchedDefault(k, v))).map(([k]) => k)
     if (reset.length) {
       const { data: legacy } = await db.from('system_settings').select('value').eq('key', legacyKey).maybeSingle()
-      const lv = { ...((legacy?.value || {}) as Record<string, unknown>) }
+      const lv = { ...settingObject(legacy?.value) }
       if (reset.some(k => k in lv)) {
         for (const k of reset) delete lv[k]
         await db.from('system_settings').update({ value: lv, updated_at: new Date().toISOString() }).eq('key', legacyKey)

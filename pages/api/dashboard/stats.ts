@@ -4,7 +4,10 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { checkPlanFeature } from '@/lib/middleware'
 import { effectivePermissions, levelAllows } from '@/lib/team-permissions'
 import { isMissingDbObject } from '@/lib/db-compat'
+import { TYPED_REPLY } from '@/lib/ai-review-core'
 import { dayKeyInTz, dayStartInTz, monthStartInTz, monthToDateWindows, validTimeZone } from '@/lib/tz-dates'
+import { applyAccess, branchContact, recordAccess } from '@/lib/governance/scope'
+import { getAllowedInstances } from '@/lib/inbox-access'
 
 /**
  * GET /api/dashboard/stats?range=7|14|30[&scope=analytics]
@@ -20,11 +23,16 @@ import { dayKeyInTz, dayStartInTz, monthStartInTz, monthToDateWindows, validTime
  *  - month over month compares the SAME elapsed part of last month.
  *  - `range` (7/14/30 days, default 30) drives the headline figures
  *    (range_*, status_breakdown, delivery_rate, read_rate).
+ * Contacts and open conversations are those the person sees in their lists. A
+ * member limited to some numbers (`limited: true`) gets the figures of those
+ * numbers; only `messages_used_this_month` stays that of the account, because
+ * the plan's limit is.
  * Analytics figures need the analytics permission (team members); with
  * `scope=analytics` (the Analytics page) the caller also needs a plan with
  * analytics — otherwise 403.
  */
 const RANGES = [7, 14, 30]
+const NONE = '00000000-0000-0000-0000-000000000000'
 
 function canViewAnalytics(user: JWTPayload): boolean {
   if (!user.actualUserId || user.memberRole === 'admin') return true
@@ -63,10 +71,31 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const rangeStart = dayStartInTz(now, tz, rangeDays - 1).toISOString()
   const prevRangeStart = dayStartInTz(now, tz, 2 * rangeDays - 1).toISOString()
   const chartStart = dayStartInTz(now, tz, 29).toISOString()
-  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
 
-  const out = () => db.from('messages').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('direction', 'outbound')
+  let numbers: string[] | null
+  try {
+    numbers = await getAllowedInstances(db, user.actualUserId || uid, uid)
+  } catch (e) {
+    console.error('[dashboard] numbers of the member:', (e as Error).message)
+    return res.status(500).json({ error: 'Could not load the figures', code: 'load_failed' })
+  }
+  const own = numbers?.length ? numbers : [NONE]
+  const allMessages = () => db.from('messages').select('id', { count: 'exact', head: true }).eq('user_id', uid)
+  const messages = () => { const q = allMessages(); return numbers ? q.in('instance_id', own) : q }
+  const campaigns = <Q extends { or(f: string): Q }>(q: Q): Q => (numbers ? q.or(`instance_id.is.null,instance_id.in.(${own.join(',')})`) : q)
+  const conversations = () => {
+    const q = applyAccess(db.from('conversation_assignments').select(branchContact('id', access), { count: 'exact', head: true }).eq('owner_id', uid).eq('status', 'open'), access, 'conversation')
+    return numbers ? q.in('instance_id', own) : q
+  }
+  const instanceRows = () => {
+    const q = db.from('whatsapp_instances').select('id, display_name, phone_number, status, type, instance_type').eq('user_id', uid)
+    return numbers ? q.in('id', own) : q
+  }
+
+  const out = () => messages().eq('direction', 'outbound')
   const sentOk = () => out().or('status.is.null,status.neq.failed')
+  const access = await recordAccess(user)
+  const contacts = () => applyAccess(db.from('contacts').select('id', { count: 'exact', head: true }).eq('user_id', uid), access, 'contact')
 
   const [
     { count: totalMessagesRaw },
@@ -85,26 +114,28 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     { count: inboundMonthRaw },
     { count: aiRepliesRaw },
     activeAutomationsRes,
+    accountSentRes,
   ] = await Promise.all([
-    db.from('messages').select('id', { count: 'exact', head: true }).eq('user_id', uid),
+    messages(),
     out().gte('created_at', monthStart),
     sentOk().gte('created_at', monthStart),
     db.from('otp_codes').select('id', { count: 'exact', head: true }).eq('user_id', uid).gte('created_at', monthStart),
     out().gte('created_at', prevMonthStart).lt('created_at', monthStart),
     out().gte('created_at', prevMonthStart).lt('created_at', prevSamePeriodEnd),
-    db.from('contacts').select('id', { count: 'exact', head: true }).eq('user_id', uid),
-    db.from('contacts').select('id', { count: 'exact', head: true }).eq('user_id', uid).gte('created_at', monthStart),
+    contacts(),
+    contacts().gte('created_at', monthStart),
     // Sending now: running, or scheduled and already due (queued) — not future schedules.
-    db.from('campaigns').select('id', { count: 'exact', head: true }).eq('user_id', uid)
+    campaigns(db.from('campaigns').select('id', { count: 'exact', head: true }).eq('user_id', uid))
       .or(`status.eq.running,and(status.eq.scheduled,scheduled_at.lte."${nowIso}")`),
-    db.from('campaigns').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('status', 'scheduled').gt('scheduled_at', nowIso),
+    campaigns(db.from('campaigns').select('id', { count: 'exact', head: true }).eq('user_id', uid)).eq('status', 'scheduled').gt('scheduled_at', nowIso),
     db.from('chatbot_flows').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('is_active', true),
-    db.from('conversation_assignments').select('id', { count: 'exact', head: true }).eq('owner_id', uid).eq('status', 'open'),
-    db.from('whatsapp_instances').select('id, display_name, phone_number, status, type').eq('user_id', uid),
-    db.from('messages').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('direction', 'inbound').gte('created_at', monthStart),
+    conversations(),
+    instanceRows(),
+    messages().eq('direction', 'inbound').gte('created_at', monthStart),
     // AI replies are stored with meta.source = 'ai_assistant' (legacy rows: type 'ai_reply').
     out().or('type.eq.ai_reply,meta->>source.eq.ai_assistant').gte('created_at', monthStart),
     db.from('automation_flows').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('is_active', true),
+    numbers ? allMessages().eq('direction', 'outbound').gte('created_at', monthStart) : null,
   ])
 
   const sentThisMonth = sentThisMonthRaw || 0
@@ -117,7 +148,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const base = {
     total_messages: totalMessagesRaw || 0,
     sent_this_month: sentThisMonth,
-    messages_used_this_month: sentThisMonth + (otpThisMonth.error ? 0 : (otpThisMonth.count || 0)),
+    messages_used_this_month: (accountSentRes ? accountSentRes.count || 0 : sentThisMonth) + (otpThisMonth.error ? 0 : (otpThisMonth.count || 0)),
     // Outbound this month that did not fail.
     sent_ok_this_month: sentOkThisMonthRaw || 0,
     sent_last_month: sentLastMonthRaw || 0,
@@ -140,7 +171,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!analyticsAllowed) {
     // Team member without the analytics permission: usage counters only.
     return res.status(200).json({
-      restricted: true, timezone: tz, range_days: rangeDays,
+      restricted: true, limited: !!numbers, timezone: tz, range_days: rangeDays,
       stats: {
         ...base, link_clicks_total: 0, delivery_rate: 0, read_rate: 0, ai_replies_30d: 0, team_replies_30d: 0,
         range_sent: 0, range_prev_sent: 0, range_growth: 0, range_delivered: 0, range_read: 0, range_failed: 0, range_inbound: 0,
@@ -172,16 +203,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     out().eq('status', 'delivered').gte('created_at', rangeStart),
     out().eq('status', 'read').gte('created_at', rangeStart),
     out().eq('status', 'failed').gte('created_at', rangeStart),
-    db.from('messages').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('direction', 'inbound').gte('created_at', rangeStart),
+    messages().eq('direction', 'inbound').gte('created_at', rangeStart),
     db.rpc('tracked_links_click_total', { p_user: uid }),
-    db.from('campaigns').select('id, name, sent_count, delivered_count, read_count, failed_count, total_contacts, status, created_at, meta').eq('user_id', uid).order('created_at', { ascending: false }).limit(8),
+    campaigns(db.from('campaigns').select('id, name, sent_count, delivered_count, read_count, failed_count, total_contacts, status, created_at, meta').eq('user_id', uid)).order('created_at', { ascending: false }).limit(8),
     db.from('chatbot_flows').select('name, trigger_count, is_active').eq('user_id', uid).order('trigger_count', { ascending: false }).limit(5),
     db.from('tracked_links').select('short_code, original_url, click_count').eq('user_id', uid).order('click_count', { ascending: false }).limit(5),
     // Last 30 days chart — grouped by day in the user's time zone (migration 041)
-    db.rpc('dashboard_daily_messages_tz', { p_user: uid, p_since: chartStart, p_tz: tz }),
-    // Replies in the last 30 days: AI assistant vs the team (head counts only).
-    out().eq('meta->>source', 'ai_assistant').gte('created_at', thirtyDaysAgo),
-    out().not('meta->>sent_by', 'is', null).gte('created_at', thirtyDaysAgo),
+    numbers
+      ? db.rpc('dashboard_daily_numbers_tz', { p_user: uid, p_since: chartStart, p_tz: tz, p_numbers: own })
+      : db.rpc('dashboard_daily_messages_tz', { p_user: uid, p_since: chartStart, p_tz: tz }),
+    // Replies in the same 30 days: AI assistant vs the team (head counts only).
+    out().eq('meta->>source', 'ai_assistant').gte('created_at', chartStart),
+    out().not('meta->>sent_by', 'is', null).or(TYPED_REPLY).gte('created_at', chartStart),
   ])
 
   // Link clicks: SQL sum (041); before that, page through the links.
@@ -208,7 +241,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const day = String(row.day).slice(0, 10)
       if (dayMap[day]) dayMap[day] = { sent: Number(row.sent) || 0, delivered: Number(row.delivered) || 0, received: Number(row.received) || 0, failed: Number(row.failed) || 0 }
     }
-  } else if (isMissingDbObject(dailyAgg.error) && tz === 'UTC') {
+  } else if (!numbers && isMissingDbObject(dailyAgg.error) && tz === 'UTC') {
     // Before 041: 026's UTC aggregate (its "sent" includes failed messages).
     const old = await db.rpc('dashboard_daily_messages', { p_user: uid, p_since: chartStart })
     if (!old.error) {
@@ -221,8 +254,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   if (!chartOk) {
     // Bounded fallback, grouped here in the user's time zone
-    const { data: dailyMessages } = await db.from('messages').select('created_at, status, direction')
-      .eq('user_id', uid).gte('created_at', chartStart).order('created_at', { ascending: false }).limit(5000)
+    let daily = db.from('messages').select('created_at, status, direction').eq('user_id', uid)
+    if (numbers) daily = daily.in('instance_id', own)
+    const { data: dailyMessages } = await daily.gte('created_at', chartStart).order('created_at', { ascending: false }).limit(5000)
     for (const msg of dailyMessages || []) {
       if (!msg.created_at) continue
       const d = dayMap[dayKeyInTz(msg.created_at, tz)]
@@ -247,6 +281,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const pctOf = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0)
 
   return res.status(200).json({
+    limited: !!numbers,
     timezone: tz,
     range_days: rangeDays,
     month_start: monthStart,

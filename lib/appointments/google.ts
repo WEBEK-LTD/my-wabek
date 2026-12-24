@@ -154,9 +154,34 @@ export async function removeFromGoogle(db: DB, a: Appt): Promise<void> {
     await axios.delete(`${API}/calendars/${cal(staff)}/events/${encodeURIComponent(a.google_event_id)}`, { headers: { Authorization: `Bearer ${token}` }, timeout: 15000 })
   } catch (e) {
     const st = (e as { response?: { status?: number } })?.response?.status
-    if (st !== 404 && st !== 410) console.error('[appointments] google delete failed:', errText(e))
+    if (st !== 404 && st !== 410) {
+      // It would stay in the person's calendar for ever: the next sync deletes it.
+      console.error('[appointments] google delete failed:', errText(e))
+      const { data } = await db.from('appointment_staff').select('google_pending_deletes').eq('id', staff.id).maybeSingle()
+      const waiting = (data as { google_pending_deletes?: string[] } | null)?.google_pending_deletes || []
+      await db.from('appointment_staff').update({ google_pending_deletes: Array.from(new Set([...waiting, a.google_event_id])).slice(-500), google_sync_error: errText(e) }).eq('id', staff.id)
+    }
   }
   await db.from('appointments').update({ google_event_id: null }).eq('id', a.id)
+}
+
+/** Events that could not be deleted earlier. Returns how many are still left. */
+async function retryDeletes(db: DB, staff: StaffG, token: string): Promise<number> {
+  const { data } = await db.from('appointment_staff').select('google_pending_deletes').eq('id', staff.id).maybeSingle()
+  const ids = (data as { google_pending_deletes?: string[] } | null)?.google_pending_deletes || []
+  if (!ids.length) return 0
+  const left: string[] = []
+  for (const id of ids) {
+    try {
+      if (left.length >= 3) { left.push(id); continue }
+      await axios.delete(`${API}/calendars/${cal(staff)}/events/${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${token}` }, timeout: 15000 })
+    } catch (e) {
+      const st = (e as { response?: { status?: number } })?.response?.status
+      if (st !== 404 && st !== 410) left.push(id)
+    }
+  }
+  await db.from('appointment_staff').update({ google_pending_deletes: left }).eq('id', staff.id)
+  return left.length
 }
 
 import { planGoogleSync, type GEvent } from './core'
@@ -166,6 +191,7 @@ export { planGoogleSync }
 export async function pullFromGoogle(db: DB, settings: SettingsLike & { user_id: string }, staff: StaffG): Promise<{ busy: number; moved: number; deleted: number }> {
   const token = await accessToken(staff)
   if (!token) return { busy: 0, moved: 0, deleted: 0 }
+  const left = await retryDeletes(db, staff, token)
   const now = Date.now()
   const timeMin = new Date(now - 86400_000).toISOString()
   const timeMax = new Date(now + settings.max_advance_days * 86400_000).toISOString()
@@ -174,7 +200,7 @@ export async function pullFromGoogle(db: DB, settings: SettingsLike & { user_id:
   for (let i = 0; i < 5; i++) {
     const { data } = await axios.get(`${API}/calendars/${cal(staff)}/events`, {
       headers: { Authorization: `Bearer ${token}` }, timeout: 20000,
-      params: { timeMin, timeMax, singleEvents: true, showDeleted: true, maxResults: 250, ...(pageToken ? { pageToken } : {}) },
+      params: { timeMin, timeMax, singleEvents: true, showDeleted: true, maxResults: 2500, ...(pageToken ? { pageToken } : {}) },
     })
     events.push(...((data?.items || []) as GEvent[]))
     pageToken = data?.nextPageToken
@@ -190,32 +216,38 @@ export async function pullFromGoogle(db: DB, settings: SettingsLike & { user_id:
   }
 
   let moved = 0, deleted = 0
-  const ids = [...plan.moved.map(m => m.appointmentId), ...plan.deleted]
+  // By event: a copy, or the old event of an appointment that got a new one, changes nothing.
+  const movedBy = new Map(plan.moved.map(m => [m.eventId, m]))
+  const gone = new Set(plan.deleted.map(d => d.eventId))
+  const ids = Array.from(new Set([...plan.moved, ...plan.deleted].map(x => x.appointmentId)))
   if (ids.length) {
-    const { data } = await db.from('appointments').select('*').eq('user_id', staff.user_id).eq('staff_id', staff.id).in('id', ids.slice(0, 500))
-    const rows = (data || []) as Appt[]
-    const { loadSettings, cancelAppointment } = await import('./server')
+    const rows: Appt[] = []
+    for (let i = 0; i < ids.length; i += 200) {
+      const { data } = await db.from('appointments').select('*').eq('user_id', staff.user_id).eq('staff_id', staff.id).in('id', ids.slice(i, i + 200))
+      rows.push(...((data || []) as Appt[]))
+    }
+    const { loadSettings, cancelAppointment, movedFields, notifyCustomer } = await import('./server')
     const full = await loadSettings(db, staff.user_id)
     for (const a of rows) {
-      if (!['pending', 'confirmed', 'pending_payment'].includes(a.status)) continue
-      if (plan.deleted.includes(a.id)) {
+      if (!a.google_event_id || !['pending', 'confirmed', 'pending_payment'].includes(a.status)) continue
+      if (gone.has(a.google_event_id)) {
+        await db.from('appointments').update({ google_event_id: null }).eq('id', a.id)
         await cancelAppointment(db, full, { ...(a as unknown as Record<string, unknown>), google_event_id: null } as never, { by: 'business', reason: 'google_calendar' })
         deleted++
         continue
       }
-      const m = plan.moved.find(x => x.appointmentId === a.id)
-      if (m && (m.start !== new Date(a.starts_at).toISOString() || m.end !== new Date(a.ends_at).toISOString())) {
-        const r = await db.from('appointments').update({ starts_at: m.start, ends_at: m.end, reminders_sent: [], updated_at: new Date().toISOString() }).eq('id', a.id)
+      const m = movedBy.get(a.google_event_id)
+      if (m && m.appointmentId === a.id && (m.start !== new Date(a.starts_at).toISOString() || m.end !== new Date(a.ends_at).toISOString())) {
+        const r = await db.from('appointments').update({ starts_at: m.start, ends_at: m.end, ...movedFields() }).eq('id', a.id)
         if (!r.error) {
           moved++
-          const { notifyCustomer } = await import('./server')
           const { data: fresh } = await db.from('appointments').select('*').eq('id', a.id).single()
           if (fresh) await notifyCustomer(db, full, fresh as never, 'rescheduled')
         }
       }
     }
   }
-  await db.from('appointment_staff').update({ google_synced_at: new Date().toISOString(), google_sync_error: null }).eq('id', staff.id)
+  await db.from('appointment_staff').update({ google_synced_at: new Date().toISOString(), ...(left ? {} : { google_sync_error: null }) }).eq('id', staff.id)
   return { busy: plan.busy.length, moved, deleted }
 }
 

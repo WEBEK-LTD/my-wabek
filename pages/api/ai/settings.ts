@@ -22,21 +22,23 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
 
   if (req.method === 'GET') {
-    // Try to get settings - if table missing, return empty
     try {
-      const { data } = await db
+      const { data, error } = await db
         .from('ai_settings')
         .select('*')
         .eq('user_id', user.userId)
         .order('created_at')
+      if (error) throw error
       // The provider/model actually used (Admin → AI settings, else env).
       const cfg = await getAIConfig().catch(() => null)
       return res.status(200).json({
         settings: data || [],
         engine: cfg ? { provider: cfg.provider, model: cfg.model } : null,
       })
-    } catch {
-      return res.status(200).json({ settings: [], warning: 'ai_settings table not found - run migration 010_with_ai.sql' })
+    } catch (e) {
+      // An empty list would read as "no instructions yet" and the next save would replace the real ones.
+      console.error('[ai/settings] load failed:', (e as Error)?.message)
+      return res.status(500).json({ error: 'Failed to load AI settings' })
     }
   }
 
@@ -84,7 +86,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       model: cfg?.model || 'deepseek-v4-flash',
       max_tokens: clampMaxTokens(max_tokens, AI_DEFAULT_MAX_TOKENS),
       temperature: clampTemperature(temperature),
-      escalation_keywords: escalation_keywords || DEFAULT_ESCALATION_KEYWORDS,
+      escalation_keywords: escalation_keywords ?? DEFAULT_ESCALATION_KEYWORDS, // '' = no words
       updated_at: new Date().toISOString(),
     }, { onConflict: 'user_id,instance_id' }).select().single()
 

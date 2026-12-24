@@ -8,6 +8,7 @@
  *   opt-in : START, اشتراك
  */
 import { supabaseAdmin } from './supabase'
+import { isAccountSuspended } from './account-state'
 import { smartSend, smartSendWAWeb, resolveProvider, phoneVariants } from './wa-smart-send'
 import { emitWebhookEvent } from './outgoing-webhooks'
 
@@ -38,14 +39,16 @@ export async function onSubscriptionChanged(p: {
   phone: string
   contactId?: string | null
   optedOut: boolean
-  source: 'keyword' | 'api' | 'dashboard'
+  source: 'keyword' | 'api' | 'dashboard' | 'portal'
   instanceId?: string | null
   /** Where the keyword arrived (default WhatsApp); the other channels also pass their channel account. */
   channel?: 'whatsapp' | 'sms' | 'instagram' | 'messenger' | 'telegram' | 'email'
   channelAccountId?: string | null
+  /** The caller writes the consent log itself. */
+  logged?: boolean
 }): Promise<void> {
   try {
-    await (await import('./governance/consent')).recordConsentChange(p) // consent log (governance #100)
+    if (!p.logged) await (await import('./governance/consent')).recordConsentChange(p) // consent log (governance #100)
     await emitWebhookEvent(p.userId, p.optedOut ? 'opt_out' : 'opt_in', {
       phone: p.phone, contact_id: p.contactId || null, opted_out: p.optedOut, source: p.source,
       instance_id: p.instanceId || null,
@@ -97,11 +100,14 @@ export async function handleOptKeyword(p: {
     if (!changed) return kind
 
     // Confirmation — the one message sent to a contact who just opted out
-    // (bypasses the opt-out guard for this reply only).
+    // (bypasses the opt-out guard for this reply only). A suspended account
+    // sends none: the choice itself is stored above.
     const text = CONFIRM[kind][isArabic(String(p.text)) ? 'ar' : 'en']
     const inst = p.instance
     try {
-      if (resolveProvider(inst) === 'wa_web') {
+      if (await isAccountSuspended(p.userId)) {
+        console.log(`[opt-out] not confirmed, account suspended user=${p.userId}`)
+      } else if (resolveProvider(inst) === 'wa_web') {
         await smartSendWAWeb({ userId: p.userId, instanceId: inst.id, to: p.from, text, contactId: p.contactId, source: 'notification', bypassLimits: true })
       } else {
         await smartSend({

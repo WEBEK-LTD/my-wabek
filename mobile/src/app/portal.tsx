@@ -10,10 +10,11 @@ import type { PortalActivity, PortalSession, PortalSettings } from '@/lib/growth
 import { Btn, Empty, Loader, Screen, Segmented, T, Toggle, TopBar, useToast } from '@/components/ui'
 import { GateView, InfoRow, usePrompt, useRunner } from '@/components/CrmKit'
 import { Guard, LinkBox, Notice, Panel, Tiles, openWeb, useCanEdit } from '@/components/GrowthKit'
+import { usePhone } from '@/lib/usePhone'
 
-interface SettingsAnswer { access: { allowed: boolean }; migrated: boolean; settings?: PortalSettings; available_sections?: Record<string, boolean>; portal_url?: string | null; stats?: { active_sessions: number; logins_30d: number } }
+interface SettingsAnswer { access: { allowed: boolean }; migrated: boolean; settings?: PortalSettings; available_sections?: Record<string, boolean>; portal_url?: string | null; stats?: { active_sessions: number; logins_30d: number }; code_problem?: { count: number } | null }
 interface ActivityAnswer { migrated: boolean; activity: PortalActivity[]; sessions: PortalSession[] }
-const KINDS = ['login', 'ticket_created', 'ticket_reply', 'appointment_cancelled', 'profile_updated', 'consent_changed', 'file_downloaded']
+const KINDS = ['login', 'ticket_created', 'ticket_reply', 'appointment_cancelled', 'profile_updated', 'consent_changed', 'file_downloaded', 'code_failed']
 
 export default function Portal() {
   const gt = useGT()
@@ -27,6 +28,7 @@ export default function Portal() {
 
 function Body() {
   const { fmtNumber, fmtRelative } = useI18n()
+  const { who } = usePhone()
   const gt = useGT()
   const toast = useToast()
   const { busy, run } = useRunner(toast)
@@ -50,8 +52,8 @@ function Body() {
     await save({ enabled: on }, on ? gt('gr_p_on') : gt('gr_p_off'))
   }
   const signOut = async (sess: PortalSession) => {
-    const who = sess.contact?.name || `+${sess.phone}`
-    const r = await ask({ title: gt('gr_p_signout_title', { name: who }), message: gt('gr_p_signout_sub'), noInput: true, confirm: gt('gr_p_signout'), destructive: true })
+    const name = who(sess.contact?.name, sess.phone)
+    const r = await ask({ title: gt('gr_p_signout_title', { name }), message: gt('gr_p_signout_sub'), noInput: true, confirm: gt('gr_p_signout'), destructive: true })
     if (r) await run(sess.id, () => api('/api/portal/activity', { method: 'DELETE', query: { session_id: sess.id } }), gt('gr_p_signed_out'), a.silentReload)
   }
 
@@ -68,6 +70,7 @@ function Body() {
         </View>
         {s.data.portal_url ? <LinkBox url={s.data.portal_url} shareText={gt('gr_p_share_text', { name: st.business_name || '' }).trim()} label={gt('gr_p_link')} /> : <Notice text={gt('gr_p_need_slug')} action={{ label: gt('gr_open_web'), onPress: () => void openWeb('/dashboard/crm/portal') }} />}
       </Panel>
+      {st.enabled && s.data.code_problem ? <Notice text={gt('gr_p_code_problem', { n: fmtNumber(s.data.code_problem.count) })} action={{ label: gt('gr_open_web'), onPress: () => void openWeb('/dashboard/crm/portal') }} /> : null}
       {s.data.stats ? <Tiles items={[{ label: gt('gr_p_active_sessions'), value: fmtNumber(s.data.stats.active_sessions), tone: 'brand' }, { label: gt('gr_p_logins_30d'), value: fmtNumber(s.data.stats.logins_30d) }]} /> : null}
       <View style={{ paddingHorizontal: 16 }}>
         <Segmented value={tab} onChange={setTab} items={[{ key: 'settings', label: gt('gr_p_tab_sections') }, { key: 'people', label: gt('gr_p_tab_people') }, { key: 'activity', label: gt('gr_p_tab_activity') }]} />
@@ -92,7 +95,7 @@ function Body() {
           {a.loading && !a.data ? <Loader /> : (a.data?.sessions || []).length === 0 ? <T size={13} color={C.muted}>{gt('gr_p_nobody')}</T> : (a.data?.sessions || []).map((x, i, arr) => (
             <View key={x.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56, borderBottomWidth: i === arr.length - 1 ? 0 : 1, borderBottomColor: C.lineSoft }}>
               <View style={{ flex: 1, minWidth: 0 }}>
-                <T w="medium" size={14} numberOfLines={1}>{x.contact?.name || `+${x.phone}`}</T>
+                <T w="medium" size={14} numberOfLines={1}>{who(x.contact?.name, x.phone)}</T>
                 <T size={12} color={C.muted}>{gt('gr_p_last_seen', { when: fmtRelative(x.last_seen_at || x.created_at) })}</T>
               </View>
               {canEdit ? <Btn title={gt('gr_p_signout')} variant="outline" size="sm" loading={busy === x.id} onPress={() => void signOut(x)} /> : null}
@@ -102,7 +105,7 @@ function Body() {
       ) : (
         <Panel title={gt('gr_p_tab_activity')}>
           {a.loading && !a.data ? <Loader /> : (a.data?.activity || []).length === 0 ? <T size={13} color={C.muted}>{gt('gr_p_no_activity')}</T> : (a.data?.activity || []).map((x, i, arr) => (
-            <InfoRow key={x.id} label={x.contact?.name || (x.contact?.phone ? `+${x.contact.phone}` : '—')} value={`${KINDS.includes(x.kind) ? gt(`gr_pa_${x.kind}` as GrowthKey) : x.kind} · ${fmtRelative(x.created_at)}`} last={i === arr.length - 1} />
+            <InfoRow key={x.id} label={who(x.contact?.name, x.contact?.phone)} value={`${KINDS.includes(x.kind) ? gt(`gr_pa_${x.kind}` as GrowthKey) : x.kind} · ${fmtRelative(x.created_at)}`} last={i === arr.length - 1} />
           ))}
         </Panel>
       )}

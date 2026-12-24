@@ -11,7 +11,7 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/appointments/manage'
 import cal from '@/locales/dashboard/appointments/calendar'
 import common from '@/locales/dashboard/appointments/common'
-import { SchedulingGate, useApiErrorText, type SchedulingOverview } from '@/components/appointments/SchedulingGate'
+import { apiFields, SchedulingGate, useApiErrorText, type SchedulingOverview } from '@/components/appointments/SchedulingGate'
 import { AppointmentsTabs } from '@/components/appointments/AppointmentsTabs'
 import { makeFormatters } from '@/components/appointments/time'
 import type { Service, Staff } from '@/components/appointments/types'
@@ -28,11 +28,19 @@ function AddModal({ open, onClose, services, staff }: { open: boolean; onClose: 
   const errText = useApiErrorText()
   const qc = useQueryClient()
   const [f, setF] = useState({ service_id: '', staff_id: '', name: '', phone: '', preferred_date: '', notes: '' })
-  useEffect(() => { if (open) setF({ service_id: services[0]?.id || '', staff_id: '', name: '', phone: '', preferred_date: '', notes: '' }) }, [open, services])
+  const [phoneError, setPhoneError] = useState('')
+  useEffect(() => { if (open) { setF({ service_id: '', staff_id: '', name: '', phone: '', preferred_date: '', notes: '' }); setPhoneError('') } }, [open])
+  // The first service is only a proposal: a refresh of the list never touches what was typed.
+  const first = services[0]?.id || ''
+  useEffect(() => { if (open && first) setF(x => (x.service_id ? x : { ...x, service_id: first })) }, [open, first])
+  const service = services.find(s => s.id === f.service_id)
+  const who = staff.filter(s => !service?.staff_ids.length || service.staff_ids.includes(s.id))
+  const hidden = !!f.staff_id && !who.some(s => s.id === f.staff_id)
+  useEffect(() => { if (hidden) setF(x => ({ ...x, staff_id: '' })) }, [hidden])
   const valid = f.service_id && f.phone.replace(/[^0-9]/g, '').length >= 7
   const save = useMutation(() => axios.post('/api/appointments/waitlist', { ...f, staff_id: f.staff_id || null, preferred_date: f.preferred_date || null }), {
     onSuccess: () => { qc.invalidateQueries('appt-waitlist'); qc.invalidateQueries('appointments-overview'); toast.success(t('wl_added')); onClose() },
-    onError: (e: unknown) => void toast.error(errText(e, t('save_failed'))),
+    onError: (e: unknown) => { if (apiFields(e).includes('phone')) setPhoneError(tc('err_invalid_phone')); else toast.error(errText(e, t('save_failed'))) },
   })
   return (
     <Modal open={open} onClose={onClose} title={t('wl_add')} icon={QueueListIcon}
@@ -40,9 +48,9 @@ function AddModal({ open, onClose, services, staff }: { open: boolean; onClose: 
       <div className="flex flex-col gap-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('wl_service')} required><Select value={f.service_id} onChange={e => setF(x => ({ ...x, service_id: e.target.value }))} options={services.map(s => ({ value: s.id, label: s.name }))} /></Field>
-          <Field label={t('wl_staff')}><Select value={f.staff_id} onChange={e => setF(x => ({ ...x, staff_id: e.target.value }))} options={[{ value: '', label: tc('any_staff') }, ...staff.map(s => ({ value: s.id, label: s.name }))]} /></Field>
+          <Field label={t('wl_staff')}><Select value={f.staff_id} onChange={e => setF(x => ({ ...x, staff_id: e.target.value }))} options={[{ value: '', label: tc('any_staff') }, ...who.map(s => ({ value: s.id, label: s.name }))]} /></Field>
           <Field label={t('wl_name')}><Input value={f.name} maxLength={120} onChange={e => setF(x => ({ ...x, name: e.target.value }))} /></Field>
-          <Field label={t('wl_phone')} required><Input value={f.phone} inputMode="tel" dir="ltr" onChange={e => setF(x => ({ ...x, phone: e.target.value }))} /></Field>
+          <Field label={t('wl_phone')} error={phoneError || undefined} required><Input value={f.phone} inputMode="tel" dir="ltr" onChange={e => { setPhoneError(''); setF(x => ({ ...x, phone: e.target.value })) }} /></Field>
           <Field label={t('wl_date')}><Input type="date" dir="ltr" value={f.preferred_date} onChange={e => setF(x => ({ ...x, preferred_date: e.target.value }))} /></Field>
           <Field label={t('wl_notes')}><Input value={f.notes} maxLength={500} onChange={e => setF(x => ({ ...x, notes: e.target.value }))} /></Field>
         </div>
@@ -75,7 +83,7 @@ function Waitlist({ o }: { o: SchedulingOverview }) {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader eyebrow={tcal('title')} title={t('wl_title')} description={t('wl_desc')}
-        actions={canEdit && <Button icon={PlusIcon} onClick={() => setAdding(true)} disabled={!services.data?.services?.length}>{t('wl_add')}</Button>}>
+        actions={canEdit && <Button icon={PlusIcon} onClick={() => setAdding(true)} disabled={!services.data?.services?.some(s => s.is_active)}>{t('wl_add')}</Button>}>
         <AppointmentsTabs counts={{ waitlist: o.stats?.waitlist }} />
       </PageHeader>
       {o.settings && !o.settings.waitlist_enabled && <div className="rounded-2xl border border-warning/30 bg-warning-bg px-4 py-3 text-sm text-warning">{t('wl_disabled')}</div>}
@@ -84,7 +92,7 @@ function Waitlist({ o }: { o: SchedulingOverview }) {
           <Tabs variant="segmented" size="sm" value={filter} onChange={v => setFilter(v as typeof filter)} idPrefix="wl"
             tabs={[{ id: 'open', label: t('wl_filter_open') }, { id: 'booked', label: t('wl_filter_booked') }, { id: 'all', label: t('wl_filter_all') }]} aria-label={t('wl_title')} />
         </div>
-        {q.isError ? <LoadError onRetry={() => q.refetch()} title={t('load_failed')} /> : q.isLoading ? <div className="p-5"><Skeleton lines={5} /></div> : list.length === 0 ? (
+        {q.isError && !q.data ? <LoadError onRetry={() => q.refetch()} title={t('load_failed')} /> : q.isLoading ? <div className="p-5"><Skeleton lines={5} /></div> : list.length === 0 ? (
           <EmptyState size="sm" icon={QueueListIcon} title={t('wl_empty')} description={t('wl_empty_desc')} className="border-t border-line-soft" />
         ) : (
           <ol className="divide-y divide-line-soft border-t border-line-soft">
@@ -95,7 +103,7 @@ function Waitlist({ o }: { o: SchedulingOverview }) {
                   {filter === 'open' && <span className="tabular w-8 shrink-0 text-center text-sm font-bold text-muted">{t('position', { n: i + 1 })}</span>}
                   <Avatar name={w.customer_name || w.customer_phone} size="sm" />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-ink">{w.customer_name || `+${w.customer_phone}`}</p>
+                    <p className="truncate text-sm font-semibold text-ink" dir="auto">{w.customer_name || `+${w.customer_phone}`}</p>
                     <p className="truncate text-xs text-muted">
                       <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full" style={{ background: s?.color }} />{s?.name || '—'}</span>
                       {' · '}{w.staff_id ? stf.get(w.staff_id)?.name : tcal('all_staff')}

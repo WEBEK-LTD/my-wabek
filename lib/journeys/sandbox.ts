@@ -15,18 +15,18 @@
 // cases are the same script plus assertions.
 import { automationTriggerMatches } from '@/lib/automation-engine'
 import {
-  buttonEdge, conditionEdge, evaluateCondition, firstEdge, flowTriggerKind, flowTriggerMatches, matchButton, nodeMessageText, renderFlowText,
+  BUTTONS_REPEATED, buttonsOutcome, conditionEdge, evaluateCondition, firstEdge, flowTriggerKind, flowTriggerMatches, nodeMessageText, renderFlowText,
 } from '@/lib/chatbot-engine'
 import { delayNodeMs } from '@/lib/bot-jobs'
 import { personalize } from '@/lib/campaign-templates'
 import { sendWindow, type SendRules } from '@/lib/number-health/send-window'
 import { countryOfPhone } from '@/lib/number-health/countries'
 import { safeTz } from '@/lib/number-health/send-window'
-import { advance, compareField, fieldValue, newEnrolmentState, type ActionOutcome, type Effects, type EnrolmentState, type JourneyEventType, type TraceEntry } from './interpreter'
+import { advance, compareField, eventMatchesKey, fieldValue, newEnrolmentState, type ActionOutcome, type Effects, type EnrolmentState, type JourneyEvent, type JourneyEventType, type TraceEntry } from './interpreter'
 import { capDecision } from './caps'
 import { getNodeType } from './registry'
 import type { ContactSnap, JGraph } from './types'
-import { ASSERTION_TYPES, DEFAULT_SIM_CONTACT, MAX_SCRIPT_STEPS, type Assertion, type ScriptStep, type SimContact, type SimMessage, type SimOptions, type SimResult, type SimStep } from './sandbox-types'
+import { ASSERTION_TYPES, DEFAULT_SIM_CONTACT, MAX_MESSAGES_CHECK, MAX_SCRIPT_STEPS, type Assertion, type ScriptStep, type SimContact, type SimMessage, type SimOptions, type SimResult, type SimStep } from './sandbox-types'
 
 export * from './sandbox-types'
 
@@ -45,6 +45,15 @@ export function sanitizeSimContact(raw: unknown): SimContact {
     lead_score: Math.max(0, Math.min(100, Math.round(Number(r.lead_score) || 0))),
     fields, segments: Array.isArray(r.segments) ? r.segments.map(x => s(x, 40)).filter(Boolean).slice(0, 50) : [],
     opted_out: r.opted_out === true,
+  }
+}
+
+/** The part of a saved test that decides how it runs: with the account's sending rules or not, and from which moment. */
+export function sanitizeRunSettings(b: Record<string, unknown>): { use_rules?: boolean; start_at?: string } {
+  const at = Number(b.start_at)
+  return {
+    ...(typeof b.use_rules === 'boolean' ? { use_rules: b.use_rules } : {}),
+    ...(at > 0 && at < 4e12 ? { start_at: new Date(at).toISOString() } : {}),
   }
 }
 
@@ -72,6 +81,9 @@ const fromSnap = (s: ContactSnap, base: SimContact): SimContact => ({
   fields: Object.fromEntries(Object.entries(s.variables || {}).map(([k, v]) => [k, String(v ?? '')])),
 })
 
+/** Gives every message that came in since the last step the number of this one. */
+const stamp = (transcript: SimMessage[], step: number) => { for (let i = transcript.length - 1; i >= 0 && transcript[i].step === undefined; i--) transcript[i].step = step }
+
 // ── Journeys ─────────────────────────────────────────────────────────────────
 
 export async function simulateJourney(graph: JGraph, contactIn: SimContact, script: ScriptStep[], opts: SimOptions): Promise<SimResult> {
@@ -79,7 +91,7 @@ export async function simulateJourney(graph: JGraph, contactIn: SimContact, scri
   const contact = snapOf(contactIn)
   const transcript: SimMessage[] = []
   const sendTimes: number[] = []
-  const events: Array<{ type: string; at: number; tag?: string }> = []
+  const events: Array<JourneyEvent & { at: number }> = []
   let pending: SimMessage[] = []
   const say = (m: Omit<SimMessage, 'at'>) => { const msg = { ...m, at: clock }; pending.push(msg); transcript.push(msg) }
 
@@ -87,6 +99,7 @@ export async function simulateJourney(graph: JGraph, contactIn: SimContact, scri
     async action({ node, config }): Promise<ActionOutcome> {
       const def = getNodeType(node.type)
       if (def?.sends) {
+        if (node.type === 'act.wa_template' && opts.templates === false) return { status: 'failed', reason: 'template_needs_official' }
         if (contact.opted_out) return { status: 'skipped', reason: 'opted_out' }
         if (opts.account) {
           const cap = capDecision(sendTimes, clock, { perDay: opts.account.max_sends_contact_day, perWeek: opts.account.max_sends_contact_week })
@@ -136,11 +149,8 @@ export async function simulateJourney(graph: JGraph, contactIn: SimContact, scri
       const map: Record<string, string> = { order_paid: 'order_paid', deal_won: 'deal_won', replied: 'reply' }
       return events.some(e => e.type === map[kind] && e.at >= since)
     },
-    async eventSince(key, c, since) {
-      if (key === 'order_paid' || key === 'deal_won') return events.some(e => e.type === key && e.at >= since)
-      if (key.startsWith('tag:')) return c.tags.some(t => t.toLowerCase() === key.slice(4))
-      return false
-    },
+    // Not the event of this very moment: that one brought the contact to the wait.
+    async eventSince(key, _c, since) { return events.some(e => eventMatchesKey(key, e) && e.at > since) },
   }
 
   const env = {
@@ -152,11 +162,12 @@ export async function simulateJourney(graph: JGraph, contactIn: SimContact, scri
   let state: EnrolmentState = newEnrolmentState(graph, opts.triggerVars || {}, clock)
   const record = (index: number, input: SimStep['input'], trace: TraceEntry[]) => {
     trace.filter(t => t.kind === 'enter' && t.nodeId).forEach(t => reached.add(t.nodeId!))
-    // Deferred sends and skipped steps show in the chat as notes.
+    // Deferred, skipped and failed steps show in the chat as notes.
     for (const t of trace) {
       if (t.kind === 'deferred') transcript.push({ dir: 'system', code: 'deferred', at: t.at, nodeId: t.nodeId, text: String(t.detail?.reason || ''), detail: t.detail })
-      if (t.kind === 'skipped') transcript.push({ dir: 'system', code: 'skipped', at: t.at, nodeId: t.nodeId, text: String(t.detail?.reason || ''), detail: t.detail })
+      if (t.kind === 'skipped' || t.kind === 'failed') transcript.push({ dir: 'system', code: t.kind, at: t.at, nodeId: t.nodeId, text: String(t.detail?.reason || ''), detail: t.detail })
     }
+    stamp(transcript, index)
     steps.push({ index, at: clock, input, messages: pending, trace, status: state.status, node: state.node, waitUntil: state.waitUntil, vars: clone(state.vars), contact: fromSnap(contact, contactIn) })
     pending = []
   }
@@ -193,7 +204,7 @@ export async function simulateJourney(graph: JGraph, contactIn: SimContact, scri
       r = await advance(env, state, { kind: 'event', event: { type: 'reply', text: step.text } })
       state = r.state; trace = r.trace
     } else {
-      events.push({ type: step.event, at: clock, tag: step.tag })
+      events.push({ type: step.event, at: clock, name: step.name, tag: step.tag })
       if (step.event === 'tag_added' && step.tag && !contact.tags.includes(step.tag)) contact.tags.push(step.tag)
       transcript.push({ dir: 'system', code: `event_${step.event}`, at: clock, text: step.name || step.tag || '' })
       r = await advance(env, state, { kind: 'event', event: { type: step.event, name: step.name, tag: step.tag } })
@@ -257,6 +268,7 @@ export function simulateAutomation(flow: AutomationFlowLike, contactIn: SimConta
 
   // Opt-in flows run when the contact subscribes: the sandbox starts there.
   const first = flow.trigger_type === 'opt_in' ? run('opt_in', '') : { messages: [], trace: [] }
+  stamp(transcript, 0)
   steps.push({ index: 0, at: clock, input: { kind: 'start' }, messages: first.messages, trace: first.trace, status, node: null, waitUntil: null, vars: {}, contact: clone(contact) })
   for (let i = 0; i < script.length && i < MAX_SCRIPT_STEPS; i++) {
     const step = script[i]
@@ -267,6 +279,7 @@ export function simulateAutomation(flow: AutomationFlowLike, contactIn: SimConta
     } else if (step.kind === 'wait') clock += step.minutes * 60_000
     else if (step.kind === 'event' && step.event === 'tag_added' && step.tag && !contact.tags.includes(step.tag)) contact.tags.push(step.tag)
     clock += 1000
+    stamp(transcript, i + 1)
     steps.push({ index: i + 1, at: clock, input: step, messages: out.messages, trace: out.trace, status, node: null, waitUntil: null, vars: {}, contact: clone(contact) })
   }
   return { steps, transcript, status, reached: Array.from(reached), contact, vars: {} }
@@ -361,13 +374,12 @@ export function simulateChatbot(flow: ChatbotFlowLike, contactIn: SimContact, sc
         return exec(byId(e.target), run)
       }
       if (cur.type === 'buttons') {
-        const buttons = (cur.data.buttons as Array<{ id: string; text: string }>) || []
-        const matched = matchButton(buttons, text)
-        trace.push({ at: clock, nodeId: cur.id, kind: 'branch', detail: { output: matched?.text || null } })
-        const e = buttonEdge(edges, cur.id, matched)
-        const target = e ? byId(e.target) : undefined
-        if (target) return exec(target, run)
-        send(cur) // re-send the buttons
+        const out = buttonsOutcome(edges, cur, text, session.vars)
+        trace.push({ at: clock, nodeId: cur.id, kind: 'branch', detail: { output: ('matched' in out && out.matched?.text) || null } })
+        if ('repeat' in out) { session.vars = { ...session.vars, [BUTTONS_REPEATED]: cur.id }; send(cur); return }
+        const { [BUTTONS_REPEATED]: _done, ...vars } = session.vars
+        session.vars = vars
+        exec('go' in out ? byId(out.go.target) : undefined, run)
         return
       }
       const e = firstEdge(edges, cur.id)
@@ -385,6 +397,7 @@ export function simulateChatbot(flow: ChatbotFlowLike, contactIn: SimContact, sc
     exec(start, { steps: 0, visited: new Set<string>() })
   }
 
+  stamp(transcript, 0)
   steps.push({ index: 0, at: clock, input: { kind: 'start' }, messages: [], trace: [], status, node: null, waitUntil: null, vars: {}, contact: clone(contact) })
   for (let i = 0; i < script.length && i < MAX_SCRIPT_STEPS; i++) {
     const step = script[i]
@@ -393,6 +406,7 @@ export function simulateChatbot(flow: ChatbotFlowLike, contactIn: SimContact, sc
     else if (step.kind === 'wait') clock += step.minutes * 60_000
     clock += 1000
     const s = session as { node: string; vars: Record<string, unknown> } | null
+    stamp(transcript, i + 1)
     steps.push({ index: i + 1, at: clock, input: step, messages, trace, status, node: s?.node || null, waitUntil: null, vars: s ? clone(s.vars) : {}, contact: clone(contact) })
   }
   const last = session as { node: string; vars: Record<string, unknown> } | null
@@ -408,7 +422,7 @@ export function sanitizeAssertions(raw: unknown): Assertion[] | null {
     const o = (x || {}) as Record<string, unknown>
     const t = String(o.type)
     if (!(ASSERTION_TYPES as readonly string[]).includes(t)) return null
-    if (t === 'messages_at_least' || t === 'messages_at_most') { const n = Math.round(Number(o.value)); if (!(n >= 0 && n <= 500)) return null; out.push({ type: t, value: n }) }
+    if (t === 'messages_at_least' || t === 'messages_at_most') { const n = Math.round(Number(o.value)); if (!(n >= 0 && n <= MAX_MESSAGES_CHECK)) return null; out.push({ type: t, value: n }) }
     else if (t === 'field_equals') out.push({ type: t, key: String(o.key || '').slice(0, 64), value: String(o.value ?? '').slice(0, 500) })
     else out.push({ type: t, value: String(o.value ?? '').slice(0, 500) } as Assertion)
   }

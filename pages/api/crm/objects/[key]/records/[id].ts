@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireArea, ibDbError, bodyOf, isUuid } from '@/lib/insights/server'
-import { RECORD_COLUMNS, getType, objectErrorStatus, updateRecord } from '@/lib/crm-objects/server'
+import { getRecord, getType, objectErrorStatus, updateRecord } from '@/lib/crm-objects/server'
+import { recordAccess } from '@/lib/governance/scope'
 
 // GET / PATCH { values?, contact_id?, company_id?, deal_id? } / DELETE  /api/crm/objects/:key/records/:id
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -11,12 +12,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const type = await getType(ctx.db, ctx.ownerId, String(req.query.key || ''))
     if (!type) return res.status(404).json({ error: 'Not found' })
-    if (req.method === 'GET') {
-      const { data, error } = await ctx.db.from('crm_object_records').select(RECORD_COLUMNS).eq('user_id', ctx.ownerId).eq('type_id', type.id).eq('id', id).maybeSingle()
-      if (error) throw error
-      return data ? res.status(200).json({ type, record: data }) : res.status(404).json({ error: 'Not found' })
-    }
-    if (req.method === 'PATCH') return res.status(200).json({ record: await updateRecord(ctx.db, ctx.ownerId, type, id, bodyOf(req)) })
+    const access = await recordAccess(ctx.user)
+    if (req.method === 'PATCH') return res.status(200).json({ record: await updateRecord(ctx.db, ctx.ownerId, type, id, bodyOf(req), access) })
+    const record = await getRecord(ctx.db, ctx.ownerId, type, id, access)
+    if (!record) return res.status(404).json({ error: 'Not found' })
+    if (req.method === 'GET') return res.status(200).json({ type, record })
     const { data, error } = await ctx.db.from('crm_object_records').delete().eq('user_id', ctx.ownerId).eq('type_id', type.id).eq('id', id).select('id').maybeSingle()
     if (error) throw error
     return data ? res.status(200).json({ ok: true }) : res.status(404).json({ error: 'Not found' })

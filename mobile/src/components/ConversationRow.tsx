@@ -9,6 +9,7 @@ import { rememberConversation, unreadCount } from '@/lib/convCache'
 import { Avatar, T } from './ui'
 import { channelOf, type Insight } from '@/lib/inbox/logic'
 import { ChannelBadge, InsightBadges } from './inbox/Bits'
+import { usePhone } from '@/lib/usePhone'
 
 export function mediaLabel(type: string | null | undefined): Key | null {
   switch (type) {
@@ -21,16 +22,24 @@ export function mediaLabel(type: string | null | undefined): Key | null {
   }
 }
 
+/** What is written in a message; '' for a file without a text (stored as "[image]"), its label or the file says it all. */
+export function messageText(m: { type?: string | null; content?: string | null } | null | undefined, t: (k: Key) => string): string {
+  const text = m?.content?.trim() || ''
+  if (text === '[unsupported]') return t('message_unsupported')
+  return mediaLabel(m?.type) && /^\[[a-z]+\]$/.test(text) ? '' : text
+}
+
 export function ConversationRow({ c, last, compact, insight }: { c: Conversation; last?: boolean; compact?: boolean; insight?: Insight | null }) {
   const { t, fmtRelative } = useI18n()
+  const { phoneText } = usePhone()
   const { me } = useAuth()
   const channel = channelOf(c)
   // Contacts first met on Instagram / Messenger / Telegram / email carry a placeholder phone ("x-ig-…").
-  const phone = /^x-[a-z]{2,3}-/.test(c.contacts?.phone || '') ? '' : c.contacts?.phone || ''
+  const phone = phoneText(c.contacts?.phone)
   const name = c.contacts?.name || c.channel_identity?.display_name || (c.channel_identity?.username ? `@${c.channel_identity.username}` : '') || phone || '—'
   const lm = c.last_message
   const ml = mediaLabel(lm?.type)
-  const preview = (lm?.direction === 'outbound' ? t('you_prefix') : '') + (lm?.content?.trim() || (ml ? t(ml) : ''))
+  const preview = (lm?.direction === 'outbound' ? t('you_prefix') : '') + (messageText(lm, t) || (ml ? t(ml) : ''))
   const waitingLong = lm?.direction === 'inbound' && Date.now() - new Date(lm.created_at).getTime() > 5 * 60 * 1000
   const mine = !!c.assigned_to && (c.assigned_to === me?.id)
   const inst = c.whatsapp_instances
@@ -50,6 +59,11 @@ export function ConversationRow({ c, last, compact, insight }: { c: Conversation
           {channel !== 'whatsapp' && !compact ? <ChannelBadge channel={channel} small /> : inst && !compact ? (
             <View style={{ height: 18, paddingHorizontal: 6, borderRadius: 6, justifyContent: 'center', backgroundColor: isCloud(inst) ? C.blueBg : C.chip }}>
               <T w="bold" size={10} color={isCloud(inst) ? C.blue : C.chipInk} style={{ lineHeight: 14 }} numberOfLines={1}>{inst.display_name || inst.phone_number || ''}</T>
+            </View>
+          ) : null}
+          {c.former_number && !compact ? (
+            <View style={{ height: 18, paddingHorizontal: 6, borderRadius: 6, justifyContent: 'center', backgroundColor: C.warningBg, flexShrink: 1 }}>
+              <T w="bold" size={10} color={C.warning} style={{ lineHeight: 14 }} numberOfLines={1}>{t('number_removed_name', { name: c.former_number.display_name || c.former_number.phone_number || 'WhatsApp' })}</T>
             </View>
           ) : null}
           <View style={{ flex: 1 }} />

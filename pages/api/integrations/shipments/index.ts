@@ -5,7 +5,8 @@ import { getConnection, integrationGate, planError } from '@/lib/integrations/se
 import { SHIPPING_CONNECTORS } from '@/lib/integrations/providers'
 import { applyTracking, createShipment } from '@/lib/integrations/engine'
 import { contextFor } from '@/lib/integrations/server'
-import { normalizePhone } from '@/lib/integrations/util'
+import { callingCode, normalizePhone } from '@/lib/integrations/util'
+import { accountCountryCode } from '@/lib/country-code'
 import type { NormalizedOrder } from '@/lib/integrations/types'
 
 // GET  /api/integrations/shipments?page=&q=&connection_id= — shipments, newest first
@@ -46,13 +47,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       orderRecordId = rec.id
     }
 
+    const address = order?.shippingAddress
+    // A number typed without its country code belongs where the parcel goes, else to the account's country.
+    const codeFor = async (country?: string) => callingCode(country) || callingCode(address?.country) || await accountCountryCode(db, user.userId)
+
     if (b.mode === 'track') {
       const tn = str(b.tracking_number, 60).replace(/\s+/g, '')
       if (!tn) return res.status(400).json({ error: 'Tracking number is required', code: 'missing_fields', fields: ['tracking_number'] })
       const { data, error } = await db.from('integration_shipments').upsert({
         user_id: user.userId, connection_id: row.id, order_record_id: orderRecordId, order_reference: str(b.reference, 60) || order?.number || null,
         tracking_number: tn, tracking_url: carrier.trackingUrl(tn),
-        recipient_phone: normalizePhone(b.recipient_phone) || order?.customer.phone || null,
+        recipient_phone: normalizePhone(b.recipient_phone, await codeFor()) || order?.customer.phone || null,
         recipient_name: str(b.recipient_name, 120) || order?.customer.name || null, notify_whatsapp: b.notify !== false,
       }, { onConflict: 'connection_id,tracking_number' }).select('*').single()
       if (error) throw error
@@ -67,7 +72,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const r = b.receiver || {}
     const receiver = {
       name: str(r.name, 120) || order?.customer.name || order?.shippingAddress?.name || '',
-      phone: normalizePhone(r.phone) || order?.shippingAddress?.phone || order?.customer.phone || '',
+      phone: normalizePhone(r.phone, await codeFor(str(r.country, 2))) || order?.shippingAddress?.phone || order?.customer.phone || '',
       email: str(r.email, 200) || order?.customer.email,
       line1: str(r.line1, 300) || order?.shippingAddress?.line1 || '',
       line2: str(r.line2, 300) || order?.shippingAddress?.line2,

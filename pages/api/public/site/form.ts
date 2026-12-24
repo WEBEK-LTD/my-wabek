@@ -23,6 +23,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!domainOk(req, res, acc, pageUrlOf(req.query.url))) return
     res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=60')
     res.setHeader('Vary', 'Origin')
+    res.setHeader('Netlify-Vary', 'query') // the CDN ignores the query otherwise
     return res.status(200).json({ form: publicFormOut(form) })
   } catch (e) {
     return sendError(res, e)

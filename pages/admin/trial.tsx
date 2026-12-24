@@ -101,7 +101,7 @@ export default function AdminTrialPage() {
                 { key: 'acct', header: t('col_account'), cell: r => (
                   <div className="flex min-w-0 items-center gap-2.5">
                     <Avatar name={r.user?.name || r.user?.email || '?'} size="sm" />
-                    <div className="min-w-0"><p className="truncate font-medium text-ink">{r.user?.name || '—'}</p><p className="truncate text-xs text-muted"><bdi dir="ltr">{r.user?.email || ''}</bdi></p></div>
+                    <div className="min-w-0"><p className="truncate font-medium text-ink" dir="auto">{r.user?.name || '—'}</p><p className="truncate text-xs text-muted"><bdi dir="ltr">{r.user?.email || ''}</bdi></p></div>
                   </div>
                 ) },
                 { key: 'plan', header: t('col_plan'), hideBelow: 'md', cell: r => <span className="text-body">{planName(r.plan_id)}</span> },

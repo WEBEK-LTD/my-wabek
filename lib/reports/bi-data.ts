@@ -5,14 +5,15 @@ import { localDay, rangeBounds, type DayRange } from './core/dates'
 import type { DatasetKey, Row } from './core/bi'
 import { accountTz, getSettings, moneyFor, people, type DB } from './server'
 import { toNumber } from '@/lib/commerce/money'
+import type { RecordAccess } from '@/lib/governance/scope'
 
-export async function datasetRows(db: DB, ownerId: string, key: DatasetKey, range: DayRange): Promise<{ rows: Row[]; currency: string; timezone: string }> {
+export async function datasetRows(db: DB, ownerId: string, key: DatasetKey, range: DayRange, access: RecordAccess): Promise<{ rows: Row[]; currency: string; timezone: string }> {
   const settings = await getSettings(db, ownerId)
   const [tz, money] = await Promise.all([accountTz(db, ownerId), moneyFor(db, ownerId, settings)])
   const cur = money.currency
   if (key === 'deals') {
     const { fromIso, toIso } = rangeBounds(range, tz)
-    const [deals, st, team] = await Promise.all([loadDeals(db, ownerId, fromIso, {}), loadStages(db, ownerId), people(db, ownerId)])
+    const [deals, st, team] = await Promise.all([loadDeals(db, ownerId, fromIso, access), loadStages(db, ownerId), people(db, ownerId)])
     const stage = new Map(st.stages.map(s => [s.id, s]))
     const pipe = new Map(st.pipelines.map(p => [p.id, p.name]))
     const name = new Map(team.map(p => [p.id, p.name]))
@@ -25,7 +26,7 @@ export async function datasetRows(db: DB, ownerId: string, key: DatasetKey, rang
     }))
     return { rows, currency: cur, timezone: tz }
   }
-  const r = await buildSalesReport(db, ownerId, { range, compare: 'none', granularity: 'day', filters: {}, advanced: key !== 'pipeline' && key !== 'revenue_daily' && key !== 'lost_reasons', settings })
+  const r = await buildSalesReport(db, ownerId, { range, compare: 'none', granularity: 'day', filters: {}, advanced: key !== 'pipeline' && key !== 'revenue_daily' && key !== 'lost_reasons', settings, access })
   const pipeOf = new Map(r.options.pipelines.map(p => [p.id, p.name]))
   if (key === 'revenue_daily') return { rows: r.series.map(s => ({ date: s.bucket, revenue: s.value, deals_won: s.won, deals_created: s.created, currency: cur })), currency: cur, timezone: tz }
   if (key === 'lost_reasons') return { rows: r.win.lost_reasons.map(x => ({ reason: x.reason, deals: x.count, value: x.value, currency: cur })), currency: cur, timezone: tz }

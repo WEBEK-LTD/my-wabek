@@ -3,7 +3,7 @@ import { matchRedirect, type RedirectRule } from '@/lib/seo/redirects'
 
 /**
  * Applies the redirects managed in /admin/seo (301/302/307/308, exact or
- * `/prefix/*` rules) and the www / https canonical-host settings.
+ * `/prefix/*` rules), the www / https canonical-host settings and the "Index site" switch.
  *
  * The rules come from GET /api/seo/redirects (public, CDN-cached) and are kept
  * in memory for a minute per edge instance. If they cannot be loaded the
@@ -15,6 +15,8 @@ interface Rules {
   canonicalHost: string
   redirectWww: boolean
   forceHttps: boolean
+  /** "Index site" is off: every public page of the site itself is kept out of search engines. */
+  noindex?: boolean
 }
 
 const TTL_MS = 60_000
@@ -59,7 +61,12 @@ export async function middleware(req: NextRequest) {
   }
 
   const hit = matchRedirect(rules.redirects || [], url.pathname, url.search)
-  if (!hit) return NextResponse.next()
+  if (!hit) {
+    const res = NextResponse.next()
+    // Also covers the pages that were built once (the docs). Customers' own pages have their own switch.
+    if (rules.noindex && !/^\/(p|bio)\//.test(url.pathname)) res.headers.set('X-Robots-Tag', 'noindex, follow')
+    return res
+  }
   const dest = hit.to.startsWith('/') ? new URL(hit.to, url.origin) : new URL(hit.to)
   return NextResponse.redirect(dest, hit.status)
 }

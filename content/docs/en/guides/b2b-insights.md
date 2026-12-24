@@ -52,8 +52,8 @@ The built-in templates give *Marketing* view rights on insights, and *Support* v
 
 1. Click **New company**. Only **Name** is required. Add a **Domain** (for example `acme.com`). You can paste a website or e-mail address; it is cut down to the domain. Left empty, the domain is taken from the **Website**. The domain is unique in your account (one company per domain), and free e-mail providers such as gmail.com are refused.
 2. Optionally set website, industry, size, phone, owner, address, tags and notes.
-3. Or click **Import CSV**: a header row with `name` (required), `domain` or `website`, `industry`, `size`, `phone`, `city`, `country`, `notes` (up to 5,000 rows). A row whose domain is already known updates that company. A row without a domain matches an existing company by exact name. Other rows create new companies while your limit allows.
-4. Open a company to see its 360° view: **Contacts**, **Open deals**, **Won**, **Orders** (store and cash-on-delivery orders of its people) and **Open tickets**, with tabs **People**, **Deals**, **Orders**, **Tickets** and **Records** (linked custom records).
+3. Or click **Import CSV**: a header row with `name` (required), `domain` or `website`, `industry`, `size`, `phone`, `city`, `country`, `notes` (up to 20,000 rows). A row whose domain is already known updates that company. A row without a domain matches an existing company with the same name. Other rows create new companies while your limit allows. The result lists the rows that were left out, each with the reason. If the import stops, click **Continue import**: nothing is added twice.
+4. Open a company to see its 360° view: **Contacts**, **Open deals**, **Won**, **Orders** (store and cash-on-delivery orders of its people) and **Open tickets**, one amount per currency, with tabs **People**, **Deals**, **Orders**, **Tickets** and **Records** (linked custom records).
 5. On **People**, use **Add person** and give each person a **Role** (for example *Purchasing manager*). Under **Suggested from the e-mail domain** you see contacts with an `@domain` address who are not linked yet. **Add all** links them in one click.
 6. On **Deals**, use **Link a deal** to attach an open deal that has no company yet.
 
@@ -68,7 +68,7 @@ Deleting a company keeps its contacts and deals; they are only unlinked. In **CR
 3. Choose a **WhatsApp number**. New contacts and store or cash-on-delivery orders that come in on that number are tagged with the branch automatically. A branch you set by hand is never overwritten.
 4. Under **Team members**, make each member a **Manager** or **Member** of the branch.
 
-Each card shows the branch's revenue, open deals, contacts, upcoming bookings and no-show rate for the chosen **Period** (7, 30 or 90 days), plus a **Without a branch** card. To set the branch by hand, select contacts in **CRM → Customers** and use the **Branch** menu.
+Each card shows the branch's revenue and open deals (one amount per currency), contacts, upcoming bookings and no-show rate for the chosen **Period** (7, 30 or 90 days), plus a **Without a branch** card. To set the branch by hand, select contacts in **CRM → Customers** and use the **Branch** menu.
 
 ### What branch members see
 
@@ -83,10 +83,10 @@ Each card shows the branch's revenue, open deals, contacts, upcoming bookings an
 
 **CRM → Custom objects.**
 
-1. Click **New object**. Enter **Name (singular)** and **Name (plural)**, and a **Key** used in the API (a letter first, then `a–z`, `0–9`, `_`; it cannot be changed later).
-2. Add **Fields** (1 to 40). Types: **Text**, **Number**, **Date**, **Choice**, **Money**, **File link**. Each can be **Required**. Pick the **Title field** shown as the record name.
+1. Click **New object**. Enter **Name (singular)** and **Name (plural)**, and a **Key** used in the API (a letter first, then `a–z`, `0–9`, `_`; it cannot be changed later). The key is filled in from the name; a name without Latin letters gets `object`, `object_2` and so on, and you can type your own.
+2. Add **Fields** (1 to 40). Types: **Text**, **Number**, **Date**, **Choice**, **Money**, **File link**. Each can be **Required**. Pick the **Title field** shown as the record name. If you remove a field later, its values stay saved but hidden: add a field with the same name and type to see them again.
 3. Under **Links**, choose whether records can link to a **Contact**, **Company** and/or **Deal**.
-4. Open the object to add records with **New …**, or use **Import CSV**: columns named after the fields (or their keys), up to 5,000 rows. An `external_id` column updates matching records instead of adding new ones.
+4. Open the object to add records with **New …**, or use **Import CSV**: columns named after the fields (or their keys), up to 20,000 rows. An `external_id` column updates matching records instead of adding new ones. Rows that cannot be saved are listed with the reason, for example a price that is not a number.
 
 Deleting an object deletes all its records and cannot be undone.
 
@@ -107,7 +107,7 @@ Insights use your orders (store, cash-on-delivery and WhatsApp catalog orders), 
 
 **Revenue forecast.** Usual sales (average of the last 3 full months of orders) + open deals expected to close by month end, each counted at its win probability + subscription orders due next month at current prices. Deals with no expected close date, or in another currency than your base currency, are listed in the reasons but not counted.
 
-**Churn risk (0–100).** Points come from buying rhythm (late compared with the customer's own pace, a single old order, fewer orders than before), replies dropping or stopping, unresolved tickets, a missed ticket deadline and satisfaction scores. A recent order, a happy score or a chat this week lower it. 35+ is medium, 60+ is high. On **At risk**, select customers and use **Win back** (up to 50 at a time, one manual win-back per customer per day; opted-out customers are skipped) or **Mark at risk** to change their lifecycle stage.
+**Churn risk (0–100).** Points come from buying rhythm (late compared with the customer's own pace, a single old order, fewer orders than before), replies dropping or stopping, unresolved tickets, a missed ticket deadline and satisfaction scores. A recent order, a happy score or a chat this week lower it. 35+ is medium, 60+ is high. On **At risk**, select customers and use **Win back** (one manual win-back per customer per day; opted-out customers are skipped). Keep the page open until the progress bar is full: the result lists who was not reached and why, and those customers stay selected so you can try again the same day. You can also use **Mark at risk** to change their lifecycle stage.
 
 **RFM segments.** Recency, frequency and money spent are scored 1–5 against your other customers, giving one of 11 segments: Champions, Loyal, Potential loyalists, New customers, Promising, Need attention, About to sleep, At risk, Can't lose them, Hibernating, Lost. **Create audience** on a segment card makes a saved segment for campaigns. **View contacts** opens the filtered customer list. In **Contacts → Segments** you can also build rules on *RFM segment* and *Churn risk*.
 
@@ -122,7 +122,7 @@ Insights use your orders (store, cash-on-delivery and WhatsApp catalog orders), 
 | Products per photo | 3 (1–5) |
 | Minimum match score: matches below it are shown but never sent automatically | 35 (5–95) |
 
-**Photo matches.** When a customer sends a picture on WhatsApp, AI describes it and it is matched with your active catalog products by category, name, colour, material, brand, printed text and keywords (out-of-stock products rank lower). Photos are only read when the mode is on, your catalog has active products, and the picture was not taken as a payment receipt. In suggest mode your team sends the products with **Send … to customer** (only within 24 hours of the customer's last message). In automatic mode product cards are sent back and the bots stay quiet for that message. Pictures over the monthly limit show **Monthly limit reached**. See [Commerce](/docs/guides/commerce) for the catalog.
+**Photo matches.** When a customer sends a picture on WhatsApp, AI describes it and it is matched with your active catalog products by category, name, colour, material, brand, printed text and keywords (out-of-stock products rank lower). Photos are only read when the mode is on, your catalog has active products, and the picture was not taken as a payment receipt. In suggest mode your team sends the products with **Send … to customer** (only within 24 hours of the customer's last message). In automatic mode product cards are sent back and the bots stay quiet for that message; when no product matches (or the picture can't be read), the bots answer it as usual. Pictures over the monthly limit show **Monthly limit reached**. See [Commerce](/docs/guides/commerce) for the catalog.
 
 **No-show risk** shows the rule-based score the appointments module already computes (past no-shows, late cancellations, ignored reminders, deposit, confirmation). See [Appointments](/docs/guides/appointments).
 

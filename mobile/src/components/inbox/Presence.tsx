@@ -1,7 +1,8 @@
 // "Available / Away" status of the signed-in person (GET/PUT /api/crm/automation/presence).
 // Lead assignment, routing and shifts skip people who are away.
 import React, { useCallback, useEffect, useState } from 'react'
-import { Modal, Pressable, TextInput, View } from 'react-native'
+import { Pressable, TextInput, View } from 'react-native'
+import { Modal } from '@/components/AppModal'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useI18n } from '@/i18n'
 import { useInboxT } from '@/i18n/inbox'

@@ -16,9 +16,13 @@ import { createOrder, setOrderAddress, sendOrderSummary, type OrderRow } from '.
 import { findProductByCode, inStock } from './catalog'
 import { sendText } from './messaging'
 import { parseChatCommand } from './reference'
-import { detectLang, messageText, normLang, renderText } from './status'
+import { approvalHold, AWAITS_NOTHING, detectLang, messageText, normLang, renderText } from './status'
 import { formatMoney, toNumber } from './money'
 import { getCommerceSettings } from './settings'
+import { reminderOpen, resumeDate } from './schedule'
+import { accountTz } from '@/lib/reports/server'
+import { localDay } from '@/lib/reports/core/dates'
+import type { CommerceLang } from './constants'
 
 export interface InboundCommerceMessage {
   userId: string
@@ -44,7 +48,7 @@ export function mightBeCommerce(m: Pick<InboundCommerceMessage, 'type' | 'text' 
 
 export async function handleCommerceInbound(m: InboundCommerceMessage): Promise<boolean> {
   try {
-    if (!mightBeCommerce(m)) return false
+    if (!mightBeCommerce(m) || m.from.includes('@')) return false // a hidden number ("…@lid") cannot be keyed by phone
     const access = await getCommerceAccess(m.userId)
     if (!access.commerce) return false
     if (m.order?.product_items?.length) return await onCart(m)
@@ -102,7 +106,7 @@ async function onLocation(m: InboundCommerceMessage): Promise<boolean> {
   const since = new Date(Date.now() - 7 * 86400000).toISOString()
   const phone = m.from.replace(/\D/g, '')
   const { data: waiting } = await db.from('commerce_orders').select('*').eq('user_id', m.userId).eq('customer_phone', phone)
-    .eq('awaiting', 'address').gte('created_at', since).order('created_at', { ascending: false }).limit(1)
+    .eq('awaiting', 'address').not('status', 'in', `(${AWAITS_NOTHING.join(',')})`).gte('created_at', since).order('created_at', { ascending: false }).limit(1)
   const order = waiting?.[0] as OrderRow | undefined
   if (!order) return false
   const lang = normLang(order.language)
@@ -110,9 +114,10 @@ async function onLocation(m: InboundCommerceMessage): Promise<boolean> {
   const r = await setOrderAddress(m.userId, order.id, {
     lat: Number(loc.latitude), lng: Number(loc.longitude), text: [loc.name, loc.address].filter(Boolean).join(', ') || null,
   })
+  if (approvalHold(r.order)) return true // the total is not decided yet
   const text = r.outside
     ? messageText('address_out_of_zone', lang)
-    : renderText(messageText('address_saved', lang), {
+    : renderText(messageText(r.rateMissing ? 'address_saved_no_fee' : 'address_saved', lang), {
       zone: r.zoneName ? ` (${r.zoneName})` : '',
       fee: formatMoney(toNumber(r.order.delivery_fee), r.order.currency, lang),
       total: formatMoney(toNumber(r.order.total), r.order.currency, lang),
@@ -145,12 +150,34 @@ async function onCommand(m: InboundCommerceMessage, cmd: NonNullable<ReturnType<
     return true
   }
 
-  const wantPause = cmd.kind === 'pause_subscription'
+  // false: not about a recurring order, let the bots answer
+  return switchSubscription(m, cmd.kind === 'pause_subscription' ? 'paused' : 'active', { lang })
+}
+
+/**
+ * "إيقاف" or "إلغاء" as the answer to the reminder of a recurring order: pauses
+ * it. Called before the opt-out words (lib/wa-inbound/open-questions).
+ */
+export async function pauseRemindedSubscription(m: Pick<InboundCommerceMessage, 'userId' | 'instanceId' | 'from' | 'contactId'>): Promise<boolean> {
+  return (await getCommerceAccess(m.userId)).commerce && await switchSubscription(m, 'paused', { lang: 'ar', onlyReminded: true })
+}
+
+/** Pauses or resumes a recurring order of the customer and says so. Returns false when there is none. */
+async function switchSubscription(
+  m: Pick<InboundCommerceMessage, 'userId' | 'instanceId' | 'from' | 'contactId'>, to: 'paused' | 'active', o: { lang: CommerceLang; onlyReminded?: boolean },
+): Promise<boolean> {
+  const db = supabaseAdmin()
+  const phone = m.from.replace(/\D/g, '')
   const { data: subs } = await db.from('commerce_subscriptions').select('*').eq('user_id', m.userId).eq('customer_phone', phone)
-    .eq('status', wantPause ? 'active' : 'paused').order('next_run_on').limit(1)
-  const sub = subs?.[0]
-  if (!sub) return false // not about a recurring order: let the bots answer
-  await db.from('commerce_subscriptions').update({ status: wantPause ? 'paused' : 'active', updated_at: new Date().toISOString() }).eq('id', sub.id)
-  await reply(renderText(messageText(wantPause ? 'subscription_paused' : 'subscription_resumed', normLang(sub.language || lang)), { date: sub.next_run_on }))
+    .eq('status', to === 'paused' ? 'active' : 'paused').order('next_run_on').limit(50)
+  const today = localDay(Date.now(), await accountTz(db, m.userId))
+  // The one the customer was just reminded of, else the next delivery.
+  const sub = (to === 'paused' && subs?.find(s => reminderOpen(s, today))) || (o.onlyReminded ? null : subs?.[0])
+  if (!sub) return false
+  const next = to === 'active' ? resumeDate(sub.next_run_on, today) : sub.next_run_on
+  const { error } = await db.from('commerce_subscriptions').update({ status: to, next_run_on: next, updated_at: new Date().toISOString() }).eq('id', sub.id)
+  if (error) throw error
+  const text = renderText(messageText(to === 'paused' ? 'subscription_paused' : 'subscription_resumed', normLang(sub.language || o.lang)), { date: next })
+  await sendText({ userId: m.userId, phone, instanceId: m.instanceId, contactId: m.contactId, text })
   return true
 }

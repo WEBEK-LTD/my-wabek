@@ -121,7 +121,6 @@ export function fillTemplate(body: string, vars: { name?: string | null; busines
 
 export const REPLY_MAX = 4096
 
-export interface StatInput { star: number | null; reply: string | null; review_created_at: string | null }
 export interface ReviewStats {
   total: number
   average: number | null
@@ -133,27 +132,21 @@ export interface ReviewStats {
   negative: number
 }
 
-/** Stats over the stored reviews. `now` decides "this month" (UTC calendar month). */
-export function computeStats(rows: StatInput[], threshold: number, now: Date = new Date()): ReviewStats {
-  const byStar = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } as ReviewStats['byStar']
-  let sum = 0, rated = 0, replied = 0, newThisMonth = 0, negative = 0
-  const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
-  for (const r of rows) {
-    if (r.star && r.star >= 1 && r.star <= 5) { byStar[r.star as 1]++; sum += r.star; rated++ }
-    if (r.reply) replied++
-    if (isNegative(r.star, threshold)) negative++
-    const t = r.review_created_at ? Date.parse(r.review_created_at) : NaN
-    if (!Number.isNaN(t) && t >= monthStart) newThisMonth++
-  }
+/** One row of google_review_stats(): the figures over all stored reviews. */
+export interface StatsRow { total: number; average: number | string | null; s1: number; s2: number; s3: number; s4: number; s5: number; replied: number; new_this_month: number; negative: number }
+
+export function statsFrom(r: Partial<StatsRow> | null | undefined): ReviewStats {
+  const n = (v: unknown) => Number(v) || 0
+  const total = n(r?.total), replied = n(r?.replied)
   return {
-    total: rows.length,
-    average: rated ? Math.round((sum / rated) * 10) / 10 : null,
-    byStar,
+    total,
+    average: r?.average == null ? null : Math.round(Number(r.average) * 10) / 10,
+    byStar: { 1: n(r?.s1), 2: n(r?.s2), 3: n(r?.s3), 4: n(r?.s4), 5: n(r?.s5) },
     replied,
-    responseRate: rows.length ? Math.round((replied / rows.length) * 100) : null,
-    unanswered: rows.length - replied,
-    newThisMonth,
-    negative,
+    responseRate: total ? Math.round((replied / total) * 100) : null,
+    unanswered: total - replied,
+    newThisMonth: n(r?.new_this_month),
+    negative: n(r?.negative),
   }
 }
 

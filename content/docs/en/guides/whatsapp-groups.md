@@ -24,7 +24,7 @@ slug: guides/whatsapp-groups
 1. Connect a number with a QR code under **Integrations → WhatsApp numbers**.
 2. Open **CRM → WhatsApp groups** and press **Sync groups**. New group messages also add their group on their own.
 
-Group messages never reach the shared inbox, never create contacts on their own, and bots and AI never answer in groups.
+Group messages never reach the shared inbox, never create contacts on their own, and bots and AI never answer in groups. On a plan without groups they are not kept at all.
 
 ## Sending to several groups
 
@@ -34,7 +34,7 @@ Press **Send to groups**, choose up to 50 groups, write the message and optional
 - a number sends at most **200 group messages a day** (sends and replies together). What is left continues the next day;
 - groups where only admins can post are offered only when your number is an admin there.
 
-You can stop a send that is still going from the **Sends** tab.
+A number works on one send at a time: a second one waits until the first has finished. If a message could not be delivered, the **Sends** tab says why. You can stop a send that is still going there too.
 
 ## Adding members to contacts
 

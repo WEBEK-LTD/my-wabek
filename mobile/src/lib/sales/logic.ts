@@ -1,5 +1,6 @@
 // Pure helpers of the sales / automation / insights / journeys screens (track M2).
 // No React Native imports: unit-tested with node:test (tests/mobile-sales).
+import { latinDigits } from '../digits'
 
 /** Range presets the reports API accepts (lib/reports/core/dates.ts). */
 export const REPORT_PRESETS = ['7d', '30d', '90d', 'mtd', 'qtd', 'ytd'] as const
@@ -117,10 +118,11 @@ export function toRecordValues(fields: ObjField[], form: Record<string, string>)
   const values: Record<string, string | null> = {}
   const invalid: string[] = []
   for (const f of fields) {
-    const s = (form[f.key] ?? '').trim()
+    const raw = (form[f.key] ?? '').trim()
+    const s = ['number', 'currency', 'date'].includes(f.type) ? latinDigits(raw) : raw
     if (!s) { if (f.required) invalid.push(f.key); values[f.key] = null; continue }
     if (f.type === 'number' || f.type === 'currency') {
-      const n = Number(s.replace(/,/g, ''))
+      const n = Number(s.replace(/[,\u066c]/g, '').replace('\u066b', '.'))
       if (!Number.isFinite(n)) { invalid.push(f.key); continue }
       values[f.key] = String(n)
       continue

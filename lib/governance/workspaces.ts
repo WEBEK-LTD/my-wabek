@@ -10,14 +10,17 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { createHash, randomBytes } from 'crypto'
 import { supabaseAdmin } from '../supabase'
-import { issueSession, type JWTPayload } from '../auth'
+import { issueSession, verifyToken, type JWTPayload } from '../auth'
 import { audit, govPlanOf } from './audit'
 import { forgetWorkspaceAccess, workspaceAccess } from './guard'
 import { govSettings } from './settings'
 import { revokeSessions } from './sessions'
+import { movePushTokens } from '../push-tokens'
+import { revokeMemberCreatedKeys } from '../api-key-auth'
 import { sendGovEmail, appUrl } from './emails'
 
 export const INVITE_DAYS = 14
+/** Most access first. */
 export const WS_ROLES = ['admin', 'agent', 'viewer'] as const
 export type WsRole = (typeof WS_ROLES)[number]
 
@@ -46,8 +49,16 @@ async function usersById(ids: string[]): Promise<Map<string, UserLite>> {
   return m
 }
 
+/** An invitation nobody accepted in time: listed, but it no longer takes a place. */
+const linkExpired = (l: Record<string, unknown>) => l.status === 'pending' && !!l.expires_at && new Date(String(l.expires_at)) < new Date()
+
+/** The API keys and Wix links an agency made in the client's account. Done before its access changes, so a failure can be repeated. */
+async function endAgencyKeys(clientId: string, agencyId: string) {
+  if (!(await revokeMemberCreatedKeys(clientId, agencyId)).ok) throw new Error('the API keys of the agency could not be revoked')
+}
+
 export interface LinkOut {
-  id: string; status: string; role: WsRole; label: string | null; created_at: string; accepted_at: string | null; expires_at: string | null
+  id: string; status: string; expired: boolean; role: WsRole; label: string | null; created_at: string; accepted_at: string | null; expires_at: string | null
   invite_email: string | null
   agency: { id: string; name: string; email: string } | null
   client: { id: string; name: string; email: string; active: boolean } | null
@@ -57,7 +68,7 @@ function shape(l: Record<string, unknown>, users: Map<string, UserLite>): LinkOu
   const a = users.get(String(l.agency_id))
   const c = l.client_id ? users.get(String(l.client_id)) : undefined
   return {
-    id: String(l.id), status: String(l.status), role: (l.role as WsRole) || 'admin', label: (l.label as string) || null,
+    id: String(l.id), status: String(l.status), expired: linkExpired(l), role: (l.role as WsRole) || 'admin', label: (l.label as string) || null,
     created_at: String(l.created_at), accepted_at: (l.accepted_at as string) || null, expires_at: (l.expires_at as string) || null,
     invite_email: (l.invite_email as string) || null,
     agency: a ? { id: a.id, name: a.name || a.email, email: a.email } : null,
@@ -86,6 +97,7 @@ export async function workspaceState(home: string, current: string) {
     current,
     agency_enabled: plan.allow_agency_mode,
     max_workspaces: plan.max_linked_workspaces,
+    used_workspaces: clients.filter(c => !c.expired).length,
     clients,
     agencies: ((asClient.data || []) as Record<string, unknown>[]).map(r => shape(r, users)),
     invitations: ((invitesForMe.data || []) as Record<string, unknown>[]).filter(r => r.agency_id !== home).map(r => shape(r, users)),
@@ -101,8 +113,9 @@ export async function createInvite(agencyId: string, by: string, input: { email:
   const db = supabaseAdmin()
   const { data: me } = await db.from('users').select('name, email, language').eq('id', agencyId).maybeSingle()
   if (me?.email?.toLowerCase() === email) throw new WsError(400, 'self_invite', 'You cannot invite your own account')
-  const { count } = await db.from('workspace_links').select('id', { count: 'exact', head: true }).eq('agency_id', agencyId).in('status', ['active', 'pending'])
-  if (plan.max_linked_workspaces >= 0 && (count || 0) >= plan.max_linked_workspaces) {
+  const { data: taken, error: takenErr } = await db.from('workspace_links').select('id, status, expires_at, invite_email').eq('agency_id', agencyId).in('status', ['active', 'pending'])
+  if (takenErr) throw takenErr
+  if (plan.max_linked_workspaces >= 0 && (taken || []).filter(l => !linkExpired(l)).length >= plan.max_linked_workspaces) {
     throw new WsError(403, 'limit_reached', 'You reached the number of client workspaces of your plan')
   }
   const token = randomBytes(24).toString('base64url')
@@ -111,6 +124,9 @@ export async function createInvite(agencyId: string, by: string, input: { email:
     status: 'pending', role: 'admin', invited_by: by, expires_at: new Date(Date.now() + INVITE_DAYS * 86400_000).toISOString(),
   }).select('*').single()
   if (error) throw error
+  // The new invitation takes the place of expired ones to the same address.
+  const old = (taken || []).filter(l => linkExpired(l) && l.invite_email === email).map(l => l.id)
+  if (old.length) await db.from('workspace_links').update({ status: 'revoked', revoked_at: new Date().toISOString(), revoked_by: by, invite_token_hash: null }).in('id', old).eq('status', 'pending')
   const url = appUrl(`/dashboard/workspaces?invite=${encodeURIComponent(token)}`)
   const agencyName = String(me?.name || me?.email || 'An agency')
   const emailed = await sendGovEmail('invite', email, url, { agency: agencyName, email: String(me?.email || '') }, me?.language).catch(() => false)
@@ -153,9 +169,15 @@ export async function acceptInvite(clientId: string, ref: { token?: string; id?:
     throw new WsError(403, 'invite_other_email', 'This invitation was sent to another email address')
   }
   if (found.row.agency_id === clientId) throw new WsError(400, 'self_invite', 'You cannot link your own account')
-  // An earlier active link between the same two accounts is replaced.
-  await db.from('workspace_links').update({ status: 'revoked', revoked_at: new Date().toISOString(), revoked_by: clientId })
+  // An earlier active link between the same two accounts is replaced; the API keys made under it end with it.
+  const { data: replaced, error: replacedErr } = await db.from('workspace_links').select('id')
     .eq('agency_id', String(found.row.agency_id)).eq('client_id', clientId).eq('status', 'active')
+  if (replacedErr) throw replacedErr
+  if (replaced?.length) {
+    await endAgencyKeys(clientId, String(found.row.agency_id))
+    const { error: endErr } = await db.from('workspace_links').update({ status: 'revoked', revoked_at: new Date().toISOString(), revoked_by: clientId }).in('id', replaced.map(l => l.id))
+    if (endErr) throw endErr
+  }
   const { data, error } = await db.from('workspace_links').update({
     client_id: clientId, status: 'active', role: (WS_ROLES as readonly string[]).includes(role) ? role : 'viewer',
     accepted_at: new Date().toISOString(), invite_token_hash: null,
@@ -168,25 +190,33 @@ export async function acceptInvite(clientId: string, ref: { token?: string; id?:
 /** Either side ends a link (or the agency withdraws / the client declines an invitation). */
 export async function endLink(home: string, id: string): Promise<Record<string, unknown>> {
   const db = supabaseAdmin()
-  const { data } = await db.from('workspace_links').select('*').eq('id', id).maybeSingle()
+  const { data, error } = await db.from('workspace_links').select('*').eq('id', id).maybeSingle()
+  if (error) throw error
   const row = data as Record<string, unknown> | null
   if (!row) throw new WsError(404, 'not_found', 'Not found')
   const { data: me } = await db.from('users').select('email').eq('id', home).maybeSingle()
   const invitedMe = row.status === 'pending' && me?.email && String(row.invite_email || '').toLowerCase() === String(me.email).toLowerCase()
   if (row.agency_id !== home && row.client_id !== home && !invitedMe) throw new WsError(404, 'not_found', 'Not found')
   const status = row.status === 'pending' && row.agency_id !== home ? 'declined' : 'revoked'
-  await db.from('workspace_links').update({ status, revoked_at: new Date().toISOString(), revoked_by: home, invite_token_hash: null }).eq('id', id)
+  if (row.status === 'active') await endAgencyKeys(String(row.client_id), String(row.agency_id))
+  const { error: endErr } = await db.from('workspace_links').update({ status, revoked_at: new Date().toISOString(), revoked_by: home, invite_token_hash: null }).eq('id', id)
+  if (endErr) throw endErr
   if (row.client_id) forgetWorkspaceAccess(String(row.agency_id), String(row.client_id))
   return row
 }
 
-/** The client changes the access level of an agency. */
+/** The client changes the access level of an agency. Less access also ends the API keys it made. */
 export async function setLinkRole(clientId: string, id: string, role: WsRole): Promise<void> {
   if (!(WS_ROLES as readonly string[]).includes(role)) throw new WsError(400, 'invalid_role', 'Invalid role')
-  const { data, error } = await supabaseAdmin().from('workspace_links').update({ role }).eq('id', id).eq('client_id', clientId).eq('status', 'active').select('agency_id')
+  const db = supabaseAdmin()
+  const { data: before, error: beforeErr } = await db.from('workspace_links').select('role, agency_id').eq('id', id).eq('client_id', clientId).eq('status', 'active').maybeSingle()
+  if (beforeErr) throw beforeErr
+  if (!before) throw new WsError(404, 'not_found', 'Not found')
+  if (WS_ROLES.indexOf(role) > WS_ROLES.indexOf(before.role as WsRole)) await endAgencyKeys(clientId, String(before.agency_id))
+  const { data, error } = await db.from('workspace_links').update({ role }).eq('id', id).eq('client_id', clientId).eq('status', 'active').select('agency_id')
   if (error) throw error
   if (!data?.length) throw new WsError(404, 'not_found', 'Not found')
-  forgetWorkspaceAccess(String((data[0] as { agency_id: string }).agency_id), clientId)
+  forgetWorkspaceAccess(String(before.agency_id), clientId)
 }
 
 /**
@@ -211,8 +241,12 @@ export async function switchWorkspace(req: NextApiRequest, res: NextApiResponse,
     }
   }
   const ws = target && target !== home ? target : null
-  await issueSession(res, { ...self, sub_account_of: null } as never, { req, method: ws ? 'workspace' : 'home', ws })
-  if (user.sid) { try { await revokeSessions({ ids: [user.sid], userId: home, by: home }) } catch { /* best effort */ } }
+  const token = await issueSession(res, { ...self, sub_account_of: null } as never, { req, method: ws ? 'workspace' : 'home', ws })
+  if (user.sid) {
+    // A phone stays signed in: its notifications go on under the new session.
+    await movePushTokens(user.sid, (await verifyToken(token))?.sid || null)
+    try { await revokeSessions({ ids: [user.sid], userId: home, by: home }) } catch { /* best effort */ }
+  }
   const from = user.ws || home
   const to = ws || home
   await audit(req, actor, home, { action: 'switch', entity_type: 'workspace', entity_id: to, summary: ws ? 'entered client workspace' : 'returned to own workspace' })

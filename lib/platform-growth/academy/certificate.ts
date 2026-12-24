@@ -8,6 +8,7 @@ import path from 'path'
 import { PDFDocument, rgb, type PDFFont, type PDFPage, type RGB } from 'pdf-lib'
 import fontkit from '@pdf-lib/fontkit'
 import { bidiRuns } from '@/lib/growth/core/bidi'
+import { drawRun, runWidth } from '@/lib/pdf-text'
 import { qrMatrix } from '@/lib/appointments/qr'
 import { pickText, type LangText } from './core'
 
@@ -51,18 +52,18 @@ interface Fonts { latin: PDFFont; latinBold: PDFFont; arabic: PDFFont; arabicBol
 function font(f: Fonts, rtl: boolean, bold: boolean) { return rtl ? (bold ? f.arabicBold : f.arabic) : (bold ? f.latinBold : f.latin) }
 
 function width(f: Fonts, text: string, size: number, bold: boolean, rtlPara: boolean): number {
-  return bidiRuns(text, rtlPara).reduce((w, r) => w + font(f, r.rtl, bold).widthOfTextAtSize(r.text, size), 0)
+  return bidiRuns(text, rtlPara).reduce((w, r) => w + runWidth(font(f, r.rtl, bold), r.text, size), 0)
 }
 
 /** Draws one line; `align` is relative to [x, x + box]. */
 function line(page: PDFPage, f: Fonts, text: string, o: { x: number; y: number; box: number; size: number; bold?: boolean; color?: RGB; rtl: boolean; align: 'left' | 'center' | 'right' }) {
   const runs = bidiRuns(text, o.rtl)
-  const widths = runs.map(r => font(f, r.rtl, !!o.bold).widthOfTextAtSize(r.text, o.size))
+  const widths = runs.map(r => runWidth(font(f, r.rtl, !!o.bold), r.text, o.size))
   const total = widths.reduce((a, b) => a + b, 0)
   let cx = o.align === 'left' ? o.x : o.align === 'right' ? o.x + o.box - total : o.x + (o.box - total) / 2
   const order = o.rtl ? runs.map((_, i) => runs.length - 1 - i) : runs.map((_, i) => i)
   for (const i of order) {
-    page.drawText(runs[i].text, { x: cx, y: o.y, size: o.size, font: font(f, runs[i].rtl, !!o.bold), color: o.color || INK })
+    drawRun(page, font(f, runs[i].rtl, !!o.bold), runs[i].text, { x: cx, y: o.y, size: o.size, color: o.color || INK })
     cx += widths[i]
   }
 }

@@ -1,7 +1,11 @@
 // Tracked WhatsApp links: field validation shared by the create / update APIs.
-import { shareFields } from './share-card'
+import { shareFields, waPhoneDigits } from './share-card'
 
 export const CHANNELS = ['ad', 'post', 'branch', 'salesperson', 'print', 'other'] as const
+
+/** The number a link opens: the one its connection has today, else the one saved with the link. */
+export const currentPhone = (link: { phone?: unknown }, connection?: { phone_number?: unknown } | null): string | null =>
+  waPhoneDigits(connection?.phone_number) || waPhoneDigits(link.phone)
 
 export function linkFields(b: Record<string, unknown>): { error: string } | Record<string, unknown> {
   const out: Record<string, unknown> = {}

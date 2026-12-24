@@ -13,7 +13,7 @@ import { LoadError } from '@/components/analytics/LoadError'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/appointments/calendar'
 import common from '@/locales/dashboard/appointments/common'
-import { SchedulingGate, type SchedulingOverview } from '@/components/appointments/SchedulingGate'
+import { SchedulingGate, TimeZoneHint, type SchedulingOverview } from '@/components/appointments/SchedulingGate'
 import { AppointmentsTabs } from '@/components/appointments/AppointmentsTabs'
 import { AgendaList, MonthGrid, TimeGrid, type Column } from '@/components/appointments/CalendarViews'
 import { NewAppointmentModal } from '@/components/appointments/NewAppointmentModal'
@@ -66,8 +66,10 @@ function Calendar({ o }: { o: SchedulingOverview }) {
     let lo = 24 * 60, hi = 0
     for (const s of staffList) for (const day of Object.values(s.working_hours || {})) for (const r of day || []) {
       const a = parseHHMM(r.start), b = parseHHMM(r.end)
-      if (a !== null) lo = Math.min(lo, a)
-      if (b !== null) hi = Math.max(hi, b)
+      if (a === null || b === null) continue
+      const overnight = b <= a
+      lo = Math.min(lo, overnight ? 0 : a)
+      hi = Math.max(hi, overnight ? 24 * 60 : b)
     }
     for (const a of list) { const s = wallMinutes(a.starts_at, tz); lo = Math.min(lo, s); hi = Math.max(hi, s + 60) }
     if (lo >= hi) { lo = 8 * 60; hi = 20 * 60 }
@@ -75,8 +77,16 @@ function Calendar({ o }: { o: SchedulingOverview }) {
   }, [staffList, list, tz])
 
   const today = dateKeyIn(Date.now(), tz)
+  // Day view: one column per person, also for somebody switched off (or nobody) who still has appointments that day.
+  const dayList = view === 'day' ? list.filter(a => dateKeyIn(Date.parse(a.starts_at), tz) === anchor) : []
+  const gone = (staffQ.data?.staff || []).filter(s => !s.is_active && dayList.some(a => a.staff_id === s.id))
+  const daySub = (color?: string) => <span className="inline-flex items-center gap-1">{color && <span className="h-2 w-2 rounded-full" style={{ background: color }} />}{fmt.dayMed(anchor)}</span>
   const columns: Column[] = view === 'day' && !staffFilter && staffList.length > 1
-    ? staffList.map(s => ({ key: s.id, dateKey: anchor, staffId: s.id, label: s.name, sub: <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full" style={{ background: s.color }} />{fmt.dayMed(anchor)}</span>, today: anchor === today }))
+    ? [
+      ...staffList.map(s => ({ key: s.id, dateKey: anchor, staffId: s.id, label: s.name, sub: daySub(s.color), today: anchor === today })),
+      ...gone.map(s => ({ key: s.id, dateKey: anchor, staffId: s.id, label: t('col_inactive', { name: s.name }), sub: daySub(s.color), today: anchor === today })),
+      ...(dayList.some(a => !a.staff_id || !staffMap.has(a.staff_id)) ? [{ key: 'none', dateKey: anchor, noStaff: true, label: t('col_no_staff'), sub: daySub(), today: anchor === today }] : []),
+    ]
     : range.days.map(k => ({ key: k, dateKey: k, label: fmt.dayNum(k), sub: fmt.dayShort(k), today: k === today, staffId: staffFilter || undefined }))
 
   const step = (dir: 1 | -1) => setAnchor(a => view === 'day' ? addDays(a, dir) : view === 'week' ? addDays(a, 7 * dir) : addMonths(monthStart(a), dir))
@@ -116,7 +126,7 @@ function Calendar({ o }: { o: SchedulingOverview }) {
                 { done: !!setup?.has_number, label: t('setup_number'), href: '/dashboard/instances' },
               ].map((s, i) => (
                 <li key={i} className={cn('flex items-center gap-3 rounded-2xl border p-3.5', s.done ? 'border-success/30 bg-success-bg/40' : 'border-line bg-surface')}>
-                  <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold', s.done ? 'bg-success text-white' : 'bg-chip text-chip-ink')}>
+                  <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold', s.done ? 'bg-success text-surface' : 'bg-chip text-chip-ink')}>
                     {s.done ? <CheckCircleIcon className="h-5 w-5" aria-hidden="true" /> : i + 1}
                   </span>
                   <span className="min-w-0 flex-1 text-sm font-medium text-ink">{s.label}</span>
@@ -127,6 +137,8 @@ function Calendar({ o }: { o: SchedulingOverview }) {
           </div>
         </Card>
       )}
+
+      {canEdit && <TimeZoneHint timezone={o.settings?.timezone} />}
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <StatCard label={t('stat_today')} value={stats?.today ?? 0} sub={t('stat_today_sub')} icon={CalendarDaysIcon} />
@@ -145,15 +157,15 @@ function Calendar({ o }: { o: SchedulingOverview }) {
           <h2 className="min-w-0 flex-1 text-sm font-semibold text-ink sm:text-base" aria-live="polite">{label}</h2>
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             {staffList.length > 1 && (
-              <Select size="sm" value={staffFilter} onChange={e => setStaffFilter(e.target.value)} aria-label={t('staff_filter')} className="min-w-[150px]"
-                options={[{ value: '', label: t('all_staff') }, ...staffList.map(s => ({ value: s.id, label: s.name }))]} />
+              <div className="w-full sm:w-[190px]"><Select size="sm" value={staffFilter} onChange={e => setStaffFilter(e.target.value)} aria-label={t('staff_filter')}
+                options={[{ value: '', label: t('all_staff') }, ...staffList.map(s => ({ value: s.id, label: s.name }))]} /></div>
             )}
             <Tabs variant="segmented" size="sm" value={view} onChange={v => setView(v as View)} idPrefix="appt-view"
               tabs={[{ id: 'day', label: t('view_day') }, { id: 'week', label: t('view_week') }, { id: 'month', label: t('view_month') }]} aria-label={t('view_week')} />
           </div>
         </div>
 
-        {appts.isError ? <LoadError onRetry={() => appts.refetch()} /> : appts.isLoading || services.isLoading || staffQ.isLoading ? (
+        {(appts.isError && !appts.data) || (services.isError && !services.data) || (staffQ.isError && !staffQ.data) ? <LoadError onRetry={() => { appts.refetch(); services.refetch(); staffQ.refetch() }} /> : appts.isLoading || services.isLoading || staffQ.isLoading ? (
           <div className="p-5"><Skeleton lines={10} /></div>
         ) : (
           <>

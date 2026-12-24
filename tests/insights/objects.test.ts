@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { sanitizeObjectType, validateRecordValues, recordTitle, slugKey, importRowToValues, type ObjectField } from '../../lib/crm-objects/core'
+import { fieldKeys, newObjectKey, sanitizeObjectType, validateRecordValues, recordTitle, slugKey, importRowToValues, type ObjectField } from '../../lib/crm-objects/core'
+import { sanitizeFieldDefinition } from '../../lib/crm/core'
 
 test('slug keys', () => {
   assert.equal(slugKey('Booking unit'), 'booking_unit')
@@ -33,6 +34,31 @@ test('object type: fields reuse the CRM custom-field types', () => {
   assert.equal(sanitizeObjectType({ label: 'X', fields: [{ key: 'a', label: 'A', type: 'blob' }] }).ok, false)
   const p = sanitizeObjectType({ label: 'New name' }, true)
   assert.ok(p.ok && p.values.key === undefined && p.values.label === 'New name')
+})
+
+test('object fields may be called Name, Phone and Email, contact fields may not', () => {
+  const r = sanitizeObjectType({ label: 'Property', fields: [{ label: 'Name', type: 'text' }, { label: 'Phone', type: 'text' }, { key: 'email', label: 'E-mail', type: 'text' }] })
+  assert.deepEqual(r.ok && [r.values.fields!.map(f => f.key), r.values.primary_field], [['name', 'phone', 'email'], 'name'])
+  if (r.ok) assert.deepEqual(validateRecordValues(r.values.fields!, { name: 'Villa 4', phone: '1' }), { ok: true, values: { name: 'Villa 4', phone: '1' } })
+  for (const key of ['name', 'Phone', 'email', 'constructor']) assert.deepEqual(sanitizeFieldDefinition({ key, label: 'x', type: 'text' }), { ok: false, error: 'reserved_key' })
+  assert.deepEqual(sanitizeObjectType({ label: 'X', fields: [{ key: 'constructor', label: 'C', type: 'text' }] }), { ok: false, error: 'invalid_field', field: 'constructor' })
+})
+
+test('keys of new fields and objects', () => {
+  const first = (label: string, n: number) => { const out: string[] = []; for (const k of fieldKeys(label)) { out.push(k); if (out.length === n) return out } return out }
+  assert.deepEqual(first('Price', 3), ['price', 'price_2', 'price_3'])
+  assert.deepEqual(first('السعر', 3), ['field_1', 'field_2', 'field_3'])
+  assert.deepEqual(first('x'.repeat(60), 2), ['x'.repeat(40), `${'x'.repeat(36)}_2`])
+  assert.equal(newObjectKey('عقار', []), 'object')
+  assert.equal(newObjectKey('سيارة', ['object', 'object_2', 'property']), 'object_3')
+  assert.equal(newObjectKey('شقة VIP', ['vip']), 'vip_2')
+  assert.equal(newObjectKey('Property', ['property']), 'property') // refused: it exists already
+})
+
+test('the title field can be marked instead of named', () => {
+  const r = sanitizeObjectType({ label: 'X', fields: [{ label: 'Code', type: 'text' }, { label: 'Owner', type: 'text', primary: true }] })
+  assert.equal(r.ok && r.values.primary_field, 'owner')
+  assert.equal(r.ok && 'primary' in r.values.fields![1], false)
 })
 
 const fields: ObjectField[] = [

@@ -3,13 +3,14 @@
 // app-wide Graph version from lib/whatsapp.ts).
 import { GRAPH_BASE_URL } from '@/lib/whatsapp'
 import { GraphError } from '@/lib/number-health/server/graph'
+import { wellFormedFetch } from '@/lib/well-formed'
 export { GraphError }
 
 type J = Record<string, any>
 
 async function call(method: 'GET' | 'POST', path: string, token: string, body?: J | FormData, timeoutMs = 15000): Promise<J> {
   const isForm = typeof FormData !== 'undefined' && body instanceof FormData
-  const r = await fetch(`${GRAPH_BASE_URL}${path}`, {
+  const r = await wellFormedFetch(`${GRAPH_BASE_URL}${path}`, {
     method,
     headers: { Authorization: `Bearer ${token}`, ...(body && !isForm ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? (isForm ? body as FormData : JSON.stringify(body)) : undefined,

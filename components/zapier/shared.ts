@@ -8,6 +8,8 @@ export interface RestHook {
   id: string; event: string; source: 'zapier' | 'make' | 'rest_hook'; label: string | null; is_active: boolean
   last_triggered_at: string | null; trigger_count: number; last_status: number | null; last_error: string | null
   failure_count: number; created_at: string; target_host: string
+  /** Paused subscriptions: events that wait for Resume. */
+  waiting?: number
 }
 export interface Overview {
   plan: { zapier: boolean; sheets: boolean; max_sheets_syncs: number }
@@ -22,6 +24,11 @@ export interface Job {
   schedule: 'hourly' | 'daily'; is_active: boolean; last_run_at: string | null; next_run_at: string | null
   last_status: 'ok' | 'error' | 'running' | null; last_error: string | null; last_rows: number | null; created_at: string
 }
+/** A sync writes at most this many rows: the newest ones (lib/automation-hooks/sheets-core.ts). */
+export const SHEET_ROWS = 20000
+/** A run that was cut off keeps its "running" for half an hour, then it may start again. */
+export const isRunning = (j: Job) => j.last_status === 'running' && !!j.last_run_at && Date.now() - Date.parse(j.last_run_at) < 30 * 60_000
+
 export interface SheetsData { connections: Connection[]; jobs: Job[]; oauth_available: boolean; max_jobs: number }
 
 /** locale key of a trigger / action (dots → underscores). */

@@ -41,7 +41,12 @@ Open **CRM → Sales reports**. At the top, choose:
 - **Period** — last 7, 30 or 90 days, this month, last month, this quarter, this year, last 12 months, or custom dates (up to 731 days).
 - **Compare with** — the previous period (the same number of days just before), the same period last year, or no comparison. Each figure then shows its change in %.
 - **Pipeline** — all pipelines or one.
-- **Owner** and **Source** (advanced reports) — one team member's deals, or deals from one source.
+- **Owner** and **Source** (advanced reports) — one team member, or deals from one source.
+
+All deal figures follow every filter. Other figures follow what they can, and the report says next to them which filter does not apply:
+
+- tasks, messages, conversations, first response and satisfaction follow **Owner**, but not **Pipeline** or **Source**;
+- order sales and revenue by product always cover the whole account.
 
 Charts group the period by day (up to 45 days), by week (up to 200 days) or by month.
 
@@ -65,14 +70,14 @@ The advanced reports (Pro and Business) add:
 
 | Section | Meaning |
 |---|---|
-| **Stage conversion** | For deals created in the period in one pipeline: how many reached each stage (or a later one) and what share moved on |
+| **Stage conversion** | For deals created in the period in one pipeline — the chosen one, or else your default pipeline: how many reached each stage (or a later one) and what share moved on |
 | **Time in each stage** | Average and median days before deals left each stage (stage exits in the period), plus the deals waiting in it now |
 | **Revenue by source** | The deal's source, or else the first ad or WhatsApp link that brought the customer |
 | **Revenue by owner** | Revenue won per team member |
 | **Revenue by product** | From confirmed Commerce orders in the period |
 | **Team performance** | Per member: messages sent, conversations, average first response, deals won, revenue and satisfaction (CSAT) |
 
-**Average first response** counts the first reply a person sent to a customer message within 24 hours. Automated replies (bots, AI, flows) are not counted. **CSAT** is the share of 4- and 5-star survey answers.
+**Average first response** counts the first reply a person sent to a customer message within 24 hours. Automated replies (bots, AI, flows, ticket status messages) are not counted. **CSAT** is the share of 4- and 5-star survey answers.
 
 ### Several currencies
 
@@ -82,7 +87,7 @@ Deals in other currencies are converted with the exchange rates of **CRM → Sto
 
 ### Export
 
-**Export** downloads what you see, with the same period and filters:
+**Export** downloads what you see, with the same period and filters. If a figure does not follow a chosen filter, the file names it in the column `not_filtered_by`:
 
 - **CSV** — key figures, revenue by period, pipeline by stage, forecast and lost reasons; with the advanced reports also stage conversion, time in each stage, revenue by source, owner and product, and team performance.
 - **Full report (Excel)** — every section in one workbook (advanced reports).
@@ -91,7 +96,14 @@ Deals in other currencies are converted with the exchange rates of **CRM → Sto
 
 **CRM → Dashboards** builds your own views. **New dashboard** starts from **Key sales figures** (a ready-made layout) or an **Empty dashboard**. Click **Edit layout** to add, resize and drag widgets, then **Save layout**.
 
-A dashboard holds up to 24 widgets. Each widget has a **metric**, a way to **show** it, an optional title and its own filters: period, **Compare with the previous period**, pipeline, owner and source.
+A dashboard holds up to 24 widgets. Each widget has a **metric**, a way to **show** it, an optional title and its own settings. The form offers those the metric can use, and the line under a widget's title says what it covers:
+
+- **Period** — every metric except Open pipeline, Weighted forecast, Open tasks and Overdue tasks, which show the state right now.
+- **Compare with the previous period** — Revenue won, Deals won, New deals, Win rate, Average deal, Sales cycle and Order sales.
+- **Pipeline** and **Source** — the metrics built from deals.
+- **Owner** — the metrics built from deals, tasks, first response time, conversations and customer satisfaction.
+
+Order sales and Revenue by product always cover the whole account.
 
 | Metric | Show as | Needs advanced reports |
 |---|---|---|
@@ -116,7 +128,11 @@ A dashboard holds up to 24 widgets. Each widget has a **metric**, a way to **sho
 | **Who can see it: Everyone with access to reports** | Shared with the team |
 | **Default dashboard for** | Owner, Admin, Agent and/or Viewer open this dashboard first. Shared dashboards only; one dashboard per role |
 
-The creator can edit a dashboard. The owner and admins can also edit shared dashboards and choose the default dashboard per role. Everyone else sees shared dashboards as view only. When no default is set for your role, your own first dashboard opens.
+The creator can edit a dashboard. The owner and admins can also edit shared dashboards and choose the default dashboard per role; only the creator can make a shared dashboard private again. Everyone else sees shared dashboards as view only. When no default is set for your role, your own first dashboard opens.
+
+Every dashboard counts toward your plan's limit, private ones too. The owner and admins see the private dashboards of others at the end of the page (name, creator and date only): they can delete them to free up space, not open them.
+
+After a change to a smaller plan, widgets that need the advanced reports stay on the dashboard, locked, and come back with the plan.
 
 ## 3. Weekly report
 
@@ -128,11 +144,11 @@ Every week, a summary of the previous full week (Monday to Sunday):
 Each person subscribes for themselves in **Report settings**:
 
 1. Under **My summaries → Weekly report**, turn on **Send it to me**.
-2. Choose the day and the time (default: Monday at 08:00, in your own time zone) and the language (default: your profile language; Arabic, English, French or Turkish).
+2. Choose the day and the time (default: Monday at 08:00), your time zone and the language (default: your profile language; Arabic, English, French or Turkish).
 3. Choose the channels: **In the app (bell)**, **Email**, **WhatsApp to my number** and/or **Mobile push** (WABEK mobile app).
 4. For WhatsApp, enter **your own** WhatsApp number in international format, then click **Save**.
 
-**Preview last week** shows the email and WhatsApp versions built from last week's numbers, without sending anything. Under each subscription you see when it was last sent and why the last attempt failed, if it did.
+**Preview last week** shows the email and WhatsApp versions built from last week's numbers, without sending anything. Under each subscription you see when it was last sent and, for each channel that did not get it, why: for example no phone signed in to the app, or no approved template outside the 24-hour window.
 
 The weekly report is available to the account owner and to members with access to the reports section. If the hour is missed, the report is still sent later the same day, never twice.
 
@@ -176,7 +192,7 @@ The template version does not include the "Needs attention" list.
 |---|---|
 | **Tasks** | Your open tasks due today, plus overdue ones |
 | **Overdue** | Tasks past their due time |
-| **Appointments** | Today's appointments where you are the staff member |
+| **Appointments** | Today's appointments of the staff member linked to you (**Appointments → Staff → Team member**); the account owner also sees those without a linked team member |
 | **Hot leads** | Your contacts with a lead score at or above the hot lead score (default 60) that are not customers yet |
 | **Waiting for a reply** | Your open conversations whose last message is from the customer and older than the waiting time (default 60 minutes) |
 
@@ -226,7 +242,9 @@ A goal is for **one member** or the **whole team**, on one measure:
 | Messages sent | Messages a person sent from the inbox |
 | Conversations | Different customers a person replied to |
 
-Deals count for their owner (deals without an owner count for the account owner). The period is this week, month, quarter or year, or custom dates (up to a year).
+A revenue goal keeps the currency it was set in. If you change the report currency later, the target is converted for the comparison. Without an exchange rate between the two, the goal stays in its own currency and counts only the deals in it; the card says so.
+
+Only replies a person typed count as messages and conversations, not automatic texts. Deals count for their owner (deals without an owner count for the account owner). The period is this week, month, quarter or year, or custom dates (up to a year).
 
 Each goal shows the progress in %, the share **expected by today** (the part of the period already passed), the projected result and its pace: **Reached**, **Ahead** (10 points or more above the expected share), **On track** (within 10 points), **Behind**, **Missed** or **Not started**. The team brief warns about a member who is 20 points or more behind.
 
@@ -249,7 +267,9 @@ Example with the tiers "from 0: 2%" and "from 10,000: 5%" and 15,000 won in the 
 
 For **per product**, the newest accepted quote of the deal is used, and names are compared ignoring case and extra spaces.
 
-The **statement** lists a member's won deals in the period (default: this month) with the rule and the commission of each, the total and the effective rate. Deals in a currency without an exchange rate are left out, and a notice counts them. The owner or an admin clicks **Mark as paid** to record the payout (and can undo it). Every member can see their own statement.
+The **statement** lists a member's won deals of a calendar month (this month or last month, in the account's time zone) with the rule and the commission of each, the total and the effective rate. Deals in a currency without an exchange rate are left out, and a notice counts them. Every member can see their own statement. People who left the team or are suspended stay in the list, marked as inactive, for the months in which they won deals or were paid.
+
+The owner or an admin clicks **Mark as paid** to record a payout of the deals that are still open (and can undo it). A deal is paid once: deals won after a payout stay under **Still to pay** and go into the next payout, and paid deals keep the numbers they were paid with. With tiers, the open deals earn what the month's total earns on top of the part already paid.
 
 ## 6. Report settings
 

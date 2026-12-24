@@ -7,7 +7,7 @@ import {
   ArrowPathIcon, BanknotesIcon, CameraIcon, ChatBubbleOvalLeftEllipsisIcon, CheckCircleIcon, KeyIcon, MapPinIcon, PencilIcon, PhoneIcon, SignalIcon,
 } from '@heroicons/react/24/outline'
 import { Badge, Button, Card, Input, ProgressBar, Select, Textarea, cn } from '@/components/ui'
-import { PublicLoading, PublicNotice, PublicShell, AccentButton, usePublicFormat } from '@/components/appointments/PublicShell'
+import { PublicLoading, PublicNotice, PublicShell, AccentButton, usePublicFormat, useRecordLang } from '@/components/appointments/PublicShell'
 import { SignaturePad, fileToDataUrl, type Strokes } from '@/components/delivery/SignaturePad'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/delivery'
@@ -20,10 +20,11 @@ interface Stop {
   has_photo: boolean; has_signature: boolean; otp_sent_at: string | null; otp_verified_at: string | null; otp_locked: boolean
   links: { navigate: string | null; call: string | null; whatsapp: string | null }
 }
+interface Cash { due: number; collected: number; currency: string | null }
 interface Route {
   courier: { name: string; language: string }; store: string; date: string; timezone: string
   proof: { require_photo: boolean; require_signature: boolean; require_otp: boolean }
-  jobs: Stop[]; cash: { due: number; collected: number; currency: string | null }
+  jobs: Stop[]; cash: Cash & { currencies: Cash[] }
 }
 const REASONS = ['no_answer', 'not_home', 'wrong_address', 'refused', 'rescheduled', 'no_cash', 'damaged', 'other'] as const
 const STATUS_TONE: Record<Status, 'neutral' | 'brand' | 'success' | 'warning' | 'violet' | 'danger' | 'info'> = {
@@ -49,6 +50,8 @@ function StopCard({ stop, n, proof, call, onChanged, onError }: {
   const [note, setNote] = useState('')
   const [info, setInfo] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  // The order was paid or changed while the page was open.
+  useEffect(() => { setCash(stop.cod_amount ? String(stop.cod_amount) : '') }, [stop.cod_amount])
   const open = ['assigned', 'picked_up', 'on_the_way'].includes(stop.status)
   const pos = () => new Promise<{ lat?: number; lng?: number }>(res => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) return res({})
@@ -176,6 +179,7 @@ export default function CourierRoutePage() {
   const call = useApi(base)
   const [data, setData] = useState<Route | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'not_found' | 'error'>('loading')
+  useRecordLang(data?.courier.language)
   const [toast, setToast] = useState<string | null>(null)
   const [sharing, setSharing] = useState<'off' | 'on' | 'denied'>('off')
   const watchRef = useRef<number | null>(null)
@@ -205,7 +209,12 @@ export default function CourierRoutePage() {
     }, () => setSharing('denied'), { enableHighAccuracy: true, maximumAge: 30_000 })
   }
   const onError = (e: unknown) => {
-    const code = (e as { response?: { data?: { code?: string } } })?.response?.data?.code
+    const { code, missing } = (e as { response?: { data?: { code?: string; missing?: string[] } } })?.response?.data || {}
+    if (code === 'proof_missing' && missing?.length) {
+      const names: Record<string, string> = { photo: t('photo'), signature: t('signature'), otp: t('code'), cash: t('cash_received') }
+      setToast(t('err_proof_needs', { list: missing.map(m => names[m] || m).join(t('list_sep')) }))
+      return
+    }
     const key = code ? `err_${code}` : 'err_generic'
     setToast(key in messages.en ? t(key as 'err_generic') : t('err_generic'))
     if (code === 'conflict') load(true)
@@ -220,7 +229,6 @@ export default function CourierRoutePage() {
   const total = jobs.filter(j => j.status !== 'cancelled').length
   const done = jobs.filter(j => j.status === 'delivered' || j.status === 'failed').length
   const order = [...jobs].sort((a, b) => Number(['delivered', 'failed', 'cancelled'].includes(a.status)) - Number(['delivered', 'failed', 'cancelled'].includes(b.status)))
-  const cur = data.cash.currency || jobs[0]?.currency || 'USD'
 
   return (
     <PublicShell business={{ name: data.store }} title={t('route_title')}>
@@ -237,7 +245,7 @@ export default function CourierRoutePage() {
           <Card padding="sm" className="flex flex-col gap-2">
             <p className="text-sm font-medium text-ink">{t('progress', { done: f.number(done), total: f.number(total) })}</p>
             <ProgressBar value={total ? (done / total) * 100 : 0} size="sm" />
-            {data.cash.due > 0 && <p className="flex items-center gap-2 pt-1 text-sm text-muted"><BanknotesIcon className="h-4 w-4" aria-hidden="true" />{t('cash_line', { collected: f.money(data.cash.collected, cur), due: f.money(data.cash.due, cur) })}</p>}
+            {data.cash.currencies.map(c => <p key={c.currency} className="flex items-center gap-2 pt-1 text-sm text-muted"><BanknotesIcon className="h-4 w-4" aria-hidden="true" />{t('cash_line', { collected: f.money(c.collected, c.currency), due: f.money(c.due, c.currency) })}</p>)}
           </Card>
         )}
         <button type="button" onClick={share} disabled={sharing === 'on'}

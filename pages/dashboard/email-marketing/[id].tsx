@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/router'
 import { useInfiniteQuery, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
@@ -14,26 +14,28 @@ import {
 } from '@/components/ui'
 import { SectionHeader } from '@/components/growth/shared'
 import { useT } from '@/lib/i18n-local'
+import { useLeaveGuard } from '@/hooks/useLeaveGuard'
 import messages from '@/locales/dashboard/channels/email-editor'
 import listMessages from '@/locales/dashboard/channels/email-marketing'
-import { cleanBlocks, hasContent, type Block } from '@/lib/email-marketing/blocks'
-import { audienceComplete, type AudienceSpec } from '@/lib/email-marketing/core'
+import { blockProblems, cleanBlocks, draftBlocks, hasContent, type Block } from '@/lib/email-marketing/blocks'
+import { audienceComplete, RESUMABLE, sendingMinutes, type AudienceSpec } from '@/lib/email-marketing/core'
 import { BlockEditor } from '@/components/email-marketing/BlockEditor'
 import { AudiencePicker } from '@/components/email-marketing/AudiencePicker'
 import { EmailPreview } from '@/components/email-marketing/EmailPreview'
 import {
   EmailLoadState, errBody, errStatus, errText, LANGS, pct, RECIPIENT_TONE, STATUS_TONE, toLocalInput,
   type Campaign, type CampaignsResponse, type Lang, type Stats,
+  emailErrorText, rebase,
 } from '@/components/email-marketing/shared'
 
 type Key = keyof typeof messages.en
 type LKey = keyof typeof listMessages.en
 interface Draft { name: string; subject: string; preheader: string; from_name: string; language: Lang; blocks: Block[]; audience: AudienceSpec }
-interface SettingsLite { settings: null | { company_name: string | null; physical_address: string | null; brand_color: string; provider_config: null | { from_name: string | null } }; ready: boolean }
+interface SettingsLite { settings: null | { company_name: string | null; physical_address: string | null; brand_color: string; provider_config: null | { provider: string; from_name: string | null } }; ready: boolean }
 
 const toDraft = (c: Campaign): Draft => ({
   name: c.name, subject: c.subject, preheader: c.preheader || '', from_name: c.from_name || '', language: c.language,
-  blocks: cleanBlocks(c.blocks), audience: c.audience || { type: 'all' },
+  blocks: draftBlocks(c.blocks), audience: c.audience || { type: 'all' },
 })
 
 export default function EmailCampaignPage() {
@@ -81,7 +83,7 @@ export default function EmailCampaignPage() {
 /* ── Editor ─────────────────────────────────────────────────────────────── */
 
 function Editor({ campaign: c, settings, canEdit, onSaved }: { campaign: Campaign; settings: SettingsLite | undefined; canEdit: boolean; onSaved: () => void }) {
-  const { t, fmtNumber, fmtDateTime } = useT(messages)
+  const { t, lang, fmtNumber, fmtDateTime } = useT(messages)
   const { t: tl } = useT(listMessages)
   const has = (k: string) => k in messages.en
   const qc = useQueryClient()
@@ -94,8 +96,17 @@ function Editor({ campaign: c, settings, canEdit, onSaved }: { campaign: Campaig
   const [unscheduleOpen, setUnscheduleOpen] = useState(false)
   const [testTo, setTestTo] = useState('')
   const [testing, setTesting] = useState(false)
-  useEffect(() => { const d = toDraft(c); setDraft(d); setBase(d) }, [c.updated_at]) // eslint-disable-line react-hooks/exhaustive-deps
-  const list = useQuery<CampaignsResponse>('email-mkt-campaigns', () => axios.get('/api/email-marketing/campaigns').then(r => r.data))
+  // What is on the screen now, for work that waited for an answer meanwhile.
+  const latest = useRef({ draft, base })
+  latest.current = { draft, base }
+  /** The campaign as stored: it replaces what was on screen at `from`, never what was typed since. */
+  const stored = (campaign: Campaign, from: Draft) => {
+    const to = toDraft(campaign), next = rebase(latest.current.draft, from, to)
+    latest.current = { draft: next, base: to }
+    setDraft(next); setBase(to)
+  }
+  useEffect(() => { stored(c, latest.current.base) }, [c.updated_at]) // eslint-disable-line react-hooks/exhaustive-deps
+  const list = useQuery<CampaignsResponse>(['email-mkt-campaigns', 'usage'], () => axios.get('/api/email-marketing/campaigns', { params: { limit: 1 } }).then(r => r.data))
 
   const scheduled = c.status === 'scheduled'
   const editable = canEdit && !scheduled
@@ -103,30 +114,31 @@ function Editor({ campaign: c, settings, canEdit, onSaved }: { campaign: Campaig
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft(p => ({ ...p, [k]: v }))
   const s = settings?.settings
 
-  // Leaving with unsaved changes asks first.
-  useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => { if (dirty) { e.preventDefault(); e.returnValue = '' } }
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty])
+  useLeaveGuard(dirty && editable, t('leave_question'))
 
   const save = async (): Promise<boolean> => {
     setSaving(true)
+    const sent = latest.current.draft
     try {
-      const r = await axios.put(`/api/email-marketing/campaigns/${c.id}`, { ...draft, preheader: draft.preheader || null, from_name: draft.from_name || null })
-      const d = toDraft(r.data.campaign)
-      setBase(d); setDraft(d)
+      const r = await axios.put(`/api/email-marketing/campaigns/${c.id}`, { ...sent, preheader: sent.preheader || null, from_name: sent.from_name || null })
+      stored(r.data.campaign, sent)
       qc.setQueryData(['email-mkt-campaign', c.id], (old: unknown) => ({ ...(old as object), campaign: r.data.campaign }))
       void qc.invalidateQueries('email-mkt-campaigns')
       return true
     } catch (e) { toast.error(errText<Key>(e, t, has)); return false } finally { setSaving(false) }
   }
 
+  /** Everything on the screen is stored, also what was typed while it was being saved. */
+  const saveAll = async (): Promise<boolean> => {
+    for (let i = 0; i < 5 && JSON.stringify(latest.current.draft) !== JSON.stringify(latest.current.base); i++) if (!(await save())) return false
+    return true
+  }
+
   const sendTest = async () => {
-    if (dirty && !(await save())) return
+    if (!(await saveAll())) return
     setTesting(true)
     try { await axios.post(`/api/email-marketing/campaigns/${c.id}`, { action: 'test', email: testTo.trim() }); toast.success(t('test_sent', { email: testTo.trim() })) }
-    catch (e) { const b = errBody(e); toast.error(b?.code === 'send_failed' ? t('err_send_failed', { error: b.error || '' }) : errText<Key>(e, t, has)) }
+    catch (e) { const b = errBody(e); toast.error(b?.code === 'send_failed' ? t('err_send_failed', { error: emailErrorText(b.error || '', lang) }) : errText<Key>(e, t, has)) }
     finally { setTesting(false) }
   }
 
@@ -139,6 +151,7 @@ function Editor({ campaign: c, settings, canEdit, onSaved }: { campaign: Campaig
   const checks = [
     { ok: !!draft.subject.trim(), label: t('checklist_subject') },
     { ok: hasContent(draft.blocks), label: t('checklist_content') },
+    ...(blockProblems(draft.blocks).length ? [{ ok: false, label: t('checklist_links') }] : []),
     { ok: audienceComplete(draft.audience) && count !== 0, label: t('checklist_audience') },
     { ok: !!settings?.ready, label: t('checklist_settings'), action: !settings?.ready },
   ]
@@ -155,8 +168,8 @@ function Editor({ campaign: c, settings, canEdit, onSaved }: { campaign: Campaig
               <Button variant="secondary" icon={ArrowUturnLeftIcon} onClick={() => setUnscheduleOpen(true)}>{t('cancel_schedule')}</Button>
             ) : (
               <>
-                <Button variant="secondary" loading={saving} disabled={!dirty} onClick={save}>{t('save')}</Button>
-                <Button icon={PaperAirplaneIcon} disabled={!ready} onClick={async () => { if (!dirty || await save()) setSendOpen(true) }}>{t('send_btn')}</Button>
+                <Button variant="secondary" loading={saving} disabled={!dirty} onClick={() => void save()}>{t('save')}</Button>
+                <Button icon={PaperAirplaneIcon} disabled={!ready} onClick={async () => { if (await saveAll()) setSendOpen(true) }}>{t('send_btn')}</Button>
               </>
             )}
           </div>
@@ -240,7 +253,7 @@ function Editor({ campaign: c, settings, canEdit, onSaved }: { campaign: Campaig
         </div>
       </div>
 
-      <SendModal open={sendOpen} onClose={() => setSendOpen(false)} campaign={c} subject={draft.subject} count={count}
+      <SendModal open={sendOpen} onClose={() => setSendOpen(false)} campaign={c} provider={s?.provider_config?.provider} subject={draft.subject} count={count}
         left={list.data ? (list.data.usage.limit < 0 ? Infinity : Math.max(0, list.data.usage.limit - list.data.usage.sent_this_month)) : Infinity}
         onDone={() => { setSendOpen(false); onSaved(); void qc.invalidateQueries('email-mkt-campaigns') }} fmtNumber={fmtNumber} />
       <ConfirmDialog open={unscheduleOpen} onClose={() => setUnscheduleOpen(false)} onConfirm={unschedule} title={t('cancel_schedule')} description={t('scheduled_banner', { when: c.scheduled_at ? fmtDateTime(c.scheduled_at) : '' })} confirmLabel={t('cancel_schedule')} />
@@ -248,8 +261,8 @@ function Editor({ campaign: c, settings, canEdit, onSaved }: { campaign: Campaig
   )
 }
 
-function SendModal({ open, onClose, campaign, subject, count, left, onDone, fmtNumber }: {
-  open: boolean; onClose: () => void; campaign: Campaign; subject: string; count: number | null; left: number; onDone: () => void; fmtNumber: (n: number) => string
+function SendModal({ open, onClose, campaign, provider, subject, count, left, onDone, fmtNumber }: {
+  open: boolean; onClose: () => void; campaign: Campaign; provider: string | undefined; subject: string; count: number | null; left: number; onDone: () => void; fmtNumber: (n: number) => string
 }) {
   const { t, fmtDateTime } = useT(messages)
   const has = (k: string) => k in messages.en
@@ -267,6 +280,8 @@ function SendModal({ open, onClose, campaign, subject, count, left, onDone, fmtN
     } catch (e) { toast.error(errText<Key>(e, t, has)) } finally { setBusy(false) }
   }
   const n = count ?? 0
+  const minutes = sendingMinutes(provider, n)
+  const time = minutes < 90 ? t('minutes_n', { n: fmtNumber(minutes) }) : t('hours_n', { n: fmtNumber(Math.round(minutes / 60)) })
   return (
     <Modal open={open} onClose={onClose} title={t('confirm_send_title')} icon={PaperAirplaneIcon} sheetOnMobile
       footer={<>
@@ -280,7 +295,7 @@ function SendModal({ open, onClose, campaign, subject, count, left, onDone, fmtN
         </Field>
         {mode === 'later' && <Field label={t('when_at')}><Input type="datetime-local" dir="ltr" value={at} min={toLocalInput(new Date().toISOString())} onChange={e => setAt(e.target.value)} /></Field>}
         <p className="text-sm leading-relaxed text-body">
-          {mode === 'now' ? t('confirm_send_desc', { subject, n: fmtNumber(n) }) : t('confirm_schedule_desc', { subject, when: Number.isFinite(when.getTime()) ? fmtDateTime(when) : '—' })}
+          {mode === 'now' ? t('confirm_send_desc', { subject, n: fmtNumber(n), time }) : t('confirm_schedule_desc', { subject, when: Number.isFinite(when.getTime()) ? fmtDateTime(when) : '—' })}
         </p>
         {left !== Infinity && n > left && (
           <div className="flex items-start gap-2 rounded-xl border border-warning/30 bg-warning-bg px-3 py-2.5 text-[13px] text-warning">
@@ -298,13 +313,14 @@ type Filter = 'all' | 'opened' | 'clicked' | 'bounced' | 'failed'
 interface RecipientRow { id: string; email: string; name: string | null; status: string; sent_at: string | null; opened_at: string | null; open_count: number; clicked_at: string | null; click_count: number; error: string | null }
 
 function Report({ campaign: c, stats, settings, canEdit, onChanged }: { campaign: Campaign; stats: Stats; settings: SettingsLite | undefined; canEdit: boolean; onChanged: () => void }) {
-  const { t, fmtNumber, fmtDateTime, fmtRelative } = useT(messages)
+  const { t, lang, fmtNumber, fmtDateTime, fmtRelative } = useT(messages)
   const { t: tl } = useT(listMessages)
   const has = (k: string) => k in messages.en
   const router = useRouter()
   const qc = useQueryClient()
   const [filter, setFilter] = useState<Filter>('all')
   const [stopOpen, setStopOpen] = useState(false)
+  const [resuming, setResuming] = useState(false)
   const recipients = useInfiniteQuery(['email-mkt-recipients', c.id, filter, stats.sent],
     ({ pageParam = 1 }) => axios.get(`/api/email-marketing/campaigns/${c.id}/recipients`, {
       params: { page: pageParam, ...(filter === 'opened' || filter === 'clicked' ? { filter } : filter !== 'all' ? { status: filter } : {}) },
@@ -322,9 +338,15 @@ function Report({ campaign: c, stats, settings, canEdit, onChanged }: { campaign
   }
   const stop = async () => {
     try { await axios.post(`/api/email-marketing/campaigns/${c.id}`, { action: 'cancel' }); toast.success(t('cancelled_toast')); onChanged(); void qc.invalidateQueries('email-mkt-campaigns') }
-    catch (e) { toast.error(errText<Key>(e, t, has)) }
+    catch (e) { toast.error(errText<Key>(e, t, has)); onChanged() }
     setStopOpen(false)
   }
+  const resume = async () => {
+    setResuming(true)
+    try { await axios.post(`/api/email-marketing/campaigns/${c.id}`, { action: 'resume' }); toast.success(t('resumed')); onChanged(); void qc.invalidateQueries('email-mkt-campaigns') }
+    catch (e) { toast.error(errText<Key>(e, t, has)); onChanged() } finally { setResuming(false) }
+  }
+  const why = c.last_error ? (has(`reason_${c.last_error}`) ? t(`reason_${c.last_error}` as Key) : emailErrorText(c.last_error, lang)) : '—'
 
   return (
     <>
@@ -343,10 +365,24 @@ function Report({ campaign: c, stats, settings, canEdit, onChanged }: { campaign
           <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />{t('paused_banner')}
         </div>
       )}
+      {c.status === 'sending' && c.last_error && (
+        <div className="flex items-start gap-2.5 rounded-card border border-warning/30 bg-warning-bg px-4 py-3 text-sm text-warning">
+          <ClockIcon className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />{t('waiting_banner', { reason: why })}
+        </div>
+      )}
       {c.status === 'failed' && (
-        <div className="flex items-start gap-2.5 rounded-card border border-danger/30 bg-danger-bg px-4 py-3 text-sm text-danger">
-          <XCircleIcon className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-          {t('failed_banner', { reason: has(`reason_${c.last_error}`) ? t(`reason_${c.last_error}` as Key) : (c.last_error || '—') })}
+        <div className="flex flex-wrap items-center gap-3 rounded-card border border-danger/30 bg-danger-bg px-4 py-3 text-sm text-danger">
+          <XCircleIcon className="h-5 w-5 shrink-0 self-start" aria-hidden="true" />
+          <div className="min-w-0 flex-1 basis-60">
+            <p>{t('failed_banner', { reason: why })}</p>
+            {RESUMABLE.has(c.last_error || '') && stats.queued > 0 && <p className="mt-0.5 opacity-90">{t('failed_left', { n: fmtNumber(stats.queued) })}</p>}
+          </div>
+          {canEdit && RESUMABLE.has(c.last_error || '') && (
+            <span className="flex flex-wrap gap-2">
+              {c.last_error !== 'start_failed' && <Button size="sm" variant="secondary" href="/dashboard/email-marketing?tab=settings">{t('open_settings')}</Button>}
+              <Button size="sm" icon={PaperAirplaneIcon} loading={resuming} onClick={resume}>{t('resume')}</Button>
+            </span>
+          )}
         </div>
       )}
       {active && total > 0 && (
@@ -378,8 +414,8 @@ function Report({ campaign: c, stats, settings, canEdit, onChanged }: { campaign
           <DataTable<RecipientRow> rows={rows} loading={recipients.isLoading} rowKey={r => r.id} minWidth={560} caption={t('recipients_title')}
             empty={<p className="px-5 py-8 text-center text-sm text-muted">{t('no_recipients')}</p>}
             columns={[
-              { key: 'r', header: t('col_recipient'), cell: r => <div className="min-w-0"><p className="truncate font-medium text-ink" dir="auto">{r.name || r.email}</p>{r.name && <p className="truncate text-xs text-muted" dir="ltr">{r.email}</p>}</div> },
-              { key: 's', header: t('col_status'), cell: r => <div className="flex flex-col items-start gap-0.5"><Badge tone={RECIPIENT_TONE[r.status] || 'neutral'} size="sm">{t(`rs_${r.status}` as Key)}</Badge>{r.error && r.status !== 'sent' && <span className="max-w-[220px] truncate text-[11px] text-muted" title={r.error}>{r.error}</span>}</div> },
+              { key: 'r', header: t('col_recipient'), cell: r => <div className="max-w-[13rem] sm:max-w-none"><p className="truncate font-medium text-ink" dir="auto">{r.name || r.email}</p>{r.name && <p className="truncate text-xs text-muted" dir="ltr">{r.email}</p>}</div> },
+              { key: 's', header: t('col_status'), cell: r => <div className="flex flex-col items-start gap-0.5"><Badge tone={RECIPIENT_TONE[r.status] || 'neutral'} size="sm">{t(`rs_${r.status}` as Key)}</Badge>{r.error && r.status !== 'sent' && <span className="max-w-[220px] truncate text-[11px] text-muted" title={r.error}>{emailErrorText(r.error, lang)}</span>}</div> },
               { key: 'a', header: t('col_activity'), hideBelow: 'sm', cell: r => (
                 <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[12.5px] text-muted">
                   {r.open_count > 0 && <span className={cn('inline-flex items-center gap-1')}><EnvelopeOpenIcon className="h-3.5 w-3.5" aria-hidden="true" />{t('opens_n', { n: fmtNumber(r.open_count) })}</span>}

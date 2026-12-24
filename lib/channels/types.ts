@@ -1,4 +1,5 @@
-// Channels of the unified inbox — shared by server and dashboard (no imports).
+// Channels of the unified inbox — shared by server and dashboard (imports nothing but plain texts).
+import hiddenNumber from '@/locales/dashboard/channels/hidden-number'
 
 export const CHANNELS = ['whatsapp', 'instagram', 'messenger', 'telegram', 'sms', 'email'] as const
 export type Channel = (typeof CHANNELS)[number]
@@ -18,8 +19,8 @@ export const PROVIDER_OF: Record<ExtraChannel, readonly string[]> = {
 }
 
 /**
- * Composer limits per channel (characters of one message, attachments).
- *   instagram: 1000 (Instagram Messaging text limit)      — verify: Meta docs say 1000 bytes UTF-8
+ * Composer limits per channel (size of one message as ./rules textSize counts it, attachments).
+ *   instagram: 1000 bytes of UTF-8 (Instagram Messaging text limit)
  *   messenger: 2000 (Send API text limit)
  *   telegram:  4096 (sendMessage text), captions 1024
  *   sms:       1600 (Twilio's concatenated maximum)
@@ -53,10 +54,24 @@ export function placeholderPhone(channel: ExtraChannel, accountRef: string, exte
   return `x-${PREFIX[channel]}-${body || 'z'}-${salt}`
 }
 
-export const isPlaceholderPhone = (phone: unknown): boolean => typeof phone === 'string' && /^x-[a-z]{2,3}-/.test(phone)
+/** The channel of a placeholder made by placeholderPhone(); null for a phone number. */
+export const channelOfPlaceholder = (phone: unknown): ExtraChannel | null => {
+  const m = typeof phone === 'string' ? /^x-([a-z]{2,3})-/.exec(phone) : null
+  return m ? (Object.keys(PREFIX) as ExtraChannel[]).find(c => PREFIX[c] === m[1]) || null : null
+}
 
-/** Phone to show in the UI ("+966…"), or null for a placeholder. */
+/** Also true for `anon-…`, the phone of an anonymised contact (lib/governance/privacy-logic.ts). */
+export const isPlaceholderPhone = (phone: unknown): boolean => typeof phone === 'string' && /^(x-[a-z]{2,3}|anon)-/.test(phone)
+
+/** WhatsApp hides this customer's number: `phone` holds WhatsApp's own id ("…@lid"), which can only be answered. */
+export const isHiddenNumber = (phone: unknown): boolean => typeof phone === 'string' && phone.endsWith('@lid')
+
+/** Where WhatsApp delivers: the digits of a number, the id of a hidden number as it is (its digits are nobody's number). */
+export const waAddress = (phone: unknown): string => (isHiddenNumber(phone) ? String(phone) : String(phone || '').replace(/\D/g, ''))
+
+/** Phone to show in the UI ("+966…"), "Hidden number" in the language of the page, or null for a placeholder. */
 export function displayPhone(phone: unknown): string | null {
   if (typeof phone !== 'string' || !phone || isPlaceholderPhone(phone)) return null
+  if (isHiddenNumber(phone)) return (typeof document !== 'undefined' && hiddenNumber[document.documentElement.lang]) || hiddenNumber.en
   return phone.startsWith('+') || phone.includes('@') ? phone : `+${phone}`
 }

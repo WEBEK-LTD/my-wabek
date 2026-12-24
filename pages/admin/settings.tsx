@@ -14,15 +14,17 @@ import { SecuritySection } from '@/components/admin/settings/SecuritySection'
 import { SmtpSection } from '@/components/admin/settings/SmtpSection'
 import { PaymentsSection } from '@/components/admin/settings/PaymentsSection'
 import { IntegrationsSection } from '@/components/admin/settings/IntegrationsSection'
+import { settingProblem } from '@/lib/setting-limits'
+import type { PageOverride } from '@/lib/seo/config'
 import messages from '@/locales/admin/settings/page'
 
 type SectionId = 'general' | 'security' | 'smtp' | 'payments' | 'integrations'
 // Old tab ids keep working as ?tab=… deep links.
-const LEGACY: Record<string, SectionId> = { platform: 'general', registration: 'general', brand: 'general', security: 'security', smtp: 'smtp', seo: 'integrations', webmaster: 'integrations', push: 'integrations' }
+const LEGACY: Record<string, SectionId> = { billing: 'payments', platform: 'general', registration: 'general', brand: 'general', security: 'security', smtp: 'smtp', seo: 'integrations', webmaster: 'integrations', push: 'integrations' }
 
 const EMPTY_OBJ: Record<string, never> = {}
 
-interface SeoBundle { seo?: Record<string, unknown>; brand?: Record<string, string>; smtp?: Record<string, string>; push?: Record<string, unknown>; webmaster?: Record<string, unknown> }
+interface SeoBundle { seo?: Record<string, unknown>; brand?: Record<string, string>; smtp?: Record<string, string>; push?: Record<string, unknown>; webmaster?: Record<string, unknown>; pages?: Record<string, PageOverride>; env?: { site_url?: string } }
 
 export default function AdminSettingsPage() {
   const { t, tn } = useAdminT(messages)
@@ -37,8 +39,6 @@ export default function AdminSettingsPage() {
   const [instances, setInstances] = useState<{ id: string; display_name?: string; phone_number?: string; instance_type?: string }[]>([])
 
   const seoQ = useQuery<SeoBundle>('admin-seo', () => axios.get('/api/admin/seo').then(r => r.data))
-  const [seoLocal, setSeoLocal] = useState<Record<string, unknown> | null>(null)
-  const seo = seoLocal || seoQ.data?.seo || EMPTY_OBJ
 
   useEffect(() => {
     const q = router.query.tab
@@ -60,9 +60,11 @@ export default function AdminSettingsPage() {
   const set = (k: string, v: unknown) => setSettings(s => ({ ...s, [k]: v }))
   const changed = useMemo(() => Object.keys(settings).filter(k => JSON.stringify(settings[k]) !== JSON.stringify(original[k])), [settings, original])
   const dirty = changed.length > 0
+  // A wrong value keeps everything from being saved; its field says why.
+  const wrong = changed.some(k => settingProblem(k, settings[k]))
 
   const save = async () => {
-    if (!dirty) return
+    if (!dirty || wrong) return
     setSaving(true)
     try {
       // Only changed keys go out, so masked secrets are never echoed back.
@@ -78,7 +80,7 @@ export default function AdminSettingsPage() {
     { id: 'general', label: t('general'), desc: t('platformRegistrationBrand'), icon: AdjustmentsHorizontalIcon, generic: true },
     { id: 'security', label: t('securityOtp'), desc: t('verificationCodesSign'), icon: ShieldCheckIcon, generic: true },
     { id: 'smtp', label: t('emailSmtp'), desc: t('mailServerTest'), icon: EnvelopeIcon },
-    { id: 'payments', label: t('payments'), desc: 'Stripe', icon: CreditCardIcon },
+    { id: 'payments', label: t('payments'), desc: t('billingDesc'), icon: CreditCardIcon, generic: true },
     { id: 'integrations', label: t('integrations'), desc: t('trackingWebmasterPush'), icon: PuzzlePieceIcon },
   ]
   const current = sections.find(s => s.id === section)!
@@ -90,7 +92,7 @@ export default function AdminSettingsPage() {
         eyebrow={t('settings')}
         title={t('platformSettings')}
         description={t('platformWideSettingsEvery')}
-        actions={current.generic ? <Button loading={saving} disabled={!dirty || loading} onClick={save}>{t('saveChanges')}</Button> : undefined}
+        actions={current.generic ? <Button loading={saving} disabled={!dirty || wrong || loading} onClick={save}>{t('saveChanges')}</Button> : undefined}
       />
 
       <div className="mb-4 lg:hidden">
@@ -127,14 +129,14 @@ export default function AdminSettingsPage() {
           ) : (
             <>
               {section === 'general' && (
-                <GeneralSection settings={settings} set={set} brand={seoQ.data?.brand || EMPTY_OBJ} seo={seo} onSeoSaved={next => { setSeoLocal(next); seoQ.refetch() }} />
+                <GeneralSection settings={settings} set={set} brand={seoQ.data?.brand || EMPTY_OBJ} homePage={seoQ.data?.pages?.['/']} loaded={seoQ.isSuccess} onSaved={() => seoQ.refetch()} />
               )}
               {section === 'security' && <SecuritySection settings={settings} set={set} instances={instances} dirty={dirty} />}
               {section === 'smtp' && (seoQ.isLoading ? <Skeleton className="h-96 rounded-card" /> : seoQ.isError ? <ErrorState onRetry={() => seoQ.refetch()} /> :
                 <SmtpSection smtp={seoQ.data?.smtp} onSaved={() => seoQ.refetch()} />)}
-              {section === 'payments' && <PaymentsSection />}
+              {section === 'payments' && <PaymentsSection settings={settings} set={set} />}
               {section === 'integrations' && (seoQ.isLoading ? <Skeleton className="h-96 rounded-card" /> : seoQ.isError ? <ErrorState onRetry={() => seoQ.refetch()} /> :
-                <IntegrationsSection seo={seo} webmaster={seoQ.data?.webmaster} push={seoQ.data?.push} onSaved={() => { setSeoLocal(null); seoQ.refetch() }} />)}
+                <IntegrationsSection seo={seoQ.data?.seo || EMPTY_OBJ} siteUrl={seoQ.data?.env?.site_url} webmaster={seoQ.data?.webmaster} push={seoQ.data?.push} onSaved={() => seoQ.refetch()} />)}
             </>
           )}
 
@@ -144,7 +146,7 @@ export default function AdminSettingsPage() {
                 <span className="text-sm text-ink">{tn('unsavedChanges', changed.length, { n: changed.length })}</span>
                 <div className="flex gap-2">
                   <Button size="sm" variant="ghost" onClick={() => setSettings(original)}>{t('discard')}</Button>
-                  <Button size="sm" loading={saving} onClick={save}>{t('save')}</Button>
+                  <Button size="sm" loading={saving} disabled={wrong} onClick={save}>{t('save')}</Button>
                 </div>
               </Card>
             </div>

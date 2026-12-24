@@ -4,12 +4,14 @@ import { router, useLocalSearchParams } from 'expo-router'
 import * as Clipboard from 'expo-clipboard'
 import Svg, { Circle } from 'react-native-svg'
 import { useI18n } from '@/i18n'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import { useErrorText } from '@/lib/useApi'
 import { C, shadow } from '@/lib/theme'
 import { Btn, Field, Ltr, Screen, T, TopBar, useToast } from '@/components/ui'
 import { Icon } from '@/components/Icon'
 import { PulseDot } from '@/components/Floating'
+import { refusalText, useAbandon, type LinkRefusal } from '@/lib/numbers'
+import { dialDigits } from '@/lib/digits'
 
 const TTL = 60
 
@@ -18,13 +20,15 @@ export default function Pair() {
   const { t } = useI18n()
   const toast = useToast()
   const errText = useErrorText()
-  const [phone, setPhone] = useState(p.phone ? `+${String(p.phone).replace(/\D/g, '')}` : '')
+  const [phone, setPhone] = useState(dialDigits(p.phone) ? `+${dialDigits(p.phone)}` : '')
   const [instanceId, setInstanceId] = useState<string | undefined>(p.instanceId || undefined)
   const [code, setCode] = useState<string | null>(null)
   const [left, setLeft] = useState(TTL)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [linked, setLinked] = useState(false)
+  const keep = useRef(false)
+  useAbandon(instanceId, linked, keep)
   const poll = useRef<ReturnType<typeof setInterval> | null>(null)
 
   useEffect(() => () => { if (poll.current) clearInterval(poll.current) }, [])
@@ -40,7 +44,13 @@ export default function Pair() {
     if (poll.current) clearInterval(poll.current)
     poll.current = setInterval(async () => {
       try {
-        const r = await api<{ status?: string }>('/api/whatsapp/wa-web', { query: { instanceId: id } })
+        const r = await api<{ status?: string; refused?: LinkRefusal }>('/api/whatsapp/wa-web', { query: { instanceId: id } })
+        if (r.refused) {
+          if (poll.current) clearInterval(poll.current)
+          setCode(null)
+          setError(refusalText(t, r.refused))
+          return
+        }
         if (r.status === 'connected') {
           if (poll.current) clearInterval(poll.current)
           setLinked(true)
@@ -67,7 +77,8 @@ export default function Pair() {
       setLeft(r.expiresIn || TTL)
       if (id) watch(id)
     } catch (e) {
-      setError(errText(e))
+      const why = e instanceof ApiError ? e.data.refused as LinkRefusal | undefined : undefined
+      setError(why ? refusalText(t, why) : errText(e))
     } finally {
       setBusy(false)
     }
@@ -117,6 +128,7 @@ export default function Pair() {
                 ))}
               </View>
               {left === 0 ? <T size={13} color={C.danger} style={{ textAlign: 'center' }}>{t('code_expired')}</T> : null}
+              {error ? <T size={13} color={C.danger} style={{ textAlign: 'center' }} accessibilityLiveRegion="polite">{error}</T> : null}
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <Btn title={t('copy')} icon="copy" variant="outline" size="md" style={{ flex: 1 }} onPress={async () => { await Clipboard.setStringAsync((code || '').replace('-', '')); toast(t('copied')) }} />
                 {left === 0 ? <Btn title={t('new_code')} icon="refresh" variant="dark" size="md" style={{ flex: 1 }} onPress={getCode} loading={busy} /> : null}
@@ -131,7 +143,7 @@ export default function Pair() {
           </>
         )}
         {!linked ? (
-          <Pressable accessibilityRole="link" onPress={() => router.replace({ pathname: '/numbers/qr', params: instanceId ? { instanceId } : {} })} style={{ alignSelf: 'center', padding: 8 }}>
+          <Pressable accessibilityRole="link" onPress={() => { keep.current = true; router.replace({ pathname: '/numbers/qr', params: instanceId ? { instanceId } : {} }) }} style={{ alignSelf: 'center', padding: 8 }}>
             <T w="semibold" size={14} color={C.chipInk}>{t('use_qr_instead')}</T>
           </Pressable>
         ) : null}

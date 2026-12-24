@@ -8,6 +8,7 @@ import { COMMON_CURRENCIES, parseMoney } from '@/lib/crm/logic'
 import type { CrmContactRef, CrmPersonRef } from '@/lib/crm/types'
 import type { PipelineWithStages } from './hooks'
 import { ContactPicker } from './ContactPicker'
+import { contactLabel } from '@/lib/channels/phone-display'
 
 export interface DealFormValues {
   title: string
@@ -110,7 +111,7 @@ export function DealFormModal({ open, onClose, onSubmit, saving, pipelines, memb
             options={(pipeline?.stages || []).map(s => ({ value: s.id, label: `${s.name} · ${t('pct', { n: s.probability })}` }))} />
         </Field>
         <Field label={t('f_contact')} className="sm:col-span-2">
-          <ContactPicker value={contact} onChange={c => { setContact(c); if (c && !title.trim()) setTitle(c.name || c.phone || '') }} />
+          <ContactPicker value={contact} onChange={c => { setContact(c); if (c && !title.trim()) setTitle(contactLabel(c)) }} />
         </Field>
         <Field label={t('f_owner')}>
           <Select value={owner} onChange={e => setOwner(e.target.value)}>

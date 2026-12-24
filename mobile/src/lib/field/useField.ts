@@ -1,20 +1,19 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { AppState } from 'react-native'
-import { getState, loadFromDisk, snapshotVersion, subscribe, sync } from './store'
+import { getState, snapshotVersion, subscribe, sync, type SyncResult } from './store'
 
 /** The offline store, re-rendering on every change; syncs every 30 s and when the app comes back. */
 export function useFieldStore() {
-  loadFromDisk()
   useSyncExternalStore(subscribe, snapshotVersion, snapshotVersion)
-  const [online, setOnline] = useState(true)
+  const [link, setLink] = useState<SyncResult>('ok')
   useEffect(() => {
-    const run = () => { void sync().then(ok => setOnline(ok)) }
+    const run = () => { void sync().then(setLink) }
     run()
     const i = setInterval(run, 30_000)
     const sub = AppState.addEventListener('change', s => { if (s === 'active') run() })
     return () => { clearInterval(i); sub.remove() }
   }, [])
-  return { ...getState(), online, setOnline }
+  return { ...getState(), link, setLink }
 }
 
 export const localDate = (offsetDays = 0) => {

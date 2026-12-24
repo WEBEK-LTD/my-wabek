@@ -8,13 +8,13 @@
 import { supabaseAdmin } from '../supabase'
 import { getChPlan } from '../channels/plan'
 import { isMissingDbObject } from '../db-compat'
-import { mergePage, type LogFilters } from './query'
+import { applyCursor, mergePage, type LogFilters } from './query'
 import { successRate, type StatusBucket } from './sources'
 import {
   EMAIL_BUCKETS, EMAIL_STATUSES, GROUP_STATUSES, emailViewToRow, groupViewToRow,
   type EmailLogRow, type EmailStatus, type EmailViewRow, type GroupLogRow, type GroupStatus, type GroupViewRow,
 } from './channels'
-import type { LogScope, LogSummary } from './server'
+import { scopeParts, type LogScope, type LogSummary } from './server'
 
 type Db = ReturnType<typeof supabaseAdmin>
 type Q = any // eslint-disable-line @typescript-eslint/no-explicit-any -- PostgREST builder chains
@@ -37,10 +37,6 @@ export const FEATURE_LOCKED = {
 } as const
 
 // ── Shared ──────────────────────────────────────────────────────────────────
-function applyCursor(q: Q, c: LogFilters['cursor']): Q {
-  if (!c) return q
-  return q.or(`created_at.lt."${c.at}",and(created_at.eq."${c.at}",id.lt.${c.id})`)
-}
 const count = (r: { count: number | null; error: unknown }) => { if (r.error) throw r.error; return r.count || 0 }
 const emptySummary = (): LogSummary => ({ total: 0, success: 0, pending: 0, failed: 0, rejected: 0, success_rate: null })
 
@@ -65,12 +61,11 @@ function emailFilters(q: Q, f: LogFilters, s: LogScope, opts: { status?: boolean
 }
 
 export async function emailRows(db: Db, f: LogFilters, s: LogScope, limit = PAGE_SIZE): Promise<{ rows: EmailLogRow[]; next: string | null; ready: boolean }> {
-  const q = applyCursor(emailFilters(db.from('message_log_email').select(EMAIL_COLS), f, s), f.cursor)
-    .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(limit + 1)
-  const r = await q
-  if (r.error) { viewError('email', r.error); return { rows: [], next: null, ready: false } }
+  const parts = await Promise.all(scopeParts(s).map(p => applyCursor(emailFilters(db.from('message_log_email').select(EMAIL_COLS), f, p), f.cursor)
+    .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(limit + 1)))
+  for (const r of parts) if (r.error) { viewError('email', r.error); return { rows: [], next: null, ready: false } }
   missingViews.email = false
-  const page = mergePage(((r.data || []) as EmailViewRow[]).map(emailViewToRow), [], limit)
+  const page = mergePage(parts.flatMap(r => ((r.data || []) as unknown as EmailViewRow[]).map(emailViewToRow)), [], limit)
   return { ...page, ready: true }
 }
 
@@ -82,7 +77,8 @@ export async function emailSummary(db: Db, f: LogFilters, s: LogScope): Promise<
   try {
     const counts = await Promise.all(EMAIL_STATUSES.map(st => {
       if (f.statuses && !f.statuses.includes(st)) return Promise.resolve(0)
-      return emailFilters(db.from('message_log_email').select('id', { count: 'exact', head: true }), f, s, { status: false }).eq('status', st).then(count)
+      return Promise.all(scopeParts(s).map(p => emailFilters(db.from('message_log_email').select('id', { count: 'exact', head: true }), f, p, { status: false }).eq('status', st).then(count) as Promise<number>))
+        .then(n => n.reduce((a, b) => a + b, 0))
     }))
     EMAIL_STATUSES.forEach((st, i) => { by[st] = counts[i] })
   } catch (e) {
@@ -202,7 +198,7 @@ export async function channelDetail(db: Db, s: LogScope, kind: string, id: strin
   const { data: v, error } = await db.from('message_log_groups').select(GROUP_COLS).eq('id', id).eq('kind', kind).eq('user_id', s.ownerId).maybeSingle()
   if (error) { viewError('groups', error); return null }
   if (!v) return null
-  if (s.instances && v.instance_id && !s.instances.includes(v.instance_id as string)) return null
+  if (s.instances && !s.instances.includes(v.instance_id as string)) return null
   const row = groupViewToRow(v as unknown as GroupViewRow)
   const table = kind === 'group_message' ? 'wa_group_messages' : 'wa_newsletter_posts'
   const [rec, job] = await Promise.all([

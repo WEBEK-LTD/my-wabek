@@ -7,10 +7,12 @@ import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import { ArrowUturnLeftIcon, ExclamationTriangleIcon, ShieldCheckIcon, UsersIcon } from '@heroicons/react/24/outline'
-import { Button, Card, Checkbox, DataTable, EmptyState, SearchInput, Select, Tooltip, type Column } from '@/components/ui'
+import { Button, Card, Checkbox, DataTable, EmptyState, ProgressBar, SearchInput, Select, Tooltip, type Column } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
 import { StageBadge } from '@/components/crm/shared'
 import type { ChurnDriver } from '@/lib/insights/core'
+import { Notice } from '@/components/settings/Shared'
+import { sendErrorText } from '@/lib/send-error-text'
 import { DriverChips, RiskBadge, RiskMeter, SegmentBadge, contactLabel, insErrorText, useInsT, useMoney } from './shared'
 import { phoneText } from '@/lib/channels/phone-display'
 
@@ -33,8 +35,12 @@ export interface CustomerRow {
 
 type Mode = 'at_risk' | 'value' | 'segment'
 
+interface WinBackAnswer { results: Array<{ contact_id: string; status: string; code?: string }>; sent: number; left: string[]; stopped: string | null }
+const WINBACK_GROUP = 20
+const MARK_GROUP = 200
+
 export function CustomersTab({ mode, segment, currency, canEdit, churn }: { mode: Mode; segment?: string; currency: string | null; canEdit: boolean; churn: boolean }) {
-  const { t, fmtNumber } = useInsT()
+  const { t, fmtNumber, lang } = useInsT()
   const money = useMoney(currency)
   const qc = useQueryClient()
   const [page, setPage] = useState(1)
@@ -60,14 +66,50 @@ export function CustomersTab({ mode, segment, currency, canEdit, churn }: { mode
   const rows = q.data?.customers || []
   const pages = Math.max(1, Math.ceil((q.data?.total || 0) / 25))
 
-  const winback = useMutation((ids: string[]) => axios.post('/api/crm/insights/winback', { contact_ids: ids }).then(r => r.data as { sent: number }), {
-    onSuccess: d => { if (d.sent) toast.success(t('winback_sent', { n: fmtNumber(d.sent) })); else toast(t('winback_none')); setSelected(new Set()) },
+  // In small groups: each answer moves the progress on, and what is not sent yet stays selected.
+  const [progress, setProgress] = useState<{ done: number; all: number } | null>(null)
+  const [report, setReport] = useState<{ sent: number; reasons: Array<{ code: string; n: number }>; stopped: string | null } | null>(null)
+  const winback = useMutation(async (ids: string[]) => {
+    const reasons = new Map<string, number>()
+    let todo = ids, sent = 0, stopped: string | null = null
+    setReport(null)
+    try {
+      while (todo.length && !stopped) {
+        setProgress({ done: ids.length - todo.length, all: ids.length })
+        const group = todo.slice(0, WINBACK_GROUP)
+        const d = await axios.post('/api/crm/insights/winback', { contact_ids: group }).then(r => r.data as WinBackAnswer)
+        const left = new Set(d.left)
+        const handled = group.filter(id => !left.has(id))
+        if (!handled.length && !d.stopped) break
+        sent += d.sent
+        stopped = d.stopped
+        for (const r of d.results) if (r.status !== 'sent') reasons.set(r.code || 'send_failed', (reasons.get(r.code || 'send_failed') || 0) + 1)
+        const failed = new Set(d.results.filter(r => r.status === 'failed').map(r => r.contact_id))
+        setSelected(s => { const n = new Set(s); handled.forEach(id => { if (!failed.has(id)) n.delete(id) }); return n })
+        todo = todo.filter(id => !handled.includes(id))
+      }
+    } finally {
+      setProgress(null)
+      if (sent || stopped || reasons.size) setReport({ sent, stopped, reasons: Array.from(reasons, ([code, n]) => ({ code, n })) })
+    }
+    return sent
+  }, {
+    onSuccess: n => { if (n) toast.success(t('winback_sent', { n: fmtNumber(n) })) },
     onError: (e: unknown) => { toast.error(insErrorText(e, t)) },
   })
-  const mark = useMutation((ids: string[]) => axios.post('/api/crm/insights/at-risk', { contact_ids: ids }).then(r => r.data as { changed: number }), {
-    onSuccess: d => { toast.success(t('marked', { n: fmtNumber(d.changed) })); setSelected(new Set()); qc.invalidateQueries('insights-customers') },
+  const mark = useMutation(async (ids: string[]) => {
+    let changed = 0
+    for (let i = 0; i < ids.length; i += MARK_GROUP) {
+      changed += (await axios.post('/api/crm/insights/at-risk', { contact_ids: ids.slice(i, i + MARK_GROUP) })).data.changed
+      setSelected(s => new Set(Array.from(s).filter(id => !ids.slice(0, i + MARK_GROUP).includes(id))))
+    }
+    return changed
+  }, {
+    onSuccess: n => { toast.success(t('marked', { n: fmtNumber(n) })) },
     onError: (e: unknown) => { toast.error(insErrorText(e, t)) },
+    onSettled: () => { qc.invalidateQueries('insights-customers') },
   })
+  const reason = (code: string) => (code === 'already_sent' ? t('winback_already') : sendErrorText(code, lang))
   const busy = winback.isLoading || mark.isLoading
   const pageIds = rows.map(r => r.contact_id)
   const allOnPage = pageIds.length > 0 && pageIds.every(id => selected.has(id))
@@ -144,6 +186,21 @@ export function CustomersTab({ mode, segment, currency, canEdit, churn }: { mode
           </div>
         )}
       </div>
+      {progress && progress.all > 1 && (
+        <div role="status" className="space-y-1.5">
+          <p className="text-sm text-body">{t('winback_progress', { n: fmtNumber(progress.done), total: fmtNumber(progress.all) })}</p>
+          <ProgressBar value={(progress.done / progress.all) * 100} />
+        </div>
+      )}
+      {report && (report.stopped || report.reasons.length > 0) && (
+        <Notice tone="warning" icon={ExclamationTriangleIcon} title={t('winback_report', { n: fmtNumber(report.sent) })}
+          action={<Button size="sm" variant="ghost" onClick={() => setReport(null)}>{t('winback_report_close')}</Button>}>
+          <ul className="space-y-1">
+            {report.stopped && <li>{t('winback_stopped', { reason: reason(report.stopped) })}</li>}
+            {report.reasons.map(r => <li key={r.code}>{t('winback_reason', { n: fmtNumber(r.n), reason: reason(r.code) })}</li>)}
+          </ul>
+        </Notice>
+      )}
       {q.isError ? (
         <Card><LoadError title={t('load_failed')} description={insErrorText(q.error, t)} onRetry={() => q.refetch()} /></Card>
       ) : (

@@ -2,12 +2,15 @@
 // pages (/p/<slug>, /bio/<slug>) and by the editor's live preview, so what the
 // owner sees is exactly what visitors get. Colours come from the page theme,
 // not from the app's light/dark mode.
+import { symbolOrder } from '@/lib/symbol-order'
 import React, { useMemo, useRef, useState } from 'react'
 import { ArrowTopRightOnSquareIcon, CalendarDaysIcon, ChatBubbleLeftRightIcon, CheckCircleIcon, GlobeAltIcon, StarIcon as StarOutline } from '@heroicons/react/24/outline'
 import { StarIcon } from '@heroicons/react/24/solid'
 import { translate } from '@/lib/i18n-local'
 import { waLink, type Block, type FormField, type PageTheme } from '@/lib/journeys/landing-blocks'
+import { toLatinDigits } from '@/lib/bot-text'
 import messages from '@/locales/public/landing'
+import { inkOn } from '@/lib/portal/core'
 
 export interface ViewProduct { id: string; name: string; price: number; currency: string; image_url: string | null; product_url: string | null }
 export interface ViewReview { id: string; author: string; rating: number; text: string }
@@ -32,16 +35,12 @@ function hexToRgb(hex: string): [number, number, number] {
   const m = hex.replace('#', '')
   return [parseInt(m.slice(0, 2), 16), parseInt(m.slice(2, 4), 16), parseInt(m.slice(4, 6), 16)]
 }
-const luminance = ([r, g, b]: [number, number, number]) => {
-  const c = [r, g, b].map(v => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 })
-  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
-}
 
 export function themeVars(theme: PageTheme): React.CSSProperties {
   const rgb = hexToRgb(theme.color)
-  const onAccent = luminance(rgb) > 0.45 ? '#0B1F21' : '#FFFFFF'
+  const onAccent = inkOn(theme.color)
   const dark = theme.background === 'dark'
-  const bg = dark ? '#0B1A1C' : theme.background === 'tint' ? `rgba(${rgb.join(',')},0.08)` : '#F5F8F8'
+  const bg = dark ? '#0B1A1C' : theme.background === 'tint' ? `rgb(${rgb.map(v => Math.round(255 - (255 - v) * 0.08)).join(',')})` : '#F5F8F8' // opaque: a dark app behind it must not show through
   return {
     ['--pg-accent' as string]: theme.color,
     ['--pg-accent-soft' as string]: `rgba(${rgb.join(',')},${dark ? 0.22 : 0.12})`,
@@ -56,7 +55,7 @@ export function themeVars(theme: PageTheme): React.CSSProperties {
 }
 
 function money(n: number, currency: string, lang: string) {
-  try { return new Intl.NumberFormat(lang === 'ar' ? 'ar-u-nu-latn' : lang, { style: 'currency', currency }).format(n) } catch { return `${n} ${currency}` }
+  try { return symbolOrder(new Intl.NumberFormat(lang === 'ar' ? 'ar-u-nu-latn' : lang, { style: 'currency', currency }).format(n)) } catch { return `${n} ${currency}` }
 }
 
 export function PageView({ page, mode, onClick, onLead }: {
@@ -87,7 +86,7 @@ export function PageView({ page, mode, onClick, onLead }: {
   const placeholder = (text: string) => mode === 'preview' ? <p className="rounded-[var(--pg-radius)] border border-dashed border-[var(--pg-border)] p-4 text-center text-sm text-[var(--pg-muted)]">{text}</p> : null
 
   return (
-    <div dir={dir} lang={lang} style={vars} className="min-h-full bg-[var(--pg-bg)] text-[var(--pg-text)]">
+    <div dir={dir} lang={lang} style={vars} className={`${mode === 'live' ? 'min-h-screen' : 'min-h-full'} bg-[var(--pg-bg)] text-[var(--pg-text)] [&_h1]:text-inherit [&_h2]:text-inherit`}>
       <main className={`mx-auto flex w-full flex-col gap-5 px-4 ${compact ? 'py-6' : 'py-8 sm:py-12'} ${narrow ? 'max-w-md' : 'max-w-2xl'}`}>
         {page.blocks.map(b => {
           switch (b.type) {
@@ -217,7 +216,7 @@ export function PageView({ page, mode, onClick, onLead }: {
           }
         })}
         <footer className="pt-4 text-center text-xs text-[var(--pg-muted)]">
-          <a href="https://waabek.com" target="_blank" rel="noopener noreferrer" className="hover:underline">{t('powered')}</a>
+          <a href="https://waabek.com" target="_blank" rel="noopener noreferrer" className="text-inherit hover:underline">{t('powered')}</a>
         </footer>
       </main>
     </div>
@@ -241,7 +240,7 @@ function LeadForm({ block, t, btn, card, mode, onLead }: {
     for (const f of fields) {
       const v = (values[f.key] || '').trim()
       if (f.required && !v) errs[f.key] = t('required')
-      else if (v && (f.type === 'tel' || f.key === 'phone') && v.replace(/[^0-9]/g, '').length < 8) errs[f.key] = t('invalid_phone')
+      else if (v && (f.type === 'tel' || f.key === 'phone') && toLatinDigits(v).replace(/[^0-9]/g, '').length < 7) errs[f.key] = t('invalid_phone')
       else if (v && f.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) errs[f.key] = t('invalid_email')
     }
     setErrors(errs)
@@ -251,7 +250,7 @@ function LeadForm({ block, t, btn, card, mode, onLead }: {
     if (r.ok) { setState('done'); setMsg(r.message || '') }
     else {
       setState('error')
-      if (r.fields?.length) setErrors(Object.fromEntries(r.fields.map(k => [k, k === 'phone' ? t('invalid_phone') : t('invalid_value')])))
+      if (r.fields?.length) setErrors(Object.fromEntries(r.fields.map(k => [k, k === 'phone' || fields.find(f => f.key === k)?.type === 'tel' ? t('invalid_phone') : t('invalid_value')])))
       setMsg(r.error || t('error_generic'))
     }
   }

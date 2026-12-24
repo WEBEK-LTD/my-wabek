@@ -10,6 +10,7 @@ import { usePeople } from '@/components/crm/shared'
 import { useT } from '@/lib/i18n-local'
 import { WEEKDAYS, type Hours, type Weekday } from '@/lib/crm-branches/core'
 import dict from '@/locales/dashboard/insights/branches'
+import { zoneOptions } from '@/lib/timezones'
 
 export interface Branch {
   id: string; name: string; code: string | null; region: string | null
@@ -19,7 +20,6 @@ export interface Branch {
 }
 
 const browserTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } catch { return 'UTC' } }
-const ZONES = (() => { try { return (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') || [] } catch { return [] } })()
 
 export function BranchForm({ open, onClose, branch, onSaved, isAdmin }: { open: boolean; onClose: () => void; branch: Branch | null; onSaved: () => void; isAdmin: boolean }) {
   const { t } = useT(dict)
@@ -56,7 +56,7 @@ export function BranchForm({ open, onClose, branch, onSaved, isAdmin }: { open: 
     onSuccess: () => { toast.success(branch ? t('saved') : t('created')); onSaved(); onClose() },
     onError: (e: unknown) => {
       const code = (errorBody(e) as { code?: string } | undefined)?.code || ''
-      const map: Record<string, string> = { invalid_name: t('err_invalid_name'), invalid_code: t('err_invalid_code'), invalid_hours: t('err_invalid_hours'), invalid_timezone: t('err_invalid_timezone'), duplicate_code: t('err_duplicate_code'), plan_limit: t('err_plan_limit'), invalid_member: t('err_invalid_member'), member_forbidden: t('err_forbidden') }
+      const map: Record<string, string> = { invalid_name: t('err_invalid_name'), invalid_code: t('err_invalid_code'), invalid_hours: t('err_invalid_hours'), invalid_timezone: t('err_invalid_timezone'), duplicate_code: t('err_duplicate_code'), plan_limit: t('err_plan_limit'), member_forbidden: t('err_forbidden') }
       setErr(map[code] || t('err_generic'))
     },
   })
@@ -74,7 +74,7 @@ export function BranchForm({ open, onClose, branch, onSaved, isAdmin }: { open: 
             <Select value={f.instance_id} onChange={set('instance_id')} options={[{ value: '', label: t('f_instance_none') }, ...(inst.data?.instances || []).map(i => ({ value: i.id, label: i.display_name || i.name || (i.phone_number ? `+${i.phone_number}` : i.id.slice(0, 8)) }))]} />
           </Field>
           <Field label={t('f_timezone')}>
-            {ZONES.length ? <Select value={f.timezone} onChange={set('timezone')} options={ZONES.map(z => ({ value: z, label: z }))} /> : <Input value={f.timezone} onChange={set('timezone')} dir="ltr" />}
+            <Select value={f.timezone} onChange={set('timezone')} options={zoneOptions(f.timezone)} />
           </Field>
         </div>
         <fieldset className="grid gap-3 sm:grid-cols-4">

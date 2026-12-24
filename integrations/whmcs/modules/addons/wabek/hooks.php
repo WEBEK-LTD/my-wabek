@@ -22,6 +22,7 @@ use WABEK\ConsentField;
 use WABEK\Context;
 use WABEK\Cron;
 use WABEK\Lang;
+use WABEK\LoginGate;
 use WABEK\Notifier;
 use WABEK\Otp;
 use WABEK\Phone;
@@ -42,6 +43,11 @@ if (!function_exists('wabek_safe')) {
         }
     }
 }
+
+// Before WHMCS handles the request: a posted form must not get past the login code.
+wabek_safe('login code', function () {
+    LoginGate::enforce();
+});
 
 // ── Accounts ───────────────────────────────────────────────────────────
 
@@ -295,27 +301,20 @@ add_hook('ClientLogout', 1, function ($vars) {
 });
 
 add_hook('ClientAreaPage', 1, function ($vars) {
-    wabek_safe('ClientAreaPage', function () use ($vars) {
-        if (!Otp::loginPending()) {
-            return;
-        }
-        $clientId = (int) ($_SESSION['uid'] ?? 0);
-        if ($clientId <= 0) {
-            return;
-        }
-        $file = (string) ($vars['filename'] ?? '');
-        $onVerify = ($_GET['m'] ?? '') === 'wabek' && ($_GET['action'] ?? '') === 'verify';
-        // Never interfere with the theme's login / logout / password-reset pages.
-        if (in_array($file, ['logout', 'login', 'pwreset', 'password-reset'], true) || $onVerify) {
-            return;
-        }
-        if (Phone::forClient($clientId) === null && Config::bool('otp_skip_no_phone')) {
-            Otp::clearLoginPending();
-            return;
-        }
-        header('Location: ' . Config::systemUrl() . 'index.php?m=wabek&action=verify', true, 302);
-        exit;
+    wabek_safe('ClientAreaPage', function () {
+        LoginGate::enforce();
     });
+});
+
+// The code goes to the number the client had before this login.
+add_hook('ClientDetailsValidation', 1, function ($vars) {
+    return wabek_safe('ClientDetailsValidation', function () {
+        if (defined('ADMINAREA') || (int) ($_SESSION['uid'] ?? 0) <= 0 || !Otp::loginPending()) {
+            return [];
+        }
+        Lang::initForSession(false);
+        return [Lang::t('client_login_gate')];
+    }) ?: [];
 });
 
 // ── Navigation, client-area styles & admin panels ─────────────────────

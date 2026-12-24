@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { dbFail, isUuid, requireCrm } from '@/lib/crm-support/server'
 import { effectiveStatus } from '@/lib/crm-support/contracts-core'
 import { contractSummary, logContractEvent, requestMeta, sendContractLink, type ContractRow } from '@/lib/crm-support/contracts'
+import { outOfScope } from '@/lib/governance/scope'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const caller = await requireCrm(req, res, 'allow_esign')
@@ -13,7 +14,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
   const { data: row, error } = await db.from('contracts').select('*').eq('id', id).eq('user_id', caller.ownerId).maybeSingle()
   if (error) return dbFail(res, 'contract', error)
-  if (!row) return res.status(404).json({ error: 'Not found' })
+  if (!row || await outOfScope(caller.user, 'contract', id)) return res.status(404).json({ error: 'Not found' })
   const c = row as ContractRow
 
   if (req.method === 'GET') {

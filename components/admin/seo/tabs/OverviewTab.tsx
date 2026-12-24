@@ -20,7 +20,7 @@ export function OverviewTab({ s }: { s: SeoState }) {
   const scores = Object.values(s.pageScores) as { imgWithoutAlt?: number; error?: boolean }[]
   const og = String(f.og_image || '')
   const actions: { p: string; t: string; go?: string; url?: string; done: boolean }[] = [
-    { p: 'HIGH', t: t('runSeoDoctor'), go: 'doctor', done: false },
+    { p: 'HIGH', t: t('runSeoDoctor'), go: 'doctor', done: !!s.doctorAt && Date.now() - Date.parse(s.doctorAt) < 30 * 86400000 },
     { p: 'HIGH', t: t('connectGoogleSearchConsole'), go: 'gsc', done: !!s.gscStatus?.connected },
     { p: 'HIGH', t: t('submitSitemapGoogleSearch'), go: 'sitemap', done: (s.gscSitemaps || []).some(m => String(m.path).endsWith('/sitemap.xml')) },
     { p: 'HIGH', t: t('verifySearchEngines'), go: 'analytics', done: !!(web.google_site_verification || f.gsc_verify || s.gscStatus?.connected) && !!web.bing_site_verification },

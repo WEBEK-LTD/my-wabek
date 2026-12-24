@@ -1,9 +1,10 @@
-// Data of dashboard widgets (#40): one sales report per distinct filter set,
+// Data of dashboard widgets (#40): one sales report per period and filter set,
 // then each widget picks its metric out of it. Server-only.
 import { buildSalesReport, type SalesReport } from './data'
 import { localDay, presetRange } from './core/dates'
 import { metricDef, type ValueKind, type Widget } from './core/widgets'
 import { accountTz, getSettings, type DB } from './server'
+import type { RecordAccess } from '@/lib/governance/scope'
 
 export type WidgetData =
   | { kind: 'kpi'; value: number | null; prev: number | null; change: number | null }
@@ -14,27 +15,28 @@ export type WidgetData =
 
 export interface WidgetResult { data: WidgetData; value_kind: ValueKind; currency: string; range: { from: string; to: string }; locked?: boolean }
 
-const sig = (w: Widget) => JSON.stringify([w.filters.range, w.filters.compare, w.filters.pipeline_id, w.filters.owner_id, w.filters.source])
+const sig = (w: Widget) => JSON.stringify([w.filters.range, w.filters.pipeline_id, w.filters.owner_id, w.filters.source])
 
-export async function widgetResults(db: DB, ownerId: string, widgets: Widget[], advanced: boolean): Promise<Record<string, WidgetResult>> {
+export async function widgetResults(db: DB, ownerId: string, widgets: Widget[], advanced: boolean, access: RecordAccess): Promise<Record<string, WidgetResult>> {
   const tz = await accountTz(db, ownerId)
   const settings = await getSettings(db, ownerId)
   const today = localDay(Date.now(), tz)
+  const compared = new Set(widgets.filter(w => w.filters.compare).map(sig))
   const reports = new Map<string, Promise<SalesReport>>()
   const out: Record<string, WidgetResult> = {}
   await Promise.all(widgets.map(async w => {
     const def = metricDef(w.metric)
     if (!def) return
     const range = presetRange(w.filters.range, today)
-    if (def.tier === 'advanced' && !advanced) {
+    if (!advanced && (def.tier === 'advanced' || w.filters.owner_id || w.filters.source)) {
       out[w.id] = { data: { kind: 'empty' }, value_kind: def.kind, currency: '', range, locked: true }
       return
     }
     const key = sig(w)
     if (!reports.has(key)) {
       reports.set(key, buildSalesReport(db, ownerId, {
-        range, compare: w.filters.compare ? 'previous' : 'none', settings, advanced,
-        filters: { pipeline_id: w.filters.pipeline_id, owner_id: advanced ? w.filters.owner_id : null, source: advanced ? w.filters.source : null },
+        range, compare: compared.has(key) ? 'previous' : 'none', settings, advanced, access,
+        filters: { pipeline_id: w.filters.pipeline_id, owner_id: w.filters.owner_id, source: w.filters.source },
       }))
     }
     const r = await reports.get(key)!
@@ -48,9 +50,11 @@ const items = (xs: { key: string; label: string; value: number; sub?: number | n
 /** One widget's data out of a report (exported for tests). */
 export function pick(r: SalesReport, w: Widget): WidgetData {
   const k = r.kpis
-  const kpiOf = (x: { value: number | null; prev: number | null; change: number | null }): WidgetData => ({ kind: 'kpi', value: x.value, prev: x.prev, change: x.change })
+  // The report may hold a comparison that another widget asked for.
+  const vs = w.filters.compare
+  const kpiOf = (x: { value: number | null; prev: number | null; change: number | null }): WidgetData => ({ kind: 'kpi', value: x.value, prev: vs ? x.prev : null, change: vs ? x.change : null })
   const series = (f: (p: SalesReport['series'][number]) => number): WidgetData => ({
-    kind: 'series', points: r.series.map(p => ({ key: p.bucket, value: f(p) })), prev: r.prev_series ? r.prev_series.map(p => ({ key: p.bucket, value: f(p) })) : null,
+    kind: 'series', points: r.series.map(p => ({ key: p.bucket, value: f(p) })), prev: vs && r.prev_series ? r.prev_series.map(p => ({ key: p.bucket, value: f(p) })) : null,
   })
   switch (w.metric) {
     case 'revenue': return w.viz === 'kpi' ? kpiOf(k.revenue) : series(p => p.value)

@@ -11,15 +11,15 @@ import {
 } from '@heroicons/react/24/outline'
 import {
   Avatar, Badge, Button, Card, CardHeader, ConfirmDialog, Dropdown, EmptyState, Field, Input, Modal,
-  PageHeader, Select, Skeleton, Table, TBody, TD, TH, THead, TR, Tabs, cn,
+  PageHeader, Select, Skeleton, Table, TBody, TD, TH, THead, TR, Tabs,
 } from '@/components/ui'
 import { useAuthStore } from '@/lib/store'
 import { CopyField, ErrorState, Notice, apiError } from '@/components/settings/Shared'
-import { PerformancePanel, ReviewsPanel, NoteModal } from '@/components/settings/TeamPanels'
+import { PerformancePanel, ReviewsPanel, NoteModal, REVIEWS_PER_PAGE, useReviewNow } from '@/components/settings/TeamPanels'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/team'
-import PermissionsEditor, { presetValue } from '@/components/settings/PermissionsEditor'
-import { PERM_GROUPS, PERM_PRESETS, PRESET_MAPS } from '@/lib/team-permissions'
+import PermissionsEditor, { NumberPicker, presetValue } from '@/components/settings/PermissionsEditor'
+import { PERM_GROUPS, PERM_PRESETS, PRESET_MAPS, userCan } from '@/lib/team-permissions'
 
 // Labels are dictionary keys (locales/dashboard/team.ts).
 const ROLE_META = {
@@ -31,6 +31,7 @@ const STATUS_META = {
   active:    { label: 'status_active', tone: 'success' },
   pending:   { label: 'status_pending', tone: 'warning' },
   suspended: { label: 'status_suspended', tone: 'danger' },
+  expired:   { label: 'status_expired', tone: 'neutral' },
 }
 const ROLE_OPTIONS = [
   { value: 'agent', label: 'role_agent' },
@@ -49,16 +50,20 @@ const ROLE_CAPS = [
 const RANGES = ['1d', '7d', '30d']
 
 export default function TeamPage() {
-  const { t, fmtDate } = useT(messages)
+  const { t, fmtDate, fmtNumber } = useT(messages)
   const qc = useQueryClient()
   const { user } = useAuthStore()
   const isOwner = !user?.sub_account_of  // owner has no parent account
   const [tab, setTab]           = useState<'members' | 'performance' | 'reviews'>('members')
   const [range, setRange]       = useState<'1d' | '7d' | '30d'>('7d')
   const [showInvite, setShowInvite] = useState(false)
-  const [form, setForm] = useState({ name: '', email: '', perms: presetValue('support'), instances: [] as string[] })
-  const [permEdit, setPermEdit] = useState<{ member: any; value: any; instances: string[] } | null>(null)
+  // instances: null = all numbers
+  const [form, setForm] = useState({ name: '', email: '', perms: presetValue('support'), instances: null as string[] | null })
+  const [permEdit, setPermEdit] = useState<{ member: any; value: any; instances: string[] | null } | null>(null)
   const [inviteUrl, setInviteUrl] = useState('')
+  const [emailed, setEmailed] = useState(false)
+  /** The invited address belongs to a suspended member: offer to reactivate them. */
+  const [suspendedMember, setSuspendedMember] = useState<any>(null)
   const [roleChange, setRoleChange] = useState<{ member: any; role: string } | null>(null)
   const [toSuspend, setToSuspend] = useState<any>(null)
   const [toRemove, setToRemove] = useState<any>(null)
@@ -73,13 +78,16 @@ export default function TeamPage() {
   )
   const members = data?.members || []
   const activeCount = members.filter(m => m.status === 'active').length
-  const pendingCount = members.filter(m => m.status === 'pending').length
+  const pendingCount = members.filter(m => m.status === 'pending' && !m.invite_expired).length
 
-  const { data: reviewsData, isLoading: reviewsLoading, refetch: refetchReviews } = useQuery(
-    ['ai-reviews', isOwner ? 'owner' : 'member'],
-    () => axios.get('/api/ai/reviews').then(r => r.data),
-    { enabled: tab === 'reviews', staleTime: 5 * 60 * 1000 }
+  const [reviewPage, setReviewPage] = useState(1)
+  const { data: reviewsData, isLoading: reviewsLoading, isError: reviewsError, refetch: refetchReviews } = useQuery(
+    ['ai-reviews', isOwner ? 'owner' : 'member', reviewPage],
+    () => axios.get('/api/ai/reviews', { params: { page: reviewPage, limit: REVIEWS_PER_PAGE } }).then(r => r.data),
+    // The hourly run adds reviews too: keep an open tab current, sooner while one is running.
+    { enabled: tab === 'reviews', staleTime: 15 * 1000, refetchInterval: (d: any) => (d?.queue?.running ? 10 : 60) * 1000, keepPreviousData: true }
   )
+  const reviewNow = useReviewNow({ onStart: () => setReviewPage(1), onBatch: () => qc.invalidateQueries('ai-reviews') })
 
   const [commentModal, setCommentModal] = useState<{ itemId: string; current: string } | null>(null)
   const [commentText, setCommentText] = useState('')
@@ -88,7 +96,7 @@ export default function TeamPage() {
     ({ item_id, manual_comment }: any) => axios.put('/api/ai/reviews', { item_id, manual_comment }),
     {
       onSuccess: () => {
-        qc.invalidateQueries(['ai-reviews', 'owner'])
+        qc.invalidateQueries('ai-reviews')
         setCommentModal(null)
         toast.success(t('noteSaved'))
       },
@@ -107,10 +115,15 @@ export default function TeamPage() {
       onSuccess: (r) => {
         qc.invalidateQueries('team')
         setInviteUrl(r.data.inviteUrl)
-        setForm({ name: '', email: '', perms: presetValue('support'), instances: [] })
+        setEmailed(!!r.data.emailed)
+        setForm({ name: '', email: '', perms: presetValue('support'), instances: null })
         toast.success(t('inviteCreated'))
       },
-      onError: (e) => toast.error(apiError(e, t('inviteError'))),
+      onError: (e: any) => {
+        const d = e?.response?.data
+        if (d?.code === 'member_suspended') setSuspendedMember(members.find(m => m.id === d.member?.id) || { ...d.member, email: form.email })
+        else toast.error(apiError(e, t('inviteError')))
+      },
     }
   )
 
@@ -130,10 +143,11 @@ export default function TeamPage() {
     }
   )
 
-  const openInvite = () => { setShowInvite(true); setInviteUrl(''); setForm({ name: '', email: '', perms: presetValue('support'), instances: [] }) }
-  const closeInvite = () => { setShowInvite(false); setInviteUrl('') }
+  const openInvite = () => { setShowInvite(true); setInviteUrl(''); setForm({ name: '', email: '', perms: presetValue('support'), instances: null }) }
+  const closeInvite = () => { setShowInvite(false); setInviteUrl(''); setSuspendedMember(null) }
 
   const instancesList = data?.instances || []
+  const showNumbers = isOwner && (instancesList.length > 0 || members.some(m => m.numbers_limited))
 
   return (
     <DashboardLayout title={t('title')}>
@@ -153,7 +167,7 @@ export default function TeamPage() {
             <Tabs idPrefix="team" aria-label={t('tabsLabel')} value={tab} onChange={v => setTab(v as typeof tab)} tabs={[
               { id: 'members', label: t('tab_members'), icon: UsersIcon, count: members.length || undefined },
               { id: 'performance', label: t('tab_performance'), icon: ChartBarIcon },
-              { id: 'reviews', label: t('tab_reviews'), icon: SparklesIcon },
+              ...(userCan(user, 'inbox', 'view') ? [{ id: 'reviews', label: t('tab_reviews'), icon: SparklesIcon }] : []),
             ]} />
             {tab === 'performance' && (
               <Tabs variant="segmented" size="sm" idPrefix="team-range" aria-label={t('periodLabel')} value={range} onChange={v => setRange(v as typeof range)} tabs={RANGES.map(id => ({ id, label: t(`range_${id}`) }))} />
@@ -193,7 +207,7 @@ export default function TeamPage() {
                       <TH>{t('th_member')}</TH>
                       <TH>{t('th_role')}</TH>
                       <TH>{t('th_status')}</TH>
-                      {isOwner && instancesList.length > 0 && <TH>{t('th_inboxes')}</TH>}
+                      {showNumbers && <TH>{t('th_inboxes')}</TH>}
                       <TH>{t('th_added')}</TH>
                       {isOwner && <TH align="end"><span className="sr-only">{t('th_actions')}</span></TH>}
                     </TR>
@@ -202,16 +216,16 @@ export default function TeamPage() {
                     {members.map(member => {
                       const roleMeta = ROLE_META[member.role]
                       const role = roleMeta ? { ...roleMeta, label: t(roleMeta.label) } : { label: member.role, tone: 'neutral' }
-                      const statusMeta = STATUS_META[member.status]
+                      const statusMeta = STATUS_META[member.invite_expired ? 'expired' : member.status]
                       const status = statusMeta ? { ...statusMeta, label: t(statusMeta.label) } : { label: member.status, tone: 'neutral' }
-                      const allowed = member.allowed_instances || []
+                      const allowed = member.numbers_limited ? member.allowed_instances || [] : null
                       return (
                         <TR key={member.id}>
                           <TD>
                             <div className="flex items-center gap-3">
                               <Avatar name={member.name || member.email || '?'} size="sm" />
                               <div className="min-w-0">
-                                <p className="max-w-[14rem] truncate font-medium text-ink">{member.name || '—'}</p>
+                                <p className="max-w-[14rem] truncate font-medium text-ink" dir="auto">{member.name || '—'}</p>
                                 <p className="max-w-[14rem] truncate text-xs text-muted"><span dir="ltr">{member.email}</span></p>
                               </div>
                             </div>
@@ -222,35 +236,19 @@ export default function TeamPage() {
                               {isOwner && member.status !== 'suspended' && (
                                 <Button size="sm" variant="ghost" icon={ShieldCheckIcon}
                                   aria-label={t('permissionsTitle', { name: member.name || member.email })}
-                                  onClick={() => setPermEdit({ member, value: { preset: member.preset || 'custom', areas: { ...member.permissions } }, instances: [...(member.allowed_instances || [])] })}>
+                                  onClick={() => setPermEdit({ member, value: { preset: member.preset || 'custom', areas: { ...member.permissions } }, instances: allowed && [...allowed] })}>
                                   {t('permissions')}
                                 </Button>
                               )}
                             </div>
                           </TD>
                           <TD><Badge tone={status.tone} dot>{status.label}</Badge></TD>
-                          {isOwner && instancesList.length > 0 && (
+                          {showNumbers && (
                             <TD>
                               {member.status === 'active' ? (
-                                <div className="flex max-w-[18rem] flex-wrap gap-1.5" role="group" aria-label={t('inboxesGroup')}>
-                                  {instancesList.map(inst => {
-                                    const on = allowed.includes(inst.id)
-                                    return (
-                                      <button
-                                        key={inst.id}
-                                        type="button"
-                                        aria-pressed={on}
-                                        onClick={() => updateMut.mutate({ id: member.id, toggle_instance: inst.id })}
-                                        className={cn('inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition',
-                                          on ? 'border-transparent bg-brand-gradient text-[#04282C]' : 'border-line bg-surface text-muted hover:border-line-strong hover:text-ink')}
-                                      >
-                                        {on && <CheckIcon className="h-3 w-3" aria-hidden="true" />}
-                                        {inst.display_name || (inst.phone_number === 'pending' ? t('pendingNumber') : <span dir="ltr">{inst.phone_number}</span>)}
-                                      </button>
-                                    )
-                                  })}
-                                  {allowed.length === 0 && <span className="self-center text-[11px] text-muted">{t('all')}</span>}
-                                </div>
+                                <NumberPicker t={t} className="max-w-[18rem]" numbers={instancesList} value={allowed}
+                                  onAll={() => updateMut.mutate({ id: member.id, instances: [], numbers_limited: false })}
+                                  onToggle={id => updateMut.mutate({ id: member.id, toggle_instance: id })} />
                               ) : <span className="text-xs text-muted">—</span>}
                             </TD>
                           )}
@@ -276,7 +274,7 @@ export default function TeamPage() {
                     })}
                   </TBody>
                 </Table>
-                {isOwner && instancesList.length > 0 && (
+                {showNumbers && (
                   <p className="border-t border-line-soft px-5 py-3 text-xs text-muted">{t('inboxesHint')}</p>
                 )}
               </Card>
@@ -315,7 +313,11 @@ export default function TeamPage() {
             isOwner={isOwner}
             reviewsData={reviewsData}
             reviewsLoading={reviewsLoading}
+            reviewsError={reviewsError}
             refetchReviews={refetchReviews}
+            reviewNow={reviewNow}
+            page={reviewPage}
+            onPage={setReviewPage}
             onEditNote={item => { setCommentModal({ itemId: item.id, current: item.manual_comment || '' }); setCommentText(item.manual_comment || '') }}
           />
         )}
@@ -328,7 +330,7 @@ export default function TeamPage() {
         size="lg"
         icon={UserPlusIcon}
         title={inviteUrl ? t('inviteReadyTitle') : t('inviteTitle')}
-        description={inviteUrl ? t('inviteReadyDesc') : t('inviteDesc')}
+        description={inviteUrl ? t(emailed ? 'inviteReadyDesc' : 'inviteNotEmailedDesc') : t('inviteDesc')}
         footer={inviteUrl
           ? <><Button variant="secondary" onClick={() => setInviteUrl('')}>{t('inviteAnother')}</Button><Button onClick={closeInvite}>{t('done')}</Button></>
           : <><Button variant="secondary" onClick={closeInvite}>{t('cancel')}</Button><Button type="submit" form="invite-form" loading={inviteMut.isLoading} disabled={!form.name || !form.email}>{t('createInvite')}</Button></>}
@@ -339,7 +341,12 @@ export default function TeamPage() {
             <CopyField value={inviteUrl} className="py-2.5" />
           </div>
         ) : (
-          <form id="invite-form" className="space-y-5" onSubmit={e => { e.preventDefault(); inviteMut.mutate({ name: form.name, email: form.email, permissions: form.perms, instances: form.instances }) }}>
+          <form id="invite-form" className="space-y-5" onSubmit={e => { e.preventDefault(); setSuspendedMember(null); inviteMut.mutate({ name: form.name, email: form.email, permissions: form.perms, instances: form.instances || [], numbers_limited: !!form.instances }) }}>
+            {suspendedMember && (
+              <Notice tone="warning" action={<Button size="xs" variant="secondary" onClick={() => { closeInvite(); setToSuspend({ member: suspendedMember, status: 'active' }) }}>{t('reactivate')}</Button>}>
+                {t('inviteSuspended', { name: suspendedMember.name || suspendedMember.email })}
+              </Notice>
+            )}
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label={t('fullName')} required>
                 <Input value={form.name} onChange={e => setForm(d => ({ ...d, name: e.target.value }))} placeholder={t('namePlaceholder')} />
@@ -360,7 +367,7 @@ export default function TeamPage() {
         icon={ShieldCheckIcon}
         title={permEdit ? t('permissionsTitle', { name: permEdit.member.name || permEdit.member.email }) : ''}
         description={t('permissionsDesc')}
-        footer={<><Button variant="secondary" onClick={() => setPermEdit(null)}>{t('cancel')}</Button><Button loading={updateMut.isLoading} onClick={() => permEdit && updateMut.mutate({ id: permEdit.member.id, permissions: permEdit.value, instances: permEdit.instances })}>{t('savePermissions')}</Button></>}
+        footer={<><Button variant="secondary" onClick={() => setPermEdit(null)}>{t('cancel')}</Button><Button loading={updateMut.isLoading} onClick={() => permEdit && updateMut.mutate({ id: permEdit.member.id, permissions: permEdit.value, instances: permEdit.instances || [], numbers_limited: !!permEdit.instances })}>{t('savePermissions')}</Button></>}
       >
         {permEdit && <PermissionsEditor t={t} value={permEdit.value} onChange={v => setPermEdit(x => (x ? { ...x, value: v } : x))} numbers={instancesList} selectedNumbers={permEdit.instances} onNumbersChange={ids => setPermEdit(x => (x ? { ...x, instances: ids } : x))} />}
       </Modal>
@@ -382,7 +389,7 @@ export default function TeamPage() {
         loading={updateMut.isLoading}
         title={toSuspend?.status === 'suspended' ? t('suspendTitle') : t('reactivateTitle')}
         description={toSuspend?.status === 'suspended'
-          ? t('suspendDesc')
+          ? [t('suspendDesc'), toSuspend.member.api_keys > 0 && t(toSuspend.member.api_keys === 1 ? 'suspendKeysOne' : 'suspendKeysMany', { n: fmtNumber(toSuspend.member.api_keys) })].filter(Boolean).join(' ')
           : t('reactivateDesc')}
         confirmLabel={toSuspend?.status === 'suspended' ? t('suspendConfirm') : t('reactivateConfirm')}
       />

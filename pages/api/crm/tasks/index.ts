@@ -3,8 +3,8 @@ import { memberCan } from '@/lib/auth'
 import { isUuidLike } from '@/lib/crm/core'
 import { notifyTaskAssigned } from '@/lib/crm/notify'
 import { accountPeople, crmDbError, requireCrm, str } from '@/lib/crm/server'
-import { checkTaskLinks, enrichTasks, taskCreateSchema } from '@/lib/crm/tasks'
-import { recordScopeFor, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
+import { checkTaskLinks, enrichTasks, newTaskReminder, taskCreateSchema } from '@/lib/crm/tasks'
+import { applyAccess, recordAccess } from '@/lib/governance/scope'
 
 /**
  * GET  /api/crm/tasks
@@ -15,18 +15,18 @@ import { recordScopeFor, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scop
  *   Open tasks: earliest due first (no due date last); done: latest first. ≤ 500.
  * POST /api/crm/tasks { title, description?, priority?, due_at?, remind_at?,
  *   assignee_id?, contact_id?, deal_id?, conversation_id?, kind? } → { task }
- *   No remind_at + a due_at → the reminder goes out at the due time.
+ *   No remind_at + a due_at → the reminder goes out at the due time; remind_at null → no reminder.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   const ctx = await requireCrm(req, res)
   if (!ctx) return
   const { db, ownerId } = ctx
+  const access = await recordAccess(ctx.user)
 
   if (req.method === 'GET') {
     const status = str(req.query.status) || 'open'
-    let q = db.from('crm_tasks').select('*').eq('user_id', ownerId)
-    q = applyScope(q, await recordScopeFor(ctx.user), SCOPE_COLUMNS.task) // governance #99
+    let q = applyAccess(db.from('crm_tasks').select('*').eq('user_id', ownerId), access, 'task')
     const contactId = str(req.query.contact_id), dealId = str(req.query.deal_id), convId = str(req.query.conversation_id)
     const linked = isUuidLike(contactId) || isUuidLike(dealId) || isUuidLike(convId)
     if (isUuidLike(contactId)) q = q.eq('contact_id', contactId)
@@ -56,7 +56,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const t = parsed.data
   try {
     const people = await accountPeople(db, ownerId)
-    const bad = await checkTaskLinks(db, ownerId, people, t)
+    const bad = await checkTaskLinks(db, ownerId, people, t, access)
     if (bad) return res.status(400).json({ error: 'Invalid task link', code: bad })
     const assignee = t.assignee_id === undefined ? ctx.actorId : t.assignee_id
     const { data: task, error } = await db.from('crm_tasks').insert({
@@ -65,7 +65,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       description: t.description?.trim() || null,
       priority: t.priority || 'normal',
       due_at: t.due_at ?? null,
-      remind_at: t.remind_at ?? t.due_at ?? null,
+      remind_at: newTaskReminder(t),
       assignee_id: assignee,
       created_by: ctx.actorId,
       contact_id: t.contact_id ?? null,

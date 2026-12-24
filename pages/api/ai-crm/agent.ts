@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { requireAi, sendError, check } from '@/lib/ai-crm/server'
 import { sanitizeWorkingHours, validTz } from '@/lib/appointments/core'
 import { isMissingDbObject } from '@/lib/db-compat'
+import { activePeople } from '@/lib/team-people'
 
 /**
  * GET /api/ai-crm/agent — agent config per WhatsApp number + what the setup form needs
@@ -57,22 +58,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (b.qualify_fields) row.qualify_fields = Object.fromEntries(Object.entries(b.qualify_fields).filter(([, v]) => typeof v === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(v)))
       if (b.allowed_topics) row.allowed_topics = Array.from(new Set(b.allowed_topics.map(t => t.toLowerCase())))
       if (b.blocked_topics) row.blocked_topics = Array.from(new Set(b.blocked_topics.map(t => t.toLowerCase())))
-      if (b.handoff_assign_to) {
-        const { accountPeople } = await import('@/lib/crm/server')
-        if (!(await accountPeople(db, ownerId)).some(p => p.id === b.handoff_assign_to)) return res.status(400).json({ error: 'Unknown team member', code: 'invalid_fields', fields: ['handoff_assign_to'] })
-      }
+      if (b.handoff_assign_to && !(await activePeople(db, ownerId)).has(b.handoff_assign_to)) row.handoff_assign_to = null // left the team
+      if (b.pipeline_id && !check(await db.from('crm_pipelines').select('id').eq('id', b.pipeline_id).eq('user_id', ownerId).maybeSingle())) row.pipeline_id = null // deleted
       const saved = check(await db.from('ai_agent_configs').upsert(row, { onConflict: 'user_id,instance_id' }).select('*').single())
       return res.status(200).json({ config: saved })
     }
 
-    const [configs, instances, ai, fields, plan] = await Promise.all([
+    const [configs, instances, ai, fields, plan, active] = await Promise.all([
       db.from('ai_agent_configs').select('*').eq('user_id', ownerId),
       db.from('whatsapp_instances').select('id, display_name, phone_number, status, instance_type').eq('user_id', ownerId).order('created_at'),
       db.from('ai_settings').select('instance_id, is_enabled, company_name').eq('user_id', ownerId),
       db.from('crm_field_definitions').select('key, label, type').eq('user_id', ownerId).order('position'),
       import('@/lib/middleware').then(m => m.getUserPlanOrThrow(ownerId)),
+      activePeople(db, ownerId),
     ])
     if (configs.error && isMissingDbObject(configs.error)) return res.status(503).json({ error: 'AI features are not set up on this server yet', code: 'not_migrated' })
+    for (const r of [configs, instances, ai, fields]) if (r.error) throw r.error // an empty form would replace the saved one
     let pipelines: { id: string; name: string }[] = []
     let people: { id: string; name: string }[] = []
     try {
@@ -87,7 +88,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     res.setHeader('Cache-Control', 'no-store')
     return res.status(200).json({
       access: ctx.access,
-      configs: configs.data || [],
+      configs: (configs.data || []).map(c => ({ ...c, handoff_assign_to: active.has(c.handoff_assign_to) ? c.handoff_assign_to : null })),
       instances: instances.data || [],
       ai_settings: ai.data || [],
       fields: ((fields.data || []) as { key: string; label: string; type: string }[]).filter(f => f.type !== 'file'),

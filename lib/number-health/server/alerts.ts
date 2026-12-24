@@ -45,6 +45,8 @@ export interface RaiseAlertInput {
   vars: Vars
   /** Extra data stored on the alert row (never shown raw). */
   details?: Record<string, unknown>
+  /** The cooldown holds only while the last alert of this kind carries these details (budget: month and amount). */
+  same?: Record<string, unknown>
   /** Skip the cooldown (tests / manual checks). */
   force?: boolean
 }
@@ -55,14 +57,15 @@ export async function raiseAlert(p: RaiseAlertInput): Promise<string[] | null> {
   try {
     if (!p.force) {
       const since = new Date(Date.now() - COOLDOWN_H[p.kind] * 3600_000).toISOString()
-      let q = db.from('number_health_alerts').select('id').eq('user_id', p.userId).eq('kind', p.kind).gte('created_at', since).limit(1)
+      let q = db.from('number_health_alerts').select('id, details').eq('user_id', p.userId).eq('kind', p.kind).gte('created_at', since).order('created_at', { ascending: false }).limit(1)
       q = p.instanceId ? q.eq('instance_id', p.instanceId) : q.is('instance_id', null)
       const { data, error } = await q
       if (error) {
         if (isMissingDbObject(error)) { warnMissingOnce('number_health_alerts (migration 130)', error); return null }
         throw new Error(error.message)
       }
-      if (data?.length) return null
+      const last = data?.[0]?.details as Record<string, unknown> | null | undefined
+      if (data?.length && Object.entries(p.same || {}).every(([k, v]) => last?.[k] === v)) return null
     }
 
     const settings = await loadSettings(p.userId)
@@ -80,7 +83,15 @@ export async function raiseAlert(p: RaiseAlertInput): Promise<string[] | null> {
       try {
         const audience = await teamAudience(p.userId, 'send_quality', p.instanceId)
         const ids = audience ? Array.from(audience.allowed) : []
-        if (ids.length) await db.from('notifications').insert(ids.map(id => ({ user_id: id, ...row })))
+        if (ids.length) {
+          // Each member reads it in their own language.
+          const { data: people } = await db.from('users').select('id, language').in('id', ids)
+          const langOf = new Map((people || []).map(u => [u.id as string, u.language as string | null]))
+          await db.from('notifications').insert(ids.map(id => {
+            const own = langOf.get(id) ? alertText(p.kind, normalizeEmailLang(langOf.get(id)), p.vars) : text
+            return { user_id: id, ...row, title: own.title, body: own.body }
+          }))
+        }
       } catch (e) { console.error('[number-health] team notification failed:', (e as Error)?.message) }
       channels.push('in_app')
     }
@@ -106,7 +117,7 @@ export async function raiseAlert(p: RaiseAlertInput): Promise<string[] | null> {
 
     await db.from('number_health_alerts').insert({
       user_id: p.userId, instance_id: p.instanceId || null, kind: p.kind, severity,
-      details: { vars: p.vars, ...(p.details || {}) }, channels,
+      details: { vars: p.vars, ...(p.details || {}), ...(p.same || {}) }, channels,
     })
     return channels
   } catch (e) {

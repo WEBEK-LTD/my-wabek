@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import { ArrowPathIcon, ClipboardDocumentIcon, Cog6ToothIcon } from '@heroicons/react/24/outline'
-import { Button, Field, Input, Modal, Select, Skeleton, Switch, Tabs } from '@/components/ui'
+import { Button, ConfirmDialog, Field, Input, Modal, Select, Skeleton, Switch, Tabs } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import { DEFAULT_JOURNEY_SETTINGS, type JourneyAccountSettings, type JourneySettings } from '@/lib/journeys/types'
 import messages from '@/locales/dashboard/journeys/builder'
@@ -32,6 +32,7 @@ export function JourneySettingsModal({ open, onClose, journeyId, settings, canEd
     onSuccess: d => { qc.setQueryData('journey-settings', d); toast.success(t('settings_saved')) },
     onError: (e: unknown) => { toast.error(errText(e)) },
   })
+  const [askSecret, setAskSecret] = useState(false)
   const num = (v: string, lo: number, hi: number) => Math.max(lo, Math.min(hi, parseInt(v) || 0))
   const dis = !canEdit
 
@@ -75,10 +76,12 @@ export function JourneySettingsModal({ open, onClose, journeyId, settings, canEd
               <div className="flex gap-2">
                 <Input readOnly value={acc.data.settings.webhook_secret} dir="ltr" className="font-mono text-xs" onFocus={e => e.currentTarget.select()} />
                 <Button size="icon" variant="secondary" icon={ClipboardDocumentIcon} aria-label={t('copy')} onClick={() => { navigator.clipboard?.writeText(acc.data!.settings.webhook_secret!); toast.success(t('copied')) }} />
-                {canEdit && <Button size="icon" variant="secondary" icon={ArrowPathIcon} aria-label={t('rotate_secret')} onClick={() => saveAccount.mutate({ rotate_secret: true })} />}
+                {canEdit && <Button size="icon" variant="secondary" icon={ArrowPathIcon} aria-label={t('rotate_secret')} onClick={() => setAskSecret(true)} />}
               </div>
             </Field>
           )}
+          <ConfirmDialog open={askSecret} onClose={() => setAskSecret(false)} destructive loading={saveAccount.isLoading} title={t('rotate_title')} description={t('rotate_desc')}
+            confirmLabel={t('rotate_secret')} cancelLabel={t('cancel')} onConfirm={() => saveAccount.mutate({ rotate_secret: true }, { onSettled: () => setAskSecret(false) })} />
         </div>
       )}
     </Modal>

@@ -26,7 +26,52 @@ export function parseHHMM(s: unknown): number | null {
   return h * 60 + m
 }
 
-/** Cleans a posted working-hours object; invalid / overlapping ranges are dropped. */
+/** End of a range in minutes from the start of its day: 18:00–02:00 closes at 26:00. Null when it is no range. */
+function rangeEnd(r: Partial<TimeRange> | null | undefined): number | null {
+  const a = parseHHMM(r?.start), b = parseHHMM(r?.end)
+  if (a === null || b === null || a === b || a === 1440) return null
+  return b > a ? b : b + 1440
+}
+
+export interface HoursProblem { day: Weekday; index: number; problem: 'time' | 'overlap' }
+
+/** What is wrong with typed working hours: a range without a length or an end, or one that starts inside the one before it. */
+export function hoursProblems(raw: unknown): HoursProblem[] {
+  const out: HoursProblem[] = []
+  for (const day of WEEKDAYS) {
+    const list = (raw as Record<string, unknown> | null)?.[day]
+    if (!Array.isArray(list)) continue
+    const ends = list.map(r => rangeEnd(r as TimeRange))
+    list.forEach((r, index) => {
+      if (ends[index] === null) { out.push({ day, index, problem: 'time' }); return }
+      const start = parseHHMM((r as TimeRange).start)!
+      if (list.some((o, j) => {
+        if (j === index || ends[j] === null) return false
+        const from = parseHHMM((o as TimeRange).start)!
+        return (from < start || (from === start && j < index)) && start < ends[j]!
+      })) out.push({ day, index, problem: 'overlap' })
+    })
+  }
+  return out
+}
+
+/** The range to propose after the last one of a day (null = the day is full). */
+export function nextRange(list: TimeRange[]): TimeRange | null {
+  const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+  if (!list.length) return { start: '09:00', end: '17:00' }
+  const last = Math.max(...list.map(r => rangeEnd(r) ?? 0))
+  if (last > 1440 - 15) return null
+  const start = Math.min(last + 60, 1440 - 15)
+  return { start: hhmm(start), end: start + 240 >= 1440 ? '00:00' : hhmm(start + 240) }
+}
+
+/** False when a day holds a range that says nothing (start and end alike, or an empty time). */
+export function hoursComplete(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false
+  return WEEKDAYS.every(d => { const list = (raw as Record<string, unknown>)[d]; return !Array.isArray(list) || list.every(r => rangeEnd(r as TimeRange) !== null) })
+}
+
+/** Cleans a posted working-hours object; invalid / overlapping ranges are dropped. A range may end after midnight. */
 export function sanitizeWorkingHours(raw: unknown): WorkingHours {
   const out: WorkingHours = {}
   if (!raw || typeof raw !== 'object') return out
@@ -35,16 +80,32 @@ export function sanitizeWorkingHours(raw: unknown): WorkingHours {
     if (!Array.isArray(list)) continue
     const ranges = list
       .map(r => ({ start: (r as TimeRange)?.start, end: (r as TimeRange)?.end }))
-      .filter(r => { const a = parseHHMM(r.start), b = parseHHMM(r.end); return a !== null && b !== null && b > a })
+      .filter(r => rangeEnd(r) !== null)
       .sort((a, b) => parseHHMM(a.start)! - parseHHMM(b.start)!)
       .slice(0, 6)
     const merged: TimeRange[] = []
     for (const r of ranges) {
       const last = merged[merged.length - 1]
-      if (last && parseHHMM(r.start)! < parseHHMM(last.end)!) continue
+      if (last && parseHHMM(r.start)! < rangeEnd(last)!) continue
       merged.push({ start: r.start as string, end: r.end as string })
     }
     if (merged.length) out[day] = merged
+  }
+  return out
+}
+
+/** Opening ranges that touch a day, in minutes from its midnight: the end of the night before starts below 0. */
+export function rangesOn(wh: WorkingHours, dateKey: string): { from: number; to: number }[] {
+  const of = (key: string, shift: number) => (wh[weekdayOf(key)] || []).flatMap(r => {
+    const end = rangeEnd(r)
+    return end === null ? [] : [{ from: parseHHMM(r.start)! + shift, to: end + shift }]
+  })
+  const list = [...of(addDays(dateKey, -1), -1440).filter(r => r.to > 0), ...of(dateKey, 0)].sort((x, y) => x.from - y.from)
+  const out: { from: number; to: number }[] = []
+  for (const r of list) {
+    const last = out[out.length - 1]
+    if (last && r.from <= last.to) last.to = Math.max(last.to, r.to)
+    else out.push(r)
   }
   return out
 }
@@ -87,6 +148,12 @@ export function dateKeyIn(ms: number, tz: string): string {
   return `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`
 }
 
+/** "YYYY-MM-DD HH:MM" of an instant in `tz`. */
+export function localTimeIn(ms: number, tz: string): string {
+  const p = wallParts(ms, validTz(tz) ? tz : 'UTC')
+  return `${dateKeyIn(ms, tz)} ${String(p.h).padStart(2, '0')}:${String(p.mi).padStart(2, '0')}`
+}
+
 export function weekdayOf(dateKey: string): Weekday {
   const [y, m, d] = dateKey.split('-').map(Number)
   return WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]
@@ -110,8 +177,8 @@ export interface SlotInput {
   bufferBeforeMin?: number
   bufferAfterMin?: number
   intervalMin: number
-  /** Existing appointments (with their buffers already applied) and time off. */
-  busy: Interval[]
+  /** Existing appointments with their breaks (withBreaks) and time off. */
+  busy: Busy[]
   now: number
   minNoticeMin?: number
   /** Latest start allowed (ms), e.g. now + max_advance_days. */
@@ -120,25 +187,43 @@ export interface SlotInput {
 
 export const overlaps = (a: Interval, b: Interval) => a.start < b.end && b.start < a.end
 
+/** A taken time. `own` = the appointment itself, when start and end include the breaks around it. */
+export interface Busy extends Interval { own?: Interval }
+export interface Breaks { buffer_before_min?: number | null; buffer_after_min?: number | null }
+
+/** An appointment together with the breaks of its service. */
+export const withBreaks = (own: Interval, service: Breaks | null | undefined): Busy => ({
+  start: own.start - Math.max(0, service?.buffer_before_min || 0) * 60_000,
+  end: own.end + Math.max(0, service?.buffer_after_min || 0) * 60_000,
+  own,
+})
+
+/**
+ * The one rule for "is this time free": between two appointments there is room
+ * for the break after the first and the break before the second. Without
+ * `breaks` (staff chose the time by hand) only the appointments themselves count.
+ */
+export function isFree(own: Interval, service: Breaks | null | undefined, busy: Busy[], breaks = true): boolean {
+  const block = breaks ? withBreaks(own, service) : own
+  return !busy.some(b => overlaps(block, breaks ? b : b.own || b))
+}
+
 /** Free start times (ms) on `dateKey` for one staff member. */
 export function computeSlots(p: SlotInput): number[] {
-  const ranges = p.workingHours[weekdayOf(p.dateKey)] || []
+  const [dayStart, dayEnd] = [wallToUtc(p.dateKey, 0, p.tz), wallToUtc(p.dateKey, 1440, p.tz)]
   const step = Math.max(5, Math.round(p.intervalMin)) * 60_000
   const dur = Math.max(5, Math.round(p.durationMin)) * 60_000
-  const before = Math.max(0, p.bufferBeforeMin || 0) * 60_000
-  const after = Math.max(0, p.bufferAfterMin || 0) * 60_000
+  const breaks = { buffer_before_min: p.bufferBeforeMin, buffer_after_min: p.bufferAfterMin }
   const earliest = p.now + Math.max(0, p.minNoticeMin || 0) * 60_000
   const out: number[] = []
-  for (const r of ranges) {
-    const a = parseHHMM(r.start), b = parseHHMM(r.end)
-    if (a === null || b === null) continue
-    const open = wallToUtc(p.dateKey, a, p.tz)
-    const close = wallToUtc(p.dateKey, b, p.tz)
-    for (let s = open; s + dur <= close; s += step) {
+  for (const r of rangesOn(p.workingHours, p.dateKey)) {
+    const open = wallToUtc(p.dateKey, r.from, p.tz)
+    const close = wallToUtc(p.dateKey, r.to, p.tz)
+    for (let s = open; s + dur <= close && s < dayEnd; s += step) {
+      if (s < dayStart) continue // belongs to the evening before
       if (s < earliest) continue
       if (p.latestStart !== undefined && s > p.latestStart) continue
-      const block = { start: s - before, end: s + dur + after }
-      if (p.busy.some(x => overlaps(block, x))) continue
+      if (!isFree({ start: s, end: s + dur }, breaks, p.busy)) continue
       out.push(s)
     }
   }
@@ -149,11 +234,7 @@ export function computeSlots(p: SlotInput): number[] {
 export function withinWorkingHours(startMs: number, durationMin: number, wh: WorkingHours, tz: string): boolean {
   const key = dateKeyIn(startMs, tz)
   const end = startMs + durationMin * 60_000
-  return (wh[weekdayOf(key)] || []).some(r => {
-    const a = parseHHMM(r.start), b = parseHHMM(r.end)
-    if (a === null || b === null) return false
-    return startMs >= wallToUtc(key, a, tz) && end <= wallToUtc(key, b, tz)
-  })
+  return rangesOn(wh, key).some(r => startMs >= wallToUtc(key, r.from, tz) && end <= wallToUtc(key, r.to, tz))
 }
 
 // ── No-show risk (roadmap #108 lite) ──────────────────────────────────────────
@@ -192,25 +273,26 @@ export function noShowRisk(i: RiskInput): { score: number; reasons: string[] } {
   return { score: Math.max(0, Math.min(100, Math.round(s))), reasons }
 }
 
-export const riskLevel = (score: number): 'low' | 'medium' | 'high' => (score >= 60 ? 'high' : score >= 35 ? 'medium' : 'low')
+/** `high` = the score the account counts as high risk (settings.no_show_threshold). */
+export const riskLevel = (score: number, high = 60): 'low' | 'medium' | 'high' => (score >= high ? 'high' : score >= 35 ? 'medium' : 'low')
 
 // ── Reminders ─────────────────────────────────────────────────────────────────
 
 /**
  * Reminder offsets (minutes before the start) that are due now and not yet
- * sent. Offsets already passed when the appointment was booked are skipped
- * (the booking confirmation covers them); when several are overdue (cron
- * outage) only the closest one is sent.
+ * sent, the closest first. Offsets already passed when the appointment was
+ * booked or moved (`createdAt`) are skipped: that message covers them. When
+ * several are due at once (a new setting, an outage) one message is sent for
+ * all of them.
  */
 export function dueReminders(p: { startsAt: number; createdAt: number; offsets: number[]; sent: number[]; now: number }): number[] {
   if (p.now >= p.startsAt) return []
-  const due = p.offsets
+  return p.offsets
     .filter(o => o > 0 && !p.sent.includes(o))
     .filter(o => p.now >= p.startsAt - o * 60_000)
     // Skip offsets that were already passed when the appointment was booked.
     .filter(o => p.createdAt < p.startsAt - o * 60_000)
     .sort((a, b) => a - b)
-  return due.length ? [due[0]] : []
 }
 
 // ── Deposits ──────────────────────────────────────────────────────────────────
@@ -255,18 +337,25 @@ const KW: Record<'yes' | 'no' | 'cancel' | 'reschedule' | 'confirm', string[]> =
   cancel: ['cancel', 'الغاء', 'إلغاء', 'الغاء الموعد', 'annuler', 'iptal'],
   reschedule: ['reschedule', 'change', 'تغيير', 'تأجيل', 'تعديل', 'reporter', 'modifier', 'ertele', 'değiştir'],
 }
+/** For comparing words: Turkish "İptal" and "iptal" are the same. */
+export const foldWord = (s: string) => s.trim().replace(/\u0130/g, 'i').toLowerCase().replace(/\u0307/g, '')
+
 export function keywordOf(text: unknown): keyof typeof KW | null {
   if (typeof text !== 'string') return null
-  const t = text.trim().toLowerCase().replace(/[.!؟?]+$/, '')
+  const t = foldWord(text).replace(/[.!؟?،,]+$/, '')
   for (const k of Object.keys(KW) as (keyof typeof KW)[]) if (KW[k].includes(t)) return k
   return null
 }
 
+/** Keywords typed in one field: separated by a comma (Latin or Arabic), semicolon or new line. */
+export const splitKeywords = (raw: unknown): string[] =>
+  Array.from(new Set((Array.isArray(raw) ? raw : [raw]).flatMap(x => (typeof x === 'string' ? x.split(/[,،;؛\n]/) : [])).map(foldWord).filter(Boolean)))
+
 /** Whether `text` starts the WhatsApp booking flow for one of the account's keywords. */
 export function matchesKeyword(text: unknown, keywords: string[]): boolean {
   if (typeof text !== 'string') return false
-  const t = text.trim().toLowerCase()
-  return !!t && keywords.some(k => k && t === k.trim().toLowerCase())
+  const t = foldWord(text)
+  return !!t && splitKeywords(keywords).includes(t)
 }
 
 // ── Queue ─────────────────────────────────────────────────────────────────────
@@ -305,17 +394,17 @@ export interface GEvent {
 /** Pure: Google events → busy blocks + changes to WABEK appointments. Unit-tested. */
 export function planGoogleSync(events: GEvent[], tz: string): {
   busy: { start: string; end: string; external_id: string }[]
-  moved: { appointmentId: string; start: string; end: string }[]
-  deleted: string[]
+  moved: { appointmentId: string; eventId: string; start: string; end: string }[]
+  deleted: { appointmentId: string; eventId: string }[]
 } {
   const busy: { start: string; end: string; external_id: string }[] = []
-  const moved: { appointmentId: string; start: string; end: string }[] = []
-  const deleted: string[] = []
+  const moved: { appointmentId: string; eventId: string; start: string; end: string }[] = []
+  const deleted: { appointmentId: string; eventId: string }[] = []
   for (const ev of events) {
     const ours = ev.extendedProperties?.private?.wabek_appointment_id
     if (ours) {
-      if (ev.status === 'cancelled') deleted.push(ours)
-      else if (ev.start?.dateTime && ev.end?.dateTime) moved.push({ appointmentId: ours, start: new Date(ev.start.dateTime).toISOString(), end: new Date(ev.end.dateTime).toISOString() })
+      if (ev.status === 'cancelled') deleted.push({ appointmentId: ours, eventId: ev.id })
+      else if (ev.start?.dateTime && ev.end?.dateTime) moved.push({ appointmentId: ours, eventId: ev.id, start: new Date(ev.start.dateTime).toISOString(), end: new Date(ev.end.dateTime).toISOString() })
       continue
     }
     if (ev.status === 'cancelled' || ev.transparency === 'transparent') continue

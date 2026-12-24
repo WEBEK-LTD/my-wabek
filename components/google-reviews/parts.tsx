@@ -5,8 +5,8 @@ import axios from 'axios'
 import toast from 'react-hot-toast'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
 import {
-  ArrowTopRightOnSquareIcon, BellAlertIcon, BookmarkIcon, ChatBubbleLeftRightIcon, CheckCircleIcon, Cog6ToothIcon,
-  ExclamationTriangleIcon, LifebuoyIcon, MapPinIcon, PencilSquareIcon, PlusIcon, StarIcon, TicketIcon, TrashIcon, LinkIcon,
+  ArrowPathIcon, ArrowTopRightOnSquareIcon, BellAlertIcon, BookmarkIcon, ChatBubbleLeftRightIcon, CheckCircleIcon, Cog6ToothIcon,
+  ExclamationTriangleIcon, LifebuoyIcon, MapPinIcon, PencilSquareIcon, PlusIcon, StarIcon, TicketIcon, TrashIcon, LinkIcon, LinkSlashIcon,
 } from '@heroicons/react/24/outline'
 import { Avatar, Badge, Button, Card, ConfirmDialog, Dropdown, EmptyState, Field, Input, Modal, ProgressBar, Select, Skeleton, Switch, Textarea, Tooltip, cn } from '@/components/ui'
 import { SectionHeader, Stars } from '@/components/growth/shared'
@@ -22,7 +22,7 @@ export interface GReview {
 export interface GConnection {
   google_email: string | null; account_name: string | null; location_name: string | null; location_title: string | null; location_address: string | null
   review_url: string | null; maps_url: string | null; alerts_enabled: boolean; negative_threshold: number; auto_ticket: boolean
-  total_review_count: number | null; average_rating: number | null; last_synced_at: string | null; last_sync_error: string | null; connected_at: string | null
+  total_review_count: number | null; average_rating: number | null; last_synced_at: string | null; last_sync_error: string | null; connected_at: string | null; importing: boolean
 }
 export interface GTemplate { id: string; name: string; body: string }
 export interface GStats { total: number; average: number | null; byStar: Record<string, number>; replied: number; responseRate: number | null; unanswered: number; newThisMonth: number; negative: number }
@@ -30,6 +30,8 @@ export interface GSummary { available: boolean; requests_sent: number; requests_
 
 export const QK = 'google-reviews'
 const errCode = (e: unknown) => (e as { response?: { data?: { code?: string } } })?.response?.data?.code
+/** Google has to be connected (again) first. */
+export const needsGoogle = (code?: string) => code === 'google_auth' || code === 'not_connected'
 
 /* ── Connect ─────────────────────────────────────────────────────────────── */
 
@@ -105,7 +107,9 @@ export function ConnectCard({ configured, canEdit }: { configured: boolean; canE
 
 interface Loc { account: string; account_label: string; name: string; title: string; address: string | null }
 
-export function LocationPicker({ email, current, canEdit, onCancel }: { email: string | null; current?: string | null; canEdit: boolean; onCancel?: () => void }) {
+export function LocationPicker({ email, current, canEdit, onCancel, onReconnect, onDisconnect }: {
+  email: string | null; current?: string | null; canEdit: boolean; onCancel?: () => void; onReconnect: () => void; onDisconnect: () => void
+}) {
   const { t } = useT(messages)
   const qc = useQueryClient()
   const { data, isLoading, error, refetch } = useQuery<{ locations: Loc[] }>('google-reviews-locations', () => axios.get('/api/google-reviews/locations').then(r => r.data), { retry: false, staleTime: 60_000 })
@@ -113,7 +117,7 @@ export function LocationPicker({ email, current, canEdit, onCancel }: { email: s
   useEffect(() => { if (!chosen && data?.locations?.length) setChosen(current && data.locations.some(l => l.name === current) ? current : data.locations[0].name) }, [data, current, chosen])
   const save = useMutation((l: Loc) => axios.post('/api/google-reviews/locations', { account: l.account, location: l.name }), {
     onSuccess: () => { toast.success(t('pick_saved')); qc.invalidateQueries(QK); onCancel?.() },
-    onError: () => void toast.error(t('pick_failed')),
+    onError: e => void toast.error(needsGoogle(errCode(e)) ? t('err_google_auth') : t('pick_save_failed')),
   })
   const pick = data?.locations.find(l => l.name === chosen)
   return (
@@ -124,7 +128,7 @@ export function LocationPicker({ email, current, canEdit, onCancel }: { email: s
           <div className="flex flex-col gap-3" aria-label={t('pick_loading')}><Skeleton className="h-16 rounded-card" /><Skeleton className="h-16 rounded-card" /></div>
         ) : error ? (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-danger/30 bg-danger-bg px-4 py-3 text-sm text-danger">
-            <span className="flex items-center gap-2"><ExclamationTriangleIcon className="h-5 w-5 shrink-0" aria-hidden="true" />{errCode(error) === 'google_auth' ? t('err_google_auth') : t('pick_failed')}</span>
+            <span className="flex items-center gap-2"><ExclamationTriangleIcon className="h-5 w-5 shrink-0" aria-hidden="true" />{needsGoogle(errCode(error)) ? t('err_google_auth') : t('pick_failed')}</span>
             <Button size="sm" variant="secondary" onClick={() => refetch()}>{t('retry')}</Button>
           </div>
         ) : !data?.locations.length ? (
@@ -150,6 +154,12 @@ export function LocationPicker({ email, current, canEdit, onCancel }: { email: s
             </div>
           </fieldset>
         )}
+        {canEdit && !isLoading && (
+          <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-line-soft pt-4">
+            <Button size="sm" variant="secondary" icon={ArrowPathIcon} onClick={onReconnect}>{t('other_account')}</Button>
+            <Button size="sm" variant="ghost" icon={LinkSlashIcon} onClick={onDisconnect}>{t('disconnect')}</Button>
+          </div>
+        )}
       </div>
     </Card>
   )
@@ -168,13 +178,18 @@ export function ReviewItem({ r, conn, templates, canEdit }: { r: GReview; conn: 
   const name = r.is_anonymous || !r.reviewer_name ? t('anonymous') : r.reviewer_name
   const edited = !!r.review_updated_at && !!r.review_created_at && Date.parse(r.review_updated_at) - Date.parse(r.review_created_at) > 60_000
 
+  const refused = (e: unknown) => {
+    const code = errCode(e)
+    toast.error(code === 'review_gone' ? t('review_gone') : needsGoogle(code) ? t('err_google_auth') : t('reply_failed'))
+    if (code === 'review_gone') { setEditing(false); setConfirmDel(false); qc.invalidateQueries(QK) }
+  }
   const publish = useMutation(() => axios.post('/api/google-reviews/reply', { id: r.id, comment: text.trim() }), {
     onSuccess: () => { toast.success(t('reply_published')); setEditing(false); qc.invalidateQueries(QK) },
-    onError: () => void toast.error(t('reply_failed')),
+    onError: refused,
   })
   const remove = useMutation(() => axios.delete('/api/google-reviews/reply', { params: { id: r.id } }), {
     onSuccess: () => { toast.success(t('reply_deleted')); setConfirmDel(false); qc.invalidateQueries(QK) },
-    onError: () => void toast.error(t('reply_failed')),
+    onError: refused,
   })
   const open = (initial: string) => { setText(initial); setEditing(true); setTimeout(() => areaRef.current?.focus(), 0) }
   const insert = (tpl: GTemplate) => {

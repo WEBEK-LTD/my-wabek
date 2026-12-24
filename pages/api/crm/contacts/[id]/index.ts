@@ -5,7 +5,7 @@ import { FIELD_KEY_RE, isLifecycleStage, isUuidLike, normalizeFieldValue } from 
 import { contactDeals } from '@/lib/crm/contact-deals'
 import { loadScoreRules, rescoreContact } from '@/lib/crm/score'
 import { accountPeople, crmDbError, isAccountPerson, ownContact, requireCrm, setLifecycle, str } from '@/lib/crm/server'
-import { outOfScope } from '@/lib/governance/scope'
+import { applyAccess, messageFilter, recordAccess, recordVisible } from '@/lib/governance/scope'
 import { auditChange } from '@/lib/governance/audit'
 
 /**
@@ -21,7 +21,7 @@ const patchSchema = z.object({
   fields: z.record(z.union([z.string().max(1000), z.number(), z.null()])).optional(),
   name: z.string().max(200).nullable().optional(),
   email: z.string().email().max(254).nullable().optional().or(z.literal('')),
-  tags: z.array(z.string().max(100)).max(50).optional(),
+  tags: z.array(z.string().max(100)).max(100).optional(),
 })
 
 const HOUR = 3600_000
@@ -32,8 +32,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!ctx) return
   const { db, ownerId } = ctx
   const id = str(req.query.id)
-  if (await outOfScope(ctx.user, 'contact', id)) return res.status(404).json({ error: 'Contact not found', code: 'not_found' })
   if (!isUuidLike(id)) return res.status(404).json({ error: 'Contact not found' })
+  const access = await recordAccess(ctx.user)
+  if (!(await recordVisible(access, 'contact', id))) return res.status(404).json({ error: 'Contact not found', code: 'not_found' })
 
   let contact: Record<string, any> | null // eslint-disable-line @typescript-eslint/no-explicit-any
   try {
@@ -45,17 +46,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (req.method === 'GET') {
     try {
-      const own = () => db.from('messages').select('id', { count: 'exact', head: true }).eq('user_id', ownerId).eq('contact_id', id)
+      const threads = await messageFilter(access, id) || (<Q>(q: Q) => q)
+      const own = () => threads(db.from('messages').select('id', { count: 'exact', head: true }).eq('user_id', ownerId).eq('contact_id', id))
       const [fields, people, total, outbound, latest, tasks, history, deals, pinned] = await Promise.all([
         db.from('crm_field_definitions').select('*').eq('user_id', ownerId).order('position').order('created_at'),
         accountPeople(db, ownerId),
         own(),
         own().eq('direction', 'outbound'),
-        db.from('messages').select('created_at').eq('user_id', ownerId).eq('contact_id', id).order('created_at', { ascending: false }).limit(1),
-        db.from('crm_tasks').select('*').eq('user_id', ownerId).eq('contact_id', id).eq('status', 'open').order('due_at', { ascending: true, nullsFirst: false }).limit(20),
+        threads(db.from('messages').select('created_at').eq('user_id', ownerId).eq('contact_id', id)).order('created_at', { ascending: false }).limit(1),
+        applyAccess(db.from('crm_tasks').select('*').eq('user_id', ownerId).eq('contact_id', id).eq('status', 'open'), access, 'task').order('due_at', { ascending: true, nullsFirst: false }).limit(20),
         db.from('crm_lifecycle_history').select('*').eq('user_id', ownerId).eq('contact_id', id).order('created_at', { ascending: false }).limit(20),
-        contactDeals(db, ownerId, id).catch(() => []),
-        db.from('crm_notes').select('*').eq('user_id', ownerId).eq('contact_id', id).eq('pinned', true).order('created_at', { ascending: false }).limit(5),
+        contactDeals(db, ownerId, id, access).catch(() => []),
+        db.from('crm_notes').select('*').eq('user_id', ownerId).eq('contact_id', id).eq('pinned', true).order('created_at', { ascending: false }).limit(50),
       ])
       for (const r of [fields, tasks, history, pinned]) if (r.error) return crmDbError(res, r.error, 'profile')
 
@@ -104,7 +106,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const patch: Record<string, unknown> = {}
   try {
     if (b.owner_id !== undefined) {
-      if (b.owner_id && !(await isAccountPerson(db, ownerId, b.owner_id))) return res.status(400).json({ error: 'Invalid owner', code: 'invalid_owner' })
+      if (b.owner_id && b.owner_id !== contact.owner_id && !(await isAccountPerson(db, ownerId, b.owner_id))) return res.status(400).json({ error: 'Invalid owner', code: 'invalid_owner' })
       patch.owner_id = b.owner_id
     }
     if (b.name !== undefined) patch.name = b.name ? b.name.trim() || null : null

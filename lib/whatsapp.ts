@@ -1,6 +1,8 @@
-import axios from 'axios'
+import axios, { type AxiosRequestTransformer } from 'axios'
 import { createHmac } from 'crypto'
 import { safeEqual } from './security'
+import { wellFormedJson } from './well-formed'
+import { maskPhone } from '@/lib/governance/privacy-logic'
 
 // ── Graph API version: ONE place for the whole app ──────────────────────────
 // Every Graph call (messages, media, templates, OAuth, catalog) uses this.
@@ -53,6 +55,7 @@ const waAxios = (accessToken: string) =>
       Authorization: `Bearer ${accessToken}`,
       'Content-Type': 'application/json',
     },
+    transformRequest: ([] as AxiosRequestTransformer[]).concat(axios.defaults.transformRequest || [], body => (typeof body === 'string' ? wellFormedJson(body) : body)),
   })
 
 export async function sendTextMessage({
@@ -64,7 +67,7 @@ export async function sendTextMessage({
 }: SendTextMessageParams): Promise<WAMessage> {
   const client = waAxios(accessToken)
   const url = `/${phoneNumberId}/messages`
-  console.log(`[whatsapp] sendTextMessage phone_number_id=${phoneNumberId} to=${formatPhone(to)}`)
+  console.log(`[whatsapp] sendTextMessage phone_number_id=${phoneNumberId} to=${maskPhone(to)}`)
   try {
     const { data } = await client.post(url, {
       messaging_product: 'whatsapp',
@@ -78,6 +81,41 @@ export async function sendTextMessage({
     console.error(`[whatsapp] sendTextMessage FAILED status=${err?.response?.status} body=`, JSON.stringify(err?.response?.data))
     throw err
   }
+}
+
+/**
+ * A text value for a template variable. Meta refuses line breaks, tabs, more
+ * than four spaces in a row and empty values: lines are joined with " - " (a
+ * space after punctuation), an empty value becomes "-", a text over `max`
+ * characters ends at a word.
+ */
+export function cleanTemplateText(value: unknown, max = 1024): string {
+  let out = ''
+  for (const raw of String(value ?? '').split(/[\r\n\u2028\u2029]+/)) {
+    const line = raw.replace(/\t+/g, ' ').replace(/ {5,}/g, ' ').trim()
+    if (line) out += out ? `${/[.,:;!?…،؛؟]$/.test(out) ? ' ' : ' - '}${line.replace(/^[-•*]\s+/, '')}` : line
+  }
+  if (out.length > max) {
+    const cut = out.slice(0, max - 1)
+    const space = cut.lastIndexOf(' ')
+    out = `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\uD800-\uDBFF]$/, '')}…`
+  }
+  return out || '-'
+}
+
+// Meta's limits for one text value; a button's value is part of a link or a code and is never reworded.
+const TEMPLATE_TEXT_MAX: Record<string, number> = { header: 60, body: 1024 }
+
+/** Every text value of a template in a form Meta accepts. Media, currency, date, payload and coupon values stay as they are. */
+function cleanTemplateComponents(components: unknown[]): unknown[] {
+  return (components as { type?: string; parameters?: { type?: string; text?: unknown }[] }[]).map(c => {
+    if (!Array.isArray(c?.parameters)) return c
+    const max = TEMPLATE_TEXT_MAX[String(c.type).toLowerCase()]
+    return {
+      ...c,
+      parameters: c.parameters.map(p => (p?.type !== 'text' ? p : { ...p, text: max ? cleanTemplateText(p.text, max) : String(p.text ?? '').replace(/[\r\n\t]+/g, '') })),
+    }
+  })
 }
 
 export async function sendTemplateMessage({
@@ -96,7 +134,7 @@ export async function sendTemplateMessage({
     template: {
       name: templateName,
       language: { code: languageCode },
-      components,
+      components: cleanTemplateComponents(components),
     },
   })
   return data
@@ -178,14 +216,21 @@ export async function fetchInboundMedia(
   }
 }
 
+export interface PhoneNumberInfo { display_phone_number?: string; verified_name?: string; status?: string }
+
 export async function getPhoneNumberInfo(
   phoneNumberId: string,
   accessToken: string
-): Promise<Record<string, unknown>> {
+): Promise<PhoneNumberInfo> {
   const client = waAxios(accessToken)
-  // Only long-standing fields: a field Meta drops in a newer Graph version fails the whole check.
-  const { data } = await client.get(`/${phoneNumberId}?fields=display_phone_number,verified_name`)
-  return data
+  const read = async (fields: string) => (await client.get(`/${phoneNumberId}?fields=${fields}`, { timeout: 8000 })).data as PhoneNumberInfo
+  try {
+    return await read('display_phone_number,verified_name,status')
+  } catch (e) {
+    // A field Meta drops in a newer Graph version fails the whole check: ask again for the long-standing ones only.
+    if ((e as { response?: { data?: { error?: { code?: number } } } })?.response?.data?.error?.code !== 100) throw e
+    return read('display_phone_number,verified_name')
+  }
 }
 
 /** Meta's own reason for a failed Graph call, safe to show to the account owner (never includes the token). */
@@ -206,13 +251,27 @@ export async function getBusinessProfile(
   return data
 }
 
+/**
+ * The templates of a WhatsApp Business Account: every page of Meta's list, up
+ * to 2,000 or 15 seconds (then `complete` is false). `name` narrows it down to
+ * the templates with that name.
+ */
 export async function getMessageTemplates(
   wabaId: string,
-  accessToken: string
-): Promise<{ data: unknown[] }> {
+  accessToken: string,
+  name?: string
+): Promise<{ data: unknown[]; complete: boolean }> {
   const client = waAxios(accessToken)
-  const { data } = await client.get(`/${wabaId}/message_templates`)
-  return data
+  const all: unknown[] = []
+  const end = Date.now() + 15_000
+  let after: string | undefined
+  for (let page = 0; page < 20 && Date.now() < end; page++) {
+    const { data } = await client.get(`/${wabaId}/message_templates`, { params: { limit: 100, name, after }, timeout: 10_000 })
+    all.push(...(data?.data || []))
+    after = data?.paging?.next ? data.paging.cursors?.after : undefined
+    if (!after) return { data: all, complete: true }
+  }
+  return { data: all, complete: false }
 }
 
 /** Platform keys (dashboard /admin/platform-keys, else env) — loaded lazily, server only. */
@@ -257,6 +316,22 @@ export async function verifyMetaSignature(rawBody: Buffer, header: unknown): Pro
   return 'invalid'
 }
 
+/** Shared contact cards, one per line: "Name: +20 100 …, +20 …". */
+function contactCardsText(cards: any): string | undefined {
+  if (!Array.isArray(cards)) return undefined
+  const line = (c: any) => {
+    const phones = (Array.isArray(c?.phones) ? c.phones : []).map((p: any) => p?.phone || (p?.wa_id ? `+${p.wa_id}` : '')).filter(Boolean)
+    return [c?.name?.formatted_name || c?.org?.company, phones.join(', ')].filter(Boolean).join(': ')
+  }
+  return cards.map(line).filter(Boolean).join('\n') || undefined
+}
+
+/** What the customer wrote under a file (a document without a text can repeat its file name). */
+function captionOf(m: any): string | undefined {
+  const file = m?.image || m?.video || m?.document
+  return file?.caption !== file?.filename ? file?.caption : undefined
+}
+
 export function parseWebhookPayload(body: unknown): {
   messages: WebhookMessage[]
   statuses: WebhookStatus[]
@@ -279,8 +354,11 @@ export function parseWebhookPayload(body: unknown): {
           messageId: msg.id,
           timestamp: msg.timestamp,
           type: msg.type,
-          // Button replies carry their title as the visible text.
-          text: msg.text?.body ?? msg.interactive?.button_reply?.title ?? msg.interactive?.list_reply?.title ?? msg.button?.text,
+          // Button replies carry their title as the visible text, files their caption.
+          text: msg.text?.body ?? msg.interactive?.button_reply?.title ?? msg.interactive?.list_reply?.title ?? msg.button?.text
+            ?? captionOf(msg) ?? contactCardsText(msg.contacts),
+          unsupportedKind: msg.unsupported?.type,
+          edit: msg.edit?.original_message_id ? { messageId: msg.edit.original_message_id, text: msg.edit.message?.text?.body ?? captionOf(msg.edit.message) } : undefined,
           image: msg.image,
           document: msg.document,
           audio: msg.audio,
@@ -321,6 +399,10 @@ export interface WebhookMessage {
   timestamp: string
   type: string
   text?: string
+  /** Type 'unsupported': what it is, when Meta says so. */
+  unsupportedKind?: string
+  /** Type 'edit': the new text of an earlier message. */
+  edit?: { messageId: string; text?: string }
   image?: unknown
   document?: unknown
   audio?: unknown
@@ -367,11 +449,13 @@ const PUBLIC_INSTANCE_FIELDS = [
   'id', 'user_id', 'name', 'display_name', 'phone_number', 'phone_number_id', 'waba_id',
   'status', 'instance_type', 'type', 'is_default', 'qr_code', 'webhook_url',
   'last_seen_at', 'battery_level', 'is_phone_connected', 'created_at', 'updated_at',
+  'offline_since', 'lost_notified_at', 'meta_status', 'meta_checked_at', 'registration_error', 'webhook_error',
 ] as const
 
 export function toPublicInstance(row: Record<string, unknown> | null | undefined): Record<string, unknown> | null {
   if (!row) return null
   const out: Record<string, unknown> = {}
   for (const k of PUBLIC_INSTANCE_FIELDS) if (k in row) out[k] = row[k]
+  if ('register_pin' in row) out.has_register_pin = !!row.register_pin
   return out
 }

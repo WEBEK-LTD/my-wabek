@@ -5,6 +5,7 @@ import { requireMemberAccess } from '@/lib/auth'
 import { v4 as uuidv4 } from 'uuid'
 import { checkPlanFeature } from '@/lib/middleware'
 import { automationFlowSchema as createSchema, normalizeAutomationTrigger } from '@/lib/automation-engine'
+import { withFormerNumbers } from '@/lib/number-removal'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireMemberAccess(req, res, 'automation')
@@ -17,7 +18,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       console.error('[automation] list error:', error.message)
       return res.status(500).json({ error: 'Failed to load flows' })
     }
-    return res.status(200).json({ flows: data })
+    return res.status(200).json({ flows: await withFormerNumbers(db, user.userId, data || []) })
   }
 
   if (req.method === 'POST') {

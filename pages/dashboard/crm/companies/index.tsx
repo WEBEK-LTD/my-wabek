@@ -15,7 +15,7 @@ import { ImportCsvModal } from '@/components/insights/ImportCsvModal'
 import { insErrorText, useAreaAccess, useInsT } from '@/components/insights/shared'
 import { errorBody } from '@/components/campaigns/shared'
 import { useT } from '@/lib/i18n-local'
-import { COMPANY_SIZES } from '@/lib/crm-companies/core'
+import { COMPANY_SIZES, importRowToCompany } from '@/lib/crm-companies/core'
 import dict from '@/locales/dashboard/insights/companies'
 
 export default function CompaniesPage() {
@@ -57,7 +57,7 @@ export default function CompaniesPage() {
     { key: 'size', header: t('col_size'), hideBelow: 'lg', cell: r => <span className="text-sm tabular text-body">{r.size ? t('employees', { v: r.size }) : '—'}</span> },
     { key: 'contacts', header: t('col_contacts'), align: 'end', cell: r => <span className="tabular text-sm">{fmtNumber(r.contacts_count || 0)}</span> },
     { key: 'deals', header: t('col_deals'), align: 'end', hideBelow: 'sm', cell: r => <span className="tabular text-sm">{fmtNumber(r.deals_count || 0)}</span> },
-    { key: 'owner', header: t('col_owner'), hideBelow: 'lg', cell: r => <PersonChip person={person(r.owner_id)} me={me} /> },
+    { key: 'owner', header: t('col_owner'), hideBelow: 'lg', cell: r => <PersonChip person={person(r.owner_id)} former={!!r.owner_id && people.length > 0} me={me} /> },
     { key: 'updated', header: t('col_updated'), hideBelow: 'lg', align: 'end', cell: r => <span className="text-xs text-muted">{fmtRelative(r.updated_at)}</span> },
   ]
 
@@ -88,7 +88,7 @@ export default function CompaniesPage() {
                 <div className="sm:w-40"><Select size="sm" aria-label={t('filter_size')} value={size} onChange={e => setSize(e.target.value)} options={[{ value: '', label: t('all_sizes') }, ...COMPANY_SIZES.map(s => ({ value: s, label: s }))]} /></div>
               </div>
               <span className="flex-1" />
-              <span className="text-xs tabular text-muted">{q.data && q.data.max > 0 ? t('usage', { n: fmtNumber(total), max: fmtNumber(q.data.max) }) : t('count', { n: fmtNumber(total) })}</span>
+              <span className="text-xs tabular text-muted">{q.data && q.data.max > 0 && !filtered ? t('usage', { n: fmtNumber(total), max: fmtNumber(q.data.max) }) : t('count', { n: fmtNumber(total) })}</span>
             </div>
             <Card padding="none">
               <DataTable columns={columns} rows={q.isLoading ? undefined : rows} loading={q.isLoading} rowKey={r => r.id} minWidth={0} skeletonRows={6}
@@ -106,8 +106,8 @@ export default function CompaniesPage() {
         )}
       </div>
       <CompanyForm open={formOpen} onClose={() => setFormOpen(false)} company={null} industries={q.data?.industries} onSaved={c => { qc.invalidateQueries('companies'); router.push(`/dashboard/crm/companies/${c.id}`) }} />
-      <ImportCsvModal open={importOpen} onClose={() => setImportOpen(false)} endpoint="/api/crm/companies/import" onDone={() => qc.invalidateQueries('companies')}
-        labels={{ title: t('import_title'), desc: t('import_desc'), pick: t('import_pick'), rows: n => t('import_rows', { n: fmtNumber(n) }), run: t('import_run'), cancel: t('cancel'), error: t('err_generic'),
+      <ImportCsvModal open={importOpen} onClose={() => setImportOpen(false)} endpoint="/api/crm/companies/import" toRow={importRowToCompany} onDone={() => qc.invalidateQueries('companies')}
+        labels={{ title: t('import_title'), desc: t('import_desc'), pick: t('import_pick'), rows: n => t('import_rows', { n: fmtNumber(n) }), run: t('import_run'), cancel: t('cancel'),
           done: r => t('import_done', { created: fmtNumber(r.created), updated: fmtNumber(r.updated), skipped: fmtNumber(r.skipped) }) }} />
     </DashboardLayout>
   )

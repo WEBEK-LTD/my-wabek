@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { isUuidLike, parseMentions } from '@/lib/crm/core'
 import { notifyMentions } from '@/lib/crm/notify'
 import { accountPeople, crmDbError, requireCrm, str } from '@/lib/crm/server'
+import { recordAccess, recordVisible } from '@/lib/governance/scope'
 
 /**
  * PATCH  /api/crm/notes/:id { body?, pinned? } — text: the author (or the
@@ -19,6 +20,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { data: note, error } = await db.from('crm_notes').select('*').eq('id', id).eq('user_id', ownerId).maybeSingle()
   if (error) return crmDbError(res, error, 'note load')
   if (!note) return res.status(404).json({ error: 'Note not found' })
+  // Open to whoever may open its customer or its deal.
+  const access = await recordAccess(ctx.user)
+  if (access.limited && !((note.contact_id && await recordVisible(access, 'contact', note.contact_id)) || (note.deal_id && await recordVisible(access, 'deal', note.deal_id)))) {
+    return res.status(404).json({ error: 'Note not found' })
+  }
   const isManager = !ctx.user.actualUserId || ctx.user.memberRole === 'admin'
   const isAuthor = note.author_id === ctx.actorId
 

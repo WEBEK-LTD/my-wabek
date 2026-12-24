@@ -18,7 +18,7 @@ const readDataUrl = (f: File) => new Promise<string>((resolve, reject) => {
   r.readAsDataURL(f)
 })
 
-export function ImageField({ label, value, onChange, disabled, hint }: { label: string; value: string; onChange: (url: string) => void; disabled?: boolean; hint?: string }) {
+export function ImageField({ label, value, onChange, disabled, hint, error }: { label: string; value: string; onChange: (url: string) => void; disabled?: boolean; hint?: string; error?: string }) {
   const { t } = useT(messages)
   const input = useRef<HTMLInputElement | null>(null)
   const [busy, setBusy] = useState(false)
@@ -41,7 +41,7 @@ export function ImageField({ label, value, onChange, disabled, hint }: { label: 
   }
 
   return (
-    <Field label={label} hint={hint || t('img_upload_hint')}>
+    <Field label={label} hint={hint || t('img_upload_hint')} error={error}>
       <div className="flex flex-col gap-2">
         <div className="flex items-center gap-3">
           {value
@@ -55,7 +55,7 @@ export function ImageField({ label, value, onChange, disabled, hint }: { label: 
           </div>
           <input ref={input} type="file" accept={TYPES.join(',')} className="hidden" disabled={disabled} onChange={e => upload(e.target.files?.[0])} />
         </div>
-        <Input value={value} disabled={disabled} dir="ltr" placeholder={`https://  (${t('img_or_url')})`} maxLength={2000} aria-label={label} onChange={e => onChange(e.target.value)} />
+        <Input value={value} invalid={!!error} disabled={disabled} dir="ltr" placeholder={`https://  (${t('img_or_url')})`} maxLength={2000} aria-label={label} onChange={e => onChange(e.target.value)} />
       </div>
     </Field>
   )

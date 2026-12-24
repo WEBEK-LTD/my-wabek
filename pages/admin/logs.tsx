@@ -55,8 +55,9 @@ export default function AdminLogsPage() {
   useEffect(() => () => clearTimeout(timer.current), [])
 
   const params: Record<string, string> = { mode, page: String(page), search: dSearch, action_filter: actionFilter }
-  if (dateFrom) params.date_from = dateFrom
-  if (dateTo) params.date_to = dateTo
+  // The days of the admin's own calendar, as moments.
+  if (dateFrom) params.date_from = new Date(`${dateFrom}T00:00:00`).toISOString()
+  if (dateTo) params.date_to = new Date(`${dateTo}T23:59:59.999`).toISOString()
   if (mode === 'user' && selectedUser) params.user_id = selectedUser.id
 
   const { data, isLoading, isError, refetch, isFetching } = useQuery<{ logs: AdminLog[]; total: number; actions: string[]; userSuggestions: PickedUser[] }>(
@@ -92,12 +93,12 @@ export default function AdminLogsPage() {
   const switchMode = (m: string) => { setMode(m as 'system' | 'user' | 'support'); setPage(1); setSelectedUser(null); setSearch(''); setDSearch('') }
 
   const cols: Column<AdminLog>[] = [
-    { key: 'time', header: t('time'), cell: l => <span className="tabular whitespace-nowrap font-mono text-xs text-muted" dir="ltr">{fmtDateTime(l.created_at)}</span> },
+    { key: 'time', header: t('time'), cell: l => <span className="tabular whitespace-nowrap text-xs text-muted">{fmtDateTime(l.created_at)}</span> },
     { key: 'action', header: t('action'), cell: l => <Badge tone={actionTone(l.action)} size="sm" title={l.action}>{label('action', l.action)}</Badge> },
     {
       key: 'user', header: t('user'),
       cell: l => l.users ? (
-        <div className="min-w-0"><p className="max-w-[160px] truncate text-xs font-medium text-ink">{l.users.name || '—'}</p><p dir="ltr" className="max-w-[160px] truncate text-start text-2xs text-muted">{l.users.email}</p></div>
+        <div className="min-w-0"><p className="max-w-[160px] truncate text-xs font-medium text-ink" dir="auto">{l.users.name || '—'}</p><p dir="ltr" className="max-w-[160px] truncate text-start text-2xs text-muted">{l.users.email}</p></div>
       ) : <span className="text-xs text-muted">{t('system')}</span>,
     },
     {
@@ -135,7 +136,7 @@ export default function AdminLogsPage() {
             ) : selectedUser ? (
               <div className="flex h-9 items-center gap-2 rounded-field border border-brand-teal/40 bg-chip/40 px-2.5">
                 <Avatar name={selectedUser.name || selectedUser.email} size="xs" />
-                <span className="min-w-0 flex-1 truncate text-sm text-ink">{selectedUser.name || selectedUser.email}</span>
+                <span className="min-w-0 flex-1 truncate text-sm text-ink" dir="auto">{selectedUser.name || selectedUser.email}</span>
                 <button type="button" className="text-muted hover:text-ink" aria-label={t('clearUser')} onClick={() => { setSelectedUser(null); setSearch(''); setDSearch('') }}><XMarkIcon className="h-4 w-4" /></button>
               </div>
             ) : (
@@ -150,7 +151,7 @@ export default function AdminLogsPage() {
                         <button type="button" className="flex w-full items-center gap-2.5 px-3 py-2.5 text-start hover:bg-surface-2"
                           onMouseDown={e => e.preventDefault()} onClick={() => { setSelectedUser(u); setSearch(''); setDSearch(''); setShowSuggest(false); setPage(1) }}>
                           <Avatar name={u.name || u.email} size="xs" />
-                          <span className="min-w-0"><span className="block truncate text-sm text-ink">{u.name || '—'}</span><span dir="ltr" className="block truncate text-start text-xs text-muted">{u.email}</span></span>
+                          <span className="min-w-0"><span className="block truncate text-sm text-ink" dir="auto">{u.name || '—'}</span><span dir="ltr" className="block truncate text-start text-xs text-muted">{u.email}</span></span>
                         </button>
                       </li>
                     ))}
@@ -195,7 +196,7 @@ export default function AdminLogsPage() {
         {detail && (
           <div className="space-y-5">
             <div className="grid grid-cols-2 gap-2.5">
-              <InfoTile label={t('time')} value={<span dir="ltr" className="tabular">{fmtDateTime(detail.created_at)}</span>} />
+              <InfoTile label={t('time')} value={<span className="tabular">{fmtDateTime(detail.created_at)}</span>} />
               <InfoTile label={t('action')} value={<span className="inline-flex flex-wrap items-center gap-1.5"><Badge tone={actionTone(detail.action)} size="sm">{label('action', detail.action)}</Badge><code dir="ltr" className="font-mono text-2xs text-muted">{detail.action}</code></span>} />
               <InfoTile label={t('user')} value={detail.users ? <span>{detail.users.name || '—'} <span dir="ltr" className="block text-xs text-muted">{detail.users.email}</span></span> : t('system')} />
               <InfoTile label="IP" value={<span dir="ltr" className="font-mono text-xs">{detail.ip_address || '—'}</span>} />

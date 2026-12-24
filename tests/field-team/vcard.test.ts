@@ -8,7 +8,7 @@ test('vCard has the required lines and CRLF endings', () => {
   assert.ok(v.endsWith('END:VCARD\r\n'))
   assert.match(v, /\r\nN:Harbi;Sara Al;;;\r\n/)
   assert.match(v, /\r\nTITLE:Sales\\, Riyadh\r\n/)
-  assert.match(v, /\r\nORG:Acme\; Co\r\n/)
+  assert.match(v, /\r\nORG:Acme\\; Co\r\n/)
   assert.match(v, /TEL;TYPE=WORK,VOICE:\+966500000001/)
   assert.match(v, /TEL;TYPE=CELL:\+966500000002/)
   assert.match(v, /X-SOCIALPROFILE;TYPE=whatsapp:https:\/\/wa\.me\/966500000002/)
@@ -28,7 +28,7 @@ test('long Arabic lines are folded at 75 octets without splitting a character', 
 })
 
 test('escaping and names', () => {
-  assert.equal(vEscape('a,b;c\\d\ne'), 'a\\,b\;c\\\\d\\ne')
+  assert.equal(vEscape('a,b;c\\d\ne'), 'a\\,b\\;c\\\\d\\ne')
   assert.deepEqual(splitName('Mohamed'), { given: 'Mohamed', family: '' })
   assert.equal(vcardFilename('سارة'), 'contact.vcf')
   assert.equal(vcardFilename('Émile Zola'), 'Emile-Zola.vcf')

@@ -5,9 +5,10 @@
 // the invisible direction marks WhatsApp adds. Pure — tested in tests/whitelabel-migrate.
 
 export interface ChatMessage { at: string; author: string; text: string } // `at`: local wall-clock "YYYY-MM-DDTHH:MM:SS"
-export interface ParsedChat { messages: ChatMessage[]; participants: { name: string; count: number }[]; order: 'dmy' | 'mdy' | 'ymd'; skipped: number }
+export interface ParsedChat { messages: ChatMessage[]; participants: { name: string; count: number }[]; order: 'dmy' | 'mdy' | 'ymd'; skipped: number; /** Older messages were left out. */ shortened: boolean }
 
-export const MAX_CHAT_MESSAGES = 20000
+/** The newest ones are kept. */
+export const MAX_CHAT_MESSAGES = 100000
 export const NOTE_MAX_CHARS = 4800 // crm_notes.body ≤ 5000
 export const MAX_CHAT_NOTES = 400
 
@@ -50,13 +51,12 @@ export function parseWhatsAppChat(text: string): ParsedChat {
     const author = r.rest.slice(0, sep).trim().slice(0, 120)
     const at = toIso(r, order)
     if (!at || !author) { last = null; skipped++; continue }
-    if (messages.length >= MAX_CHAT_MESSAGES) break
     last = { at, author, text: r.rest.slice(sep + 2) }
     messages.push(last)
     counts.set(author, (counts.get(author) || 0) + 1)
   }
   const participants = Array.from(counts, ([name, count]) => ({ name, count })).sort((x, y) => y.count - x.count)
-  return { messages, participants, order, skipped }
+  return { messages: messages.slice(-MAX_CHAT_MESSAGES), participants, order, skipped, shortened: messages.length > MAX_CHAT_MESSAGES }
 }
 
 function toIso(r: Raw, order: ParsedChat['order']): string | null {
@@ -114,4 +114,48 @@ export function chatToNotes(messages: ChatMessage[], opts: { offsetMin: number; 
   }
   flush()
   return notes.slice(-MAX_CHAT_NOTES)
+}
+
+/** The newest notes that fit in one request (the host takes about 6 MB). */
+export function newestNotes(notes: ChatNote[], maxBytes = 4_500_000): ChatNote[] {
+  const size = new TextEncoder()
+  let bytes = 0
+  let from = notes.length
+  while (from > 0) {
+    bytes += size.encode(JSON.stringify(notes[from - 1])).length + 1
+    if (bytes > maxBytes) break
+    from--
+  }
+  return notes.slice(from)
+}
+
+/** A note an earlier import of a chat made (`item`: its row in contact_import_items). */
+export interface EarlierNote { id: string; item: string; body: string; created_at: string; author_id: string | null; edited: boolean }
+export interface ChatPlan { add: Array<ChatNote & { replaces: EarlierNote[] }>; unchanged: number; replaced: number }
+
+const dayOf = (body: string) => body.split('\n', 1)[0].match(/\d{4}-\d{2}-\d{2}/)?.[0] || ''
+const linesOf = (body: string) => body.split('\n').slice(1).filter(l => l.trim())
+
+/**
+ * What a chat adds to the notes that earlier imports made on the contact. The
+ * same day of the same chat is not added twice: unchanged → left as it is; more
+ * messages since → the new notes take the place of the old ones. Notes somebody
+ * edited stay, and so do the notes of another chat with the same customer
+ * (no line in common).
+ */
+export function planChat(notes: ChatNote[], earlier: EarlierNote[]): ChatPlan {
+  const days = new Map<string, ChatNote[]>()
+  for (const n of notes) days.set(dayOf(n.body), [...(days.get(dayOf(n.body)) || []), n])
+  const plan: ChatPlan = { add: [], unchanged: 0, replaced: 0 }
+  Array.from(days).forEach(([day, fresh]) => {
+    const lines = new Set(fresh.flatMap(n => linesOf(n.body)))
+    const old = day ? earlier.filter(e => !e.edited && dayOf(e.body) === day && linesOf(e.body).some(l => lines.has(l))) : []
+    const key = (n: { body: string }, at: string) => `${Date.parse(at)}\n${linesOf(n.body).join('\n')}`
+    const have = old.map(e => key(e, e.created_at)).sort()
+    const want = fresh.map(n => key(n, n.at)).sort()
+    if (have.length === want.length && have.every((k, i) => k === want[i])) { plan.unchanged += fresh.length; return }
+    plan.replaced += old.length
+    fresh.forEach((n, i) => plan.add.push({ ...n, replaces: i ? [] : old }))
+  })
+  return plan
 }

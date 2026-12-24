@@ -15,10 +15,14 @@ import { isValidAssignee } from '@/lib/inbox-access'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import {
   validateDealInput, positionBetween, needsRenumber, diffDealActivities, statusChange, limitAllows,
-  defaultPipelineTemplate, cleanText, parseCurrency, parseColor, parseProbability, isUuid, type FieldError,
+  defaultPipelineTemplate, cleanText, parseCurrency, parseColor, parseProbability, isUuid, dealSums, type DealSum, type FieldError,
 } from './logic'
 import { getCrmLimits, getCrmUsage, crmApiAllowed } from './plan'
-import { applyScope, SCOPE_COLUMNS, type RecordScope } from '@/lib/governance/scope-logic'
+import { recycleBinDays } from '@/lib/governance/audit'
+import { runLimited, totalPastEnd } from '@/lib/contacts-query'
+import { accountTz, selectAll } from '@/lib/reports/server'
+import { addDays, isDay, startOfDayUtc } from '@/lib/reports/core/dates'
+import { FULL_ACCESS, applyAccess, recordVisible, type RecordAccess } from '@/lib/governance/scope'
 import {
   MAX_STAGES_PER_PIPELINE, DEAL_STATUSES,
   type CrmDeal, type CrmPipeline, type CrmStage, type CrmDealActivity, type CrmErrorCode, type DealStatus,
@@ -233,6 +237,14 @@ export async function updatePipeline(ownerId: string, id: string, body: Record<s
     const keptIds = new Set(stages.filter(s => s.id).map(s => s.id as string))
     const removed = existing.filter(s => !keptIds.has(s.id))
     const moves = (body.stage_moves && typeof body.stage_moves === 'object' ? body.stage_moves : {}) as Record<string, unknown>
+    // Where the deals of a removed stage go. The chosen stage can be removed in the same change: then its own choice counts.
+    const chosen = new Map<string, string>()
+    for (const r of removed) {
+      let to = moves[r.id]
+      for (let i = 0; i < removed.length && typeof to === 'string' && !keptIds.has(to); i++) to = moves[to]
+      if (typeof to === 'string' && keptIds.has(to)) chosen.set(r.id, to)
+      else if (moves[r.id]) throw invalid([{ field: 'stage_moves', code: 'invalid' }])
+    }
 
     // 1. Update kept stages, insert new ones (positions = list order).
     const finalIds: string[] = []
@@ -251,7 +263,7 @@ export async function updatePipeline(ownerId: string, id: string, body: Record<s
     }
     // 2. Move deals out of removed stages, then delete them.
     for (const r of removed) {
-      let target = typeof moves[r.id] === 'string' && finalIds.includes(moves[r.id] as string) ? moves[r.id] as string : null
+      let target = chosen.get(r.id) || null
       if (!target) {
         // nearest earlier kept stage by old position, else the first stage
         const earlier = existing.filter(s => s.position < r.position && keptIds.has(s.id)).sort((a, b) => b.position - a.position)[0]
@@ -287,21 +299,28 @@ export async function reorderPipelines(ownerId: string, ids: unknown): Promise<v
   }
 }
 
-/** Deletes a pipeline with its stages and deals. The last pipeline cannot be deleted. */
-export async function deletePipeline(ownerId: string, id: string): Promise<void> {
-  const p = await getPipeline(ownerId, id)
+/**
+ * Deletes a pipeline with its stages and deals, all or nothing. The deals go to
+ * the recycle bin when the plan has one. Refused for the last pipeline and,
+ * with `viewer` (what the caller may see), while deals in it are hidden from them.
+ */
+export async function deletePipeline(ownerId: string, id: string, opts: { actorId?: string; viewer?: RecordAccess } = {}): Promise<{ pipeline: CrmPipeline; deals: number }> {
+  const pipeline = await getPipeline(ownerId, id)
   const db = supabaseAdmin()
-  const { data: all, error } = await db.from('crm_pipelines').select('id, position').eq('user_id', ownerId).order('position')
+  const { count, error } = await db.from('crm_pipelines').select('id', { count: 'exact', head: true }).eq('user_id', ownerId)
   if (error) dbFail(error, 'load pipelines')
-  if ((all || []).length <= 1) throw new CrmError(409, 'last_stage', 'An account keeps at least one pipeline')
-  const { error: dErr } = await db.from('crm_deals').delete().eq('user_id', ownerId).eq('pipeline_id', id)
-  if (dErr) dbFail(dErr, 'delete the pipeline deals')
-  const { error: pErr } = await db.from('crm_pipelines').delete().eq('user_id', ownerId).eq('id', id)
-  if (pErr) dbFail(pErr, 'delete the pipeline')
-  if (p.is_default) {
-    const next = (all || []).find(x => x.id !== id)
-    if (next) await db.from('crm_pipelines').update({ is_default: true }).eq('id', next.id).eq('user_id', ownerId)
+  if ((count || 0) <= 1) throw new CrmError(409, 'last_stage', 'An account keeps at least one pipeline')
+  if (opts.viewer) {
+    const [all, seen] = await Promise.all([dealCounts(ownerId, 'pipeline_id', [id]), dealCounts(ownerId, 'pipeline_id', [id], opts.viewer)])
+    const hidden = all[id] - seen[id]
+    if (hidden > 0) throw new CrmError(403, 'hidden_deals', `This pipeline has ${hidden} deals you cannot see. Ask the account owner or a team admin to delete it.`, { hidden })
   }
+  const { data: deals, error: dErr } = await db.rpc('crm_delete_pipeline', {
+    p_user: ownerId, p_pipeline: id, p_by: opts.actorId || null, p_bin_days: await recycleBinDays(ownerId),
+  })
+  if (dErr) dbFail(dErr, 'delete the pipeline')
+  if (deals === null) throw new CrmError(404, 'not_found', 'Pipeline not found')
+  return { pipeline, deals: deals as number }
 }
 
 // ── People & contacts (display joins) ────────────────────────────────────────
@@ -336,6 +355,13 @@ async function attachRefs(db: Db, ownerId: string, deals: CrmDeal[]): Promise<Cr
 }
 
 // ── Deals ────────────────────────────────────────────────────────────────────
+/** Stage, owner and probability are functions on the row (migration 565). */
+const SORT_COLUMNS = {
+  position: 'position', created_at: 'created_at', updated_at: 'updated_at', value: 'value', expected_close_date: 'expected_close_date',
+  title: 'title', stage: 'stage_place', owner: 'owner_name', probability: 'win_probability',
+} as const
+export type DealSort = keyof typeof SORT_COLUMNS
+
 export interface DealFilters {
   pipeline_id?: string
   stage_id?: string
@@ -350,12 +376,11 @@ export interface DealFilters {
   close_to?: string
   limit?: number
   offset?: number
-  sort?: 'position' | 'created_at' | 'updated_at' | 'value' | 'expected_close_date'
+  sort?: DealSort
   order?: 'asc' | 'desc'
-  // crm/insights-b2b: company, branch filter ('none' = no branch) and the caller's branch scope (null = all)
+  // crm/insights-b2b: company, branch filter ('none' = no branch)
   company_id?: string
   branch?: string
-  branch_scope?: string[] | null
 }
 
 /** Parses list filters from a query string (unknown / invalid values ignored). */
@@ -369,22 +394,21 @@ export function parseDealFilters(q: Record<string, unknown>): DealFilters {
   if (isUuid(s('contact_id'))) f.contact_id = s('contact_id')
   if (isUuid(s('conversation_id'))) f.conversation_id = s('conversation_id')
   if (s('q')) f.q = s('q').slice(0, 100)
-  for (const k of ['created_from', 'created_to', 'close_from', 'close_to'] as const) if (/^\d{4}-\d{2}-\d{2}$/.test(s(k))) f[k] = s(k)
+  for (const k of ['created_from', 'created_to', 'close_from', 'close_to'] as const) if (isDay(s(k))) f[k] = s(k)
   const limit = parseInt(s('limit'), 10)
   if (Number.isFinite(limit)) f.limit = Math.min(Math.max(limit, 1), 500)
   const offset = parseInt(s('offset'), 10)
   if (Number.isFinite(offset) && offset >= 0) f.offset = offset
-  if (['position', 'created_at', 'updated_at', 'value', 'expected_close_date'].includes(s('sort'))) f.sort = s('sort') as DealFilters['sort']
+  if (Object.prototype.hasOwnProperty.call(SORT_COLUMNS, s('sort'))) f.sort = s('sort') as DealSort
   if (s('order') === 'asc' || s('order') === 'desc') f.order = s('order') as 'asc' | 'desc'
   if (isUuid(s('company_id'))) f.company_id = s('company_id')
   if (isUuid(s('branch')) || s('branch') === 'none') f.branch = s('branch')
   return f
 }
 
-export async function listDeals(ownerId: string, f: DealFilters, scope?: RecordScope | null): Promise<{ deals: CrmDeal[]; total: number }> {
-  const db = supabaseAdmin()
-  let q = db.from('crm_deals').select('*', { count: 'exact' }).eq('user_id', ownerId)
-  q = applyScope(q, scope, SCOPE_COLUMNS.deal) // governance #99 (no-op unless record scopes are on)
+/** The deals a filter names, among those the caller may see. Creation dates are days of the account's time zone (`tz`). */
+function filteredDeals(db: Db, ownerId: string, select: string, f: DealFilters, access: RecordAccess | null, tz: string) {
+  let q = applyAccess(db.from('crm_deals').select(select, { count: 'exact' }).eq('user_id', ownerId), access || FULL_ACCESS, 'deal')
   if (f.pipeline_id) q = q.eq('pipeline_id', f.pipeline_id)
   if (f.stage_id) q = q.eq('stage_id', f.stage_id)
   if (f.status && f.status !== 'all') q = q.eq('status', f.status)
@@ -393,20 +417,53 @@ export async function listDeals(ownerId: string, f: DealFilters, scope?: RecordS
   if (f.contact_id) q = q.eq('contact_id', f.contact_id)
   if (f.conversation_id) q = q.eq('conversation_id', f.conversation_id)
   if (f.q) q = q.ilike('title', `%${f.q.replace(/[%_\\]/g, m => '\\' + m)}%`)
-  if (f.created_from) q = q.gte('created_at', `${f.created_from}T00:00:00Z`)
-  if (f.created_to) q = q.lte('created_at', `${f.created_to}T23:59:59.999Z`)
+  if (f.created_from) q = q.gte('created_at', startOfDayUtc(f.created_from, tz))
+  if (f.created_to) q = q.lt('created_at', startOfDayUtc(addDays(f.created_to, 1), tz))
   if (f.close_from) q = q.gte('expected_close_date', f.close_from)
   if (f.close_to) q = q.lte('expected_close_date', f.close_to)
   if (f.company_id) q = q.eq('company_id', f.company_id)
-  q = applyBranch(q, f.branch_scope ?? null, f.branch ?? null)
+  return applyBranch(q, null, f.branch ?? null)
+}
+
+export interface DealList {
+  deals: CrmDeal[]
+  total: number
+  /** With `sums`: totals of all deals the filter names, not only of this page. */
+  sums?: DealSum[]
+  /** With `sums`: the pipeline holds no deal at all, whatever its status. */
+  no_deals?: boolean
+}
+
+/** `access`: the caller's record access and branches (without it: every deal of the account). */
+export async function listDeals(ownerId: string, f: DealFilters, access: RecordAccess | null = null, opts: { sums?: boolean } = {}): Promise<DealList> {
+  const db = supabaseAdmin()
+  const tz = f.created_from || f.created_to ? await accountTz(db, ownerId) : 'UTC'
+  let q = filteredDeals(db, ownerId, '*', f, access, tz)
   const sort = f.sort || 'position'
-  q = q.order(sort, { ascending: (f.order || (sort === 'position' || sort === 'expected_close_date' ? 'asc' : 'desc')) === 'asc', nullsFirst: false })
+  q = q.order(SORT_COLUMNS[sort], { ascending: (f.order || (sort === 'position' || sort === 'expected_close_date' ? 'asc' : 'desc')) === 'asc', nullsFirst: false })
   if (sort !== 'created_at') q = q.order('created_at', { ascending: false })
+  q = q.order('id')
   const limit = f.limit || 200
   const offset = f.offset || 0
   const { data, count, error } = await q.range(offset, offset + limit - 1)
-  if (error) dbFail(error, 'load deals')
-  return { deals: await attachRefs(db, ownerId, (data || []) as CrmDeal[]), total: count || 0 }
+  if (error && !totalPastEnd(error)) dbFail(error, 'load deals')
+  const rows = (data || []) as unknown as CrmDeal[]
+  const deals = await attachRefs(db, ownerId, rows)
+  const total = count ?? totalPastEnd(error) ?? 0
+  if (!opts.sums) return { deals, total }
+
+  // Everything the filter names is on this page: no second look.
+  const all = total <= rows.length ? rows
+    : await selectAll<CrmDeal>(filteredDeals(db, ownerId, 'id, stage_id, value, currency, probability, status', f, access, tz).order('id')).catch(e => dbFail(e, 'add up deals'))
+  const { data: stages, error: stagesErr } = await db.from('crm_stages').select('id, probability').eq('user_id', ownerId)
+  if (stagesErr) dbFail(stagesErr, 'load stages')
+  let noDeals = false
+  if (!total) {
+    const any = await filteredDeals(db, ownerId, 'id', { pipeline_id: f.pipeline_id }, access, tz).limit(1)
+    if (any.error) dbFail(any.error, 'load deals')
+    noDeals = !any.data?.length
+  }
+  return { deals, total, sums: dealSums(all, (stages || []) as Pick<CrmStage, 'id' | 'probability'>[]), no_deals: noDeals }
 }
 
 async function loadDealRow(db: Db, ownerId: string, id: string): Promise<CrmDeal> {
@@ -444,8 +501,8 @@ async function logActivities(db: Db, ownerId: string, dealId: string, actorId: s
   if (error) console.error('[crm] activity log failed:', error.message) // never fail the change itself
 }
 
-/** Validates references (stage ∈ pipeline, contact / conversation / member of this owner). */
-async function resolveRefs(db: Db, ownerId: string, v: { pipeline_id?: string; stage_id?: string; contact_id?: string | null; conversation_id?: string | null; owner_member_id?: string | null }, current?: CrmDeal) {
+/** Validates references (stage ∈ pipeline, contact / conversation / member of this owner; a newly linked customer must be open to the caller). */
+async function resolveRefs(db: Db, ownerId: string, v: { pipeline_id?: string; stage_id?: string; contact_id?: string | null; conversation_id?: string | null; owner_member_id?: string | null }, current?: CrmDeal, access?: RecordAccess | null) {
   const out: { pipeline_id: string; stage_id: string; contact_id?: string | null } = {
     pipeline_id: v.pipeline_id || current?.pipeline_id || '', stage_id: v.stage_id || current?.stage_id || '',
   }
@@ -469,11 +526,13 @@ async function resolveRefs(db: Db, ownerId: string, v: { pipeline_id?: string; s
   }
   if (v.contact_id) {
     const { data: c } = await db.from('contacts').select('id').eq('user_id', ownerId).eq('id', v.contact_id).maybeSingle()
-    if (!c) throw invalid([{ field: 'contact_id', code: 'invalid' }])
+    const hidden = access && v.contact_id !== current?.contact_id && !(await recordVisible(access, 'contact', v.contact_id))
+    if (!c || hidden) throw invalid([{ field: 'contact_id', code: 'invalid' }])
   }
   if (v.conversation_id) {
     const { data: conv } = await db.from('conversation_assignments').select('id, contact_id').eq('owner_id', ownerId).eq('id', v.conversation_id).maybeSingle()
-    if (!conv) throw invalid([{ field: 'conversation_id', code: 'invalid' }])
+    const hidden = access && v.conversation_id !== current?.conversation_id && !(await recordVisible(access, 'conversation', v.conversation_id))
+    if (!conv || hidden) throw invalid([{ field: 'conversation_id', code: 'invalid' }])
     if (v.contact_id === undefined && !current?.contact_id) out.contact_id = conv.contact_id
   }
   if (v.owner_member_id && !(await isValidAssignee(db, ownerId, v.owner_member_id))) throw invalid([{ field: 'owner_member_id', code: 'invalid' }])
@@ -485,13 +544,17 @@ async function bottomPosition(db: Db, ownerId: string, stageId: string): Promise
   return positionBetween((data?.[0] as { position?: number } | undefined)?.position ?? null, null)
 }
 
-export async function createDeal(ownerId: string, actorId: string | null, body: Record<string, unknown>, opts: { source?: string } = {}): Promise<CrmDeal> {
+/**
+ * `opts.access`: who creates it (dashboard / API callers). The branch comes
+ * from the customer, else from the creator (trigger set_row_branch, migration 408).
+ */
+export async function createDeal(ownerId: string, actorId: string | null, body: Record<string, unknown>, opts: { source?: string; access?: RecordAccess } = {}): Promise<CrmDeal> {
   const parsed = validateDealInput(body, false)
   if (!parsed.ok) throw invalid(parsed.errors)
   const v = parsed.values
   await assertOpenDealRoom(ownerId)
   const db = supabaseAdmin()
-  const refs = await resolveRefs(db, ownerId, v)
+  const refs = await resolveRefs(db, ownerId, v, undefined, opts.access)
   const row = {
     user_id: ownerId, pipeline_id: refs.pipeline_id, stage_id: refs.stage_id, title: v.title!,
     value: v.value ?? 0, currency: v.currency || refs.pipeline.currency || 'USD',
@@ -499,7 +562,7 @@ export async function createDeal(ownerId: string, actorId: string | null, body: 
     owner_member_id: v.owner_member_id === undefined ? actorId : v.owner_member_id,
     contact_id: v.contact_id ?? refs.contact_id ?? null, conversation_id: v.conversation_id ?? null,
     status: 'open', source: v.source || opts.source || 'manual', notes: v.notes ?? null,
-    position: await bottomPosition(db, ownerId, refs.stage_id), created_by: actorId,
+    position: await bottomPosition(db, ownerId, refs.stage_id), created_by: actorId || opts.access?.memberId || null,
   }
   if (row.owner_member_id && row.owner_member_id !== v.owner_member_id && !(await isValidAssignee(db, ownerId, row.owner_member_id))) row.owner_member_id = null
   const { data, error } = await db.from('crm_deals').insert(row).select('*').single()
@@ -518,7 +581,7 @@ export async function createDeal(ownerId: string, actorId: string | null, body: 
  * lost_reason). Writes one activity row per kind of change and fires the
  * deal.stage_changed / deal.won / deal.lost webhooks.
  */
-export async function updateDeal(ownerId: string, actorId: string | null, id: string, body: Record<string, unknown>): Promise<CrmDeal> {
+export async function updateDeal(ownerId: string, actorId: string | null, id: string, body: Record<string, unknown>, access: RecordAccess | null = null): Promise<CrmDeal> {
   const parsed = validateDealInput(body, true)
   if (!parsed.ok) throw invalid(parsed.errors)
   const v = parsed.values
@@ -539,13 +602,15 @@ export async function updateDeal(ownerId: string, actorId: string | null, id: st
 
   // References / move
   const moving = v.pipeline_id !== undefined || v.stage_id !== undefined
+  // A deal keeps the owner it has, also one who left the team since.
+  const newOwner = v.owner_member_id !== before.owner_member_id ? v.owner_member_id : undefined
   let pipeline: CrmPipeline | null = null
-  if (moving || v.contact_id || v.conversation_id || v.owner_member_id) {
+  if (moving || v.contact_id || v.conversation_id || newOwner) {
     const pipelineChanged = v.pipeline_id !== undefined && v.pipeline_id !== before.pipeline_id
     const refs = await resolveRefs(db, ownerId, {
       pipeline_id: v.pipeline_id, stage_id: v.stage_id ?? (pipelineChanged ? undefined : before.stage_id),
-      contact_id: v.contact_id, conversation_id: v.conversation_id, owner_member_id: v.owner_member_id,
-    }, pipelineChanged ? { ...before, stage_id: '' } : before)
+      contact_id: v.contact_id, conversation_id: v.conversation_id, owner_member_id: newOwner,
+    }, pipelineChanged ? { ...before, stage_id: '' } : before, access)
     pipeline = refs.pipeline
     if (refs.pipeline_id !== before.pipeline_id) patch.pipeline_id = refs.pipeline_id
     if (refs.stage_id !== before.stage_id) { patch.stage_id = refs.stage_id; patch.stage_changed_at = new Date().toISOString() }
@@ -631,22 +696,21 @@ export async function addDealNote(ownerId: string, actorId: string | null, id: s
 }
 
 /** Deals of one contact (inbox side panel), newest first. */
-export async function dealsForContact(ownerId: string, contactId: string): Promise<CrmDeal[]> {
+export async function dealsForContact(ownerId: string, contactId: string, access: RecordAccess | null = null): Promise<CrmDeal[]> {
   if (!isUuid(contactId)) return []
-  const { deals } = await listDeals(ownerId, { contact_id: contactId, status: 'all', sort: 'updated_at', order: 'desc', limit: 50 })
+  const { deals } = await listDeals(ownerId, { contact_id: contactId, status: 'all', sort: 'updated_at', order: 'desc', limit: 50 }, access)
   return deals
 }
 
-/** Number of deals (any status) per stage of the account, keyed by stage id (pipeline settings page). */
-export async function stageDealCounts(ownerId: string, stageIds: string[], opts: { scope?: RecordScope | null; branchScope?: string[] | null } = {}): Promise<Record<string, number>> {
+/** Number of deals (any status) per stage or pipeline, keyed by its id; with `viewer` only those the person may see (record access, branches). */
+export async function dealCounts(ownerId: string, column: 'stage_id' | 'pipeline_id', ids: string[], viewer: RecordAccess = FULL_ACCESS): Promise<Record<string, number>> {
   const db = supabaseAdmin()
   const out: Record<string, number> = {}
-  await Promise.all(stageIds.slice(0, 200).map(async id => {
-    let q = db.from('crm_deals').select('id', { count: 'exact', head: true }).eq('user_id', ownerId).eq('stage_id', id)
-    q = applyBranch(applyScope(q, opts.scope, SCOPE_COLUMNS.deal), opts.branchScope ?? null, null)
-    const { count, error } = await q
+  await runLimited(ids, 50, async id => {
+    const q = db.from('crm_deals').select('id', { count: 'exact', head: true }).eq('user_id', ownerId).eq(column, id)
+    const { count, error } = await applyAccess(q, viewer, 'deal')
     if (error) dbFail(error, 'count deals')
     out[id] = count || 0
-  }))
+  })
   return out
 }

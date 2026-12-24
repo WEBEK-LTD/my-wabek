@@ -7,10 +7,13 @@
 // so a stop is never missed even when an event was.
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
 import { notifyTaskAssigned } from '@/lib/crm/notify'
-import { fillTemplate, messageVars, stepDueAt, stopReason, parseBusinessHours, type StepKind, type BusinessHours } from './logic'
+import { activeOrOwner } from '@/lib/crm/server'
+import { fillTemplate, isUuid, messageVars, nextOpenTime, stepDueAt, stopReason, parseBusinessHours, type StepKind, type BusinessHours } from './logic'
+import { FULL_ACCESS, recordVisible, type RecordAccess } from '@/lib/governance/scope'
 import { pickSendInstance, sendToContact, type SendInstance } from './send'
 import type { AutomationPlan } from './plan-fields'
 import type { DB } from './server'
+import { perAccount } from '@/lib/take-turns'
 
 export interface SequenceRow {
   id: string; user_id: string; name: string; is_active: boolean; instance_id: string | null
@@ -36,7 +39,10 @@ export type EnrollError = 'not_found' | 'inactive' | 'no_steps' | 'contact_not_f
 export async function enroll(db: DB, p: {
   ownerId: string; plan: AutomationPlan; sequenceId: string; contactId: string; dealId?: string | null
   by: 'manual' | 'rule' | 'api'; byUser?: string | null; ruleId?: string | null
+  /** What the caller may see; customers and deals outside it do not exist for them. */
+  access?: RecordAccess
 }): Promise<{ ok: true; enrollment: EnrollmentRow } | { ok: false; code: EnrollError }> {
+  const access = p.access || FULL_ACCESS
   if (!p.plan.allow_sequences) return { ok: false, code: 'plan_feature' }
   const { data: seq, error } = await db.from('crm_sequences').select('*').eq('id', p.sequenceId).eq('user_id', p.ownerId).maybeSingle()
   if (error) throw error
@@ -45,12 +51,12 @@ export async function enroll(db: DB, p: {
   const steps = await loadSteps(db, p.ownerId, p.sequenceId)
   if (!steps.length) return { ok: false, code: 'no_steps' }
   const { data: contact } = await db.from('contacts').select('id, opted_out, is_blocked').eq('id', p.contactId).eq('user_id', p.ownerId).maybeSingle()
-  if (!contact) return { ok: false, code: 'contact_not_found' }
+  if (!contact || !(await recordVisible(access, 'contact', contact.id))) return { ok: false, code: 'contact_not_found' }
   if (contact.opted_out || contact.is_blocked) return { ok: false, code: 'opted_out' }
   let dealId: string | null = null
   if (p.dealId) {
     const { data: deal } = await db.from('crm_deals').select('id').eq('id', p.dealId).eq('user_id', p.ownerId).maybeSingle()
-    dealId = deal?.id || null
+    dealId = deal && await recordVisible(access, 'deal', deal.id) ? deal.id : null
   }
   const now = new Date()
   const { data: row, error: insErr } = await db.from('crm_sequence_enrollments').insert({
@@ -104,75 +110,74 @@ export async function stopForDeal(db: DB, ownerId: string, deal: { id: string; c
   return rows.length ? stopEnrollments(db, ownerId, rows as unknown as EnrollmentRow[], status === 'won' ? 'deal_won' : 'deal_lost') : 0
 }
 
-async function resolveAssignee(db: DB, ownerId: string, target: unknown, dealOwner: string | null, contactOwner: string | null): Promise<string> {
-  if (target === 'deal_owner') return dealOwner || contactOwner || ownerId
-  if (target === 'contact_owner') return contactOwner || dealOwner || ownerId
-  if (typeof target === 'string' && target !== 'account_owner') {
-    if (target === ownerId) return ownerId
-    const { data } = await db.from('team_members').select('id').eq('owner_id', ownerId).eq('user_id', target).eq('status', 'active').limit(1)
-    if (data?.length) return target
-  }
-  return ownerId
+/** The person a task or a notice is for; someone who left the account is skipped. */
+export async function resolvePerson(db: DB, ownerId: string, target: unknown, dealOwner: string | null, contactOwner: string | null): Promise<string> {
+  if (target === 'deal_owner') return activeOrOwner(db, ownerId, [dealOwner, contactOwner])
+  if (target === 'contact_owner') return activeOrOwner(db, ownerId, [contactOwner, dealOwner])
+  return isUuid(target) ? activeOrOwner(db, ownerId, [target]) : ownerId
 }
 
 /** Every-minute pass: send the due steps. */
 export async function runDueSteps(db: DB, planOf: (ownerId: string) => Promise<AutomationPlan>, until: number): Promise<{ sent: number; failed: number; tasks: number; stopped: number; completed: number }> {
   const out = { sent: 0, failed: 0, tasks: 0, stopped: 0, completed: 0 }
-  const { data: due, error } = await db.from('crm_sequence_enrollments').select('*')
-    .eq('status', 'active').lte('next_run_at', new Date().toISOString()).order('next_run_at').limit(40)
-  if (error) {
-    if (isMissingDbObject(error)) { warnMissingOnce('crm_sequence_enrollments (migration 192)', error); return out }
-    throw error
-  }
   const seqCache = new Map<string, { seq: SequenceRow | null; steps: StepRow[]; window: BusinessHours | null }>()
   const instCache = new Map<string, SendInstance | null>()
 
-  for (const e of (due || []) as EnrollmentRow[]) {
-    if (Date.now() > until) break
+  const handle = async (e: EnrollmentRow) => {
     // Claim: push next_run_at out so an overlapping run skips it.
     const { data: claimed } = await db.from('crm_sequence_enrollments').update({ next_run_at: new Date(Date.now() + 10 * 60_000).toISOString() })
       .eq('id', e.id).eq('status', 'active').eq('next_run_at', e.next_run_at as string).select('id')
-    if (!claimed?.length) continue
+    if (!claimed?.length) return
     const later = (minutes: number) => db.from('crm_sequence_enrollments').update({ next_run_at: new Date(Date.now() + minutes * 60_000).toISOString(), updated_at: new Date().toISOString() }).eq('id', e.id)
 
     try {
       if (!seqCache.has(e.sequence_id)) {
-        const { data: seq } = await db.from('crm_sequences').select('*').eq('id', e.sequence_id).maybeSingle()
+        const { data: seq, error } = await db.from('crm_sequences').select('*').eq('id', e.sequence_id).eq('user_id', e.user_id).maybeSingle()
+        if (error) throw error
         seqCache.set(e.sequence_id, { seq: (seq as SequenceRow) || null, steps: seq ? await loadSteps(db, e.user_id, e.sequence_id) : [], window: seq ? parseBusinessHours(seq.send_window) : null })
       }
       const { seq, steps, window } = seqCache.get(e.sequence_id)!
-      if (!seq) continue
+      if (!seq) return
       const plan = await planOf(e.user_id)
       // Paused sequence or plan without sequences: try again later (enrollments are kept).
-      if (!seq.is_active || !plan.allow_sequences) { await later(60); continue }
+      if (!seq.is_active || !plan.allow_sequences) return void await later(60)
+      // Outside the send window (the hours were changed since, or no day is open): wait for the next opening.
+      const open = nextOpenTime(new Date(), window)
+      if (open.getTime() > Date.now()) return void await later((open.getTime() - Date.now()) / 60_000)
 
-      const { data: contact } = await db.from('contacts').select('id, phone, name, variables, owner_id, opted_out, is_blocked').eq('id', e.contact_id).maybeSingle()
-      if (!contact) { await stopEnrollments(db, e.user_id, [e], 'contact_gone'); out.stopped++; continue }
-      if (contact.opted_out || contact.is_blocked) { await stopEnrollments(db, e.user_id, [e], 'opted_out'); out.stopped++; continue }
+      const { data: contact, error: cErr } = await db.from('contacts').select('id, phone, name, variables, owner_id, opted_out, is_blocked').eq('id', e.contact_id).eq('user_id', e.user_id).maybeSingle()
+      if (cErr) throw cErr
+      if (!contact) { await stopEnrollments(db, e.user_id, [e], 'contact_gone'); out.stopped++; return }
+      if (contact.opted_out || contact.is_blocked) { await stopEnrollments(db, e.user_id, [e], 'opted_out'); out.stopped++; return }
 
       // Stop conditions (checked again before every step).
+      // A check that failed is not "no": the step waits. Only a table this database does not have counts as nothing found.
       const since = e.enrolled_at
+      const found = (r: { data: unknown[] | null; error: unknown }) => {
+        if (r.error && !isMissingDbObject(r.error)) throw r.error
+        return !!r.data?.length
+      }
       const [replied, booked, paid, deal] = await Promise.all([
-        seq.stop_on_reply ? db.from('messages').select('id').eq('user_id', e.user_id).eq('contact_id', e.contact_id).eq('direction', 'inbound').gt('created_at', since).limit(1).then(r => !!r.data?.length) : false,
-        seq.stop_on_booking ? db.from('appointments').select('id').eq('user_id', e.user_id).eq('contact_id', e.contact_id).gt('created_at', since).limit(1).then(r => !!r.data?.length, () => false) : false,
-        seq.stop_on_payment ? db.from('commerce_orders').select('id').eq('user_id', e.user_id).eq('contact_id', e.contact_id).eq('payment_status', 'paid').gt('updated_at', since).limit(1).then(r => !!r.data?.length, () => false) : false,
-        e.deal_id ? db.from('crm_deals').select('id, title, value, currency, status, owner_member_id, stage_id').eq('id', e.deal_id).maybeSingle().then(r => r.data) : null,
+        seq.stop_on_reply ? db.from('messages').select('id').eq('user_id', e.user_id).eq('contact_id', e.contact_id).eq('direction', 'inbound').gt('created_at', since).limit(1).then(found) : false,
+        seq.stop_on_booking ? db.from('appointments').select('id').eq('user_id', e.user_id).eq('contact_id', e.contact_id).gt('created_at', since).limit(1).then(found) : false,
+        seq.stop_on_payment ? db.from('commerce_orders').select('id').eq('user_id', e.user_id).eq('contact_id', e.contact_id).eq('payment_status', 'paid').gt('paid_at', since).limit(1).then(found) : false,
+        e.deal_id ? db.from('crm_deals').select('id, title, value, currency, status, owner_member_id, stage_id').eq('id', e.deal_id).eq('user_id', e.user_id).maybeSingle().then(r => { if (r.error) throw r.error; return r.data }) : null,
       ])
       const reason = stopReason(seq, { replied, booked, paid, dealStatus: (deal?.status as 'open' | 'won' | 'lost' | undefined) || null })
-      if (reason) { await stopEnrollments(db, e.user_id, [e], reason); out.stopped++; continue }
+      if (reason) { await stopEnrollments(db, e.user_id, [e], reason); out.stopped++; return }
 
       const step = steps[e.next_step]
       if (!step) {
         await db.from('crm_sequence_enrollments').update({ status: 'completed', next_run_at: null, finished_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', e.id)
         out.completed++
-        continue
+        return
       }
 
       let status: 'sent' | 'failed' | 'task' = 'sent'
       let errText: string | null = null
       if (step.kind === 'task') {
         const c = step.config
-        const assignee = await resolveAssignee(db, e.user_id, c.assignee, (deal?.owner_member_id as string | null) || null, (contact.owner_id as string | null) || null)
+        const assignee = await resolvePerson(db, e.user_id, c.assignee, (deal?.owner_member_id as string | null) || null, (contact.owner_id as string | null) || null)
         const vars = messageVars({ contact: contact as never, deal: deal as never })
         const title = fillTemplate(String(c.title || ''), vars).slice(0, 200) || seq.name
         const hours = Number(c.due_in_hours ?? 24)
@@ -188,7 +193,7 @@ export async function runDueSteps(db: DB, planOf: (ownerId: string) => Promise<A
           await notifyTaskAssigned({ ownerId: e.user_id, assigneeId: assignee, byName: seq.name, taskId: task.id as string, title })
         }
       } else {
-        const key = seq.instance_id || '_'
+        const key = `${e.user_id}:${seq.instance_id || 'default'}`
         if (!instCache.has(key)) instCache.set(key, await pickSendInstance(db, e.user_id, seq.instance_id))
         const c = step.config
         const vars = messageVars({ contact: contact as never, deal: deal as never })
@@ -202,8 +207,8 @@ export async function runDueSteps(db: DB, planOf: (ownerId: string) => Promise<A
         })
         if (r.ok) out.sent++
         else {
-          if (r.code === 'opted_out') { await stopEnrollments(db, e.user_id, [e], 'opted_out'); out.stopped++; continue }
-          if (r.code === 'no_instance') { await later(30); continue }
+          if (r.code === 'opted_out') { await stopEnrollments(db, e.user_id, [e], 'opted_out'); out.stopped++; return }
+          if (r.code === 'no_instance') return void await later(30)
           status = 'failed'; errText = `${r.code || 'send_failed'}${r.error ? `: ${r.error}` : ''}`.slice(0, 300)
           out.failed++
         }
@@ -221,6 +226,23 @@ export async function runDueSteps(db: DB, planOf: (ownerId: string) => Promise<A
       console.error('[crm-automation] sequence step failed:', e.id, (err as Error).message)
       await later(15)
     }
+  }
+
+  // Accounts take turns; a step that was tried leaves the queue (sent, or put off).
+  while (Date.now() < until) {
+    const { data, error } = await db.rpc('crm_sequence_due', { p_limit: 40, p_share: 10 })
+    if (error) {
+      if (isMissingDbObject(error)) { warnMissingOnce('crm_sequence_due (migration 555)', error); return out }
+      throw error
+    }
+    const due = (data || []) as EnrollmentRow[]
+    if (!due.length) break
+    await perAccount(due, async mine => {
+      for (const e of mine) {
+        if (Date.now() > until) return
+        await handle(e)
+      }
+    })
   }
   return out
 }

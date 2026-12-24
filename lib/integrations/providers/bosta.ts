@@ -2,7 +2,8 @@
 // Docs: https://docs.bosta.co
 import type { InboundEvent, ShipmentStage, ShippingConnector, TrackingResult } from '../types'
 import { ConnectorError } from '../types'
-import { ensureOk, parseJson, shipmentStageFromText, str } from '../util'
+import { ensureOk, parseJson, shipmentStageFromText, str, trackEach } from '../util'
+import { keyId } from './_basic'
 
 const BASE = 'https://app.bosta.co/api/v2'
 
@@ -39,7 +40,7 @@ export const connector: ShippingConnector = {
     const r = await ctx.http<any>({ url: `${BASE}/deliveries`, headers: { Authorization: str(ctx.credentials.api_key) }, query: { pageNumber: 1, pageLimit: 1 } }) // eslint-disable-line @typescript-eslint/no-explicit-any
     if (r.status === 401 || r.status === 403) throw new ConnectorError('auth_failed', 'Bosta rejected the API key', r.status)
     ensureOk(r, 'Bosta login')
-    return { accountId: 'bosta', accountName: 'Bosta' }
+    return { accountId: keyId('bosta', ctx.credentials.api_key), accountName: 'Bosta' }
   },
 
   async createShipment(ctx, req) {
@@ -65,13 +66,11 @@ export const connector: ShippingConnector = {
     return { trackingNumber: tn, trackingUrl: connector.trackingUrl(tn), raw: d }
   },
 
-  async track(ctx, numbers) {
-    const out: TrackingResult[] = []
-    for (const n of numbers) {
+  track(ctx, numbers, until) {
+    return trackEach(numbers, until, async n => {
       const r = ensureOk(await ctx.http<any>({ url: `${BASE}/deliveries/business/${encodeURIComponent(n)}`, headers: { Authorization: str(ctx.credentials.api_key) } }), 'Bosta tracking') // eslint-disable-line @typescript-eslint/no-explicit-any
-      out.push(mapDelivery(n, r.data?.data || r.data))
-    }
-    return out
+      return mapDelivery(n, r.data?.data || r.data)
+    })
   },
 
   trackingUrl: n => `https://bosta.co/tracking-shipments?shipment-number=${encodeURIComponent(n)}`,

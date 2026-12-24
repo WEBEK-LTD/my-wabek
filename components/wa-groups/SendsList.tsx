@@ -7,7 +7,7 @@ import { Badge, Button, Card, EmptyState, ProgressBar, Skeleton } from '@/compon
 import { LoadError } from '@/components/analytics/LoadError'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/channels/groups'
-import { groupsError, type SendJob } from './shared'
+import { groupsError, sendProblem, type SendJob } from './shared'
 
 const TONE = { queued: 'neutral', sending: 'info', done: 'success', failed: 'danger', cancelled: 'neutral' } as const
 
@@ -32,6 +32,8 @@ export function SendsList({ instanceId, canEdit, onNew }: { instanceId: string; 
         {sends.map(s => {
           const live = s.status === 'queued' || s.status === 'sending'
           const paused = live && s.error === 'daily_cap'
+          const waiting = s.status === 'queued' && sends.some(o => o !== s && (o.status === 'sending' || o.status === 'queued') && o.created_at < s.created_at)
+          const problem = s.failed_count > 0 || s.status === 'failed' ? sendProblem(s) : ''
           return (
             <li key={s.id} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:px-6">
               <div className="min-w-0 flex-1">
@@ -41,8 +43,11 @@ export function SendsList({ instanceId, canEdit, onNew }: { instanceId: string; 
                   {s.media_url && <span className="inline-flex items-center gap-1 text-xs text-muted"><PaperClipIcon className="h-3.5 w-3.5" aria-hidden="true" />{t('media')}</span>}
                 </div>
                 <p className="mt-1.5 line-clamp-2 whitespace-pre-line text-sm text-body" dir="auto">{s.text || '—'}</p>
+                {s.status === 'failed' && s.error === 'account_suspended' ? <p className="mt-1 text-xs text-danger">{t('stopped_suspended')}</p>
+                  : problem && <p className="mt-1 text-xs text-danger">{problem}</p>}
                 {paused ? <p className="mt-1 text-xs text-warning">{t('paused_cap')}</p>
-                  : live ? <p className="mt-1 text-xs text-muted">{t('next_at', { when: fmtRelative(s.next_at) })}</p> : null}
+                  : waiting ? <p className="mt-1 text-xs text-muted">{t('waiting_turn')}</p>
+                  : live ? <p className="mt-1 text-xs text-muted">{Date.parse(s.next_at) > Date.now() + 60_000 ? t('next_at', { when: fmtRelative(s.next_at) }) : t('next_soon')}</p> : null}
               </div>
               <div className="flex w-full items-center gap-3 sm:w-64">
                 <div className="min-w-0 flex-1">

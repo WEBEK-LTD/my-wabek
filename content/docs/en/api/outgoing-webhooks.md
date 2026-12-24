@@ -15,9 +15,9 @@ WABEK sends a signed `POST` request to an HTTPS URL you register when an event h
 | Event | Sent when |
 |---|---|
 | `message_received` | A contact sends you a message (Cloud API or WhatsApp Web number) |
-| `message_sent` | Any outbound message is sent: API, inbox, campaigns, chatbot, automations, AI (one-time codes are never included) |
-| `message_status` | An outbound message becomes `delivered`, `read` or `failed` |
-| `contact_created` | A new contact is created (dashboard, API, or the first message from an unknown number) |
+| `message_sent` | Any outbound message is sent: API, inbox, campaigns, chatbot, automations, AI (messages with a one-time code are left out) |
+| `message_status` | An outbound message becomes `delivered`, `read` or `failed`. Also for one-time codes, without the code |
+| `contact_created` | A new contact is created: from the dashboard, the API, the first message from an unknown number, an import, a form, a booking, a store or CRM sync, or the Chrome extension. Contacts of an import or sync are sent one after another in the background |
 | `campaign_completed` | A campaign has finished sending |
 | `opt_out` | A contact unsubscribes (`STOP` keyword, dashboard toggle or API) |
 | `opt_in` | A contact re-subscribes (`START` keyword, dashboard toggle or API) |
@@ -27,6 +27,9 @@ WABEK sends a signed `POST` request to an HTTPS URL you register when an event h
 | `deal.stage_changed` | A deal moves to another pipeline stage (Pro plan) |
 | `deal.won` | A deal is marked as won (Pro plan) |
 | `deal.lost` | A deal is marked as lost (Pro plan) |
+| `order.paid` | A store order is fully paid |
+| `ticket.created` | A support ticket is opened, by your team, the customer, a rule or the API |
+| `appointment.booked` | An appointment is booked, by the customer or your team |
 
 ## The request
 
@@ -73,15 +76,20 @@ Every body has the same envelope:
 |---|---|
 | `message_received` | `message_id`, `id`, `from`, `name`, `message`, `type`, `media_url`, `contact_id`, `instance_id`, `provider` (`cloud_api` / `wa_web`) |
 | `message_sent` | `message_id`, `id`, `to`, `message`, `type`, `method` (`text` / `template` / `wa_web` / `media`), `source` (`api`, `campaign`, `chatbot`, `automation`, `live_chat`, …), `template`, `contact_id`, `campaign_id`, `instance_id` |
-| `message_status` | `message_id`, `id`, `status` (`delivered` / `read` / `failed`), `to`, `contact_id`, `campaign_id`, `instance_id`, `error` (`{code, message}`, failed only) |
-| `contact_created` | `contact_id`, `phone`, `name`, `email`, `tags`, `source` (`dashboard` / `api` / `inbound_message`) |
+| `message_status` | `message_id`, `id`, `status` (`delivered` / `read` / `failed`), `to`, `contact_id`, `campaign_id`, `instance_id`, `error` (`{code, message}`, failed only), `otp_id` (only for a code of [Send a verification code](/docs/api/send-otp); `id` is then `null`) |
+| `contact_created` | `contact_id`, `phone`, `name`, `email`, `tags`, `source` (`dashboard`, `api`, `inbound_message`, `import`, `form`, `appointment`, `extension`, or the name of the connected store or CRM) |
 | `campaign_completed` | `campaign_id`, `name`, `status`, `total`, `sent`, `failed`, `completed_at` |
-| `opt_out` / `opt_in` | `phone`, `contact_id`, `opted_out`, `source` (`keyword` / `dashboard` / `api`), `instance_id` |
+| `opt_out` / `opt_in` | `phone`, `contact_id`, `opted_out`, `source` (`keyword` / `dashboard` / `api` / `portal`), `instance_id` |
 | `chatbot_triggered` | `flow_id`, `flow_name`, `trigger_type`, `from`, `message`, `instance_id` |
 | `link_clicked` | `link_id`, `short_code`, `url`, `clicked_at` |
 | `deal.created` / `deal.won` | `deal` (the [deal object](/docs/api/crm-deals)) |
 | `deal.stage_changed` | `deal`, `from_stage` `{id, name}`, `to_stage` `{id, name}` |
 | `deal.lost` | `deal`, `lost_reason` |
+| `order.paid` | `order`: `id`, `number`, `status`, `payment_status`, `payment_method`, `currency`, `customer_name`, `customer_phone`, `contact_id`, `source`, `created_at`, `updated_at`, `total`, `amount_paid`, `subtotal`, `delivery_fee` |
+| `ticket.created` | `ticket`: `id`, `number`, `subject`, `description`, `priority`, `status`, `source`, `tags`, `contact_id`, `conversation_id`, `assignee_id`, `first_response_due_at`, … |
+| `appointment.booked` | `appointment`: `id`, `service_id`, `staff_id`, `contact_id`, `customer_name`, `customer_phone`, `customer_email`, `starts_at`, `ends_at`, `status`, `source`, `currency`, `notes`, `created_at`, `price`, `deposit_amount` |
+
+`message_received` is sent for messages only, not for reactions, edited or deleted messages, poll votes and missed calls. When a message from a channel has several files, `media_url` is the first one and `attachments` lists them all (`url`, `mime`, `filename`). When WhatsApp hides the customer's number, `from` is WhatsApp's own id, which ends in `@lid`, instead of a phone number.
 
 A test delivery (the **Test** button) has the same headers and envelope with `"test": true`.
 
@@ -170,10 +178,15 @@ def wabek_hook():
 | Timeout | 5 seconds |
 | Success | Any `2xx` response |
 | Retries | A failed delivery is retried with backoff — about 1, 5, 15, 60 and 180 minutes — up to 6 attempts in total, with the same `X-WABEK-Delivery` id |
-| Maximum | 20 URLs per event |
+| Maximum | 100 webhooks per account |
+| Automatic pause | After 25 failures in a row the webhook is paused and you get a notification |
 | Response size read | Up to 64 KB |
 
 Return a `2xx` response quickly and do heavy processing in the background. Deliveries can arrive more than once or out of order; make your handler idempotent.
+
+### Paused webhooks
+
+A webhook is paused by you or, after 25 failures in a row, automatically. New events are not recorded while it is paused. Events that were already waiting for a retry stay for up to 3 days: the webhook shows how many, and **Resume** sends them one after another. After 3 days, or when you delete the webhook, they are marked as failed.
 
 ## Testing your URL
 

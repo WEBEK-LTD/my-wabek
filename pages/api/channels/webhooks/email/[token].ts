@@ -2,7 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { readRawBody, withTimeout } from '@/lib/raw-body'
 import { parseInboundEmail, postmarkFiles, verifyMailgunSignature, type EmailFile } from '@/lib/channels/core'
-import { accountByToken, handleChannelInbound, secretOf } from '@/lib/channels/server'
+import { accountByToken, askAgain, handleChannelInbound, secretOf } from '@/lib/channels/server'
 import { EMAIL_MAX_FILE_BYTES, EMAIL_MAX_TOTAL_BYTES, attachmentKind, selectEmailAttachments } from '@/lib/channels/email-attachments'
 
 // Inbound email of one connected mailbox, posted by the account's email
@@ -81,7 +81,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   // Mail from the mailbox itself (loops, copies of our replies) is not a customer message.
   if (msg && msg.senderId !== String(acc.external_id).toLowerCase()) {
-    await withTimeout(handleChannelInbound(acc, msg).catch(e => { console.error('[channels/email]', (e as Error)?.message); return 'failed' as const }), 8000, 'failed' as const)
+    const outcome = await withTimeout(handleChannelInbound(acc, msg).catch(e => { console.error('[channels/email]', (e as Error)?.message); return 'failed' as const }), 8000, 'failed' as const)
+    if (askAgain(outcome, msg)) return res.status(503).json({ error: 'Not stored yet, send again' })
   }
   return res.status(200).json({ ok: true })
 }

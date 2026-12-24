@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cleanBlocks, cleanUrl, extractLinks, hasContent, renderEmail, applyMerge, escapeHtml, defaultBlock } from '../../lib/email-marketing/blocks'
+import { blockProblems, cleanBlocks, cleanUrl, draftBlocks, extractLinks, hasContent, renderEmail, applyMerge, escapeHtml, defaultBlock } from '../../lib/email-marketing/blocks'
 import { computeRfm, quintile, bucketFor, countBuckets } from '../../lib/email-marketing/rfm'
 
 const footer = { reason: 'You are a customer of Acme.', unsubscribe: 'Unsubscribe' }
@@ -18,7 +18,7 @@ test('cleanBlocks sanitizes and drops unknown blocks', () => {
   assert.deepEqual(b[0], { id: 'h1', type: 'heading', text: 'Hi', level: 2, align: 'center' })
   assert.equal((b[1] as { url: string }).url, '') // images must be https
   assert.equal((b[1] as { link: string }).link, '')
-  assert.equal((b[2] as { color: string }).color, '#0B8A92')
+  assert.equal((b[2] as { color: string }).color, '#0b8a92')
   assert.equal((b[3] as { height: number }).height, 96)
   assert.equal(cleanUrl('https://u:p@x.example/'), '')
   assert.equal(cleanBlocks('nope').length, 0)
@@ -107,4 +107,21 @@ test('RFM quintiles and buckets', () => {
   const counts = countBuckets(rows)
   assert.equal(counts.champions + counts.new + counts.lost + counts.at_risk, 4)
   assert.equal(counts.loyal, 0)
+})
+
+test('a draft keeps what was typed and says what is wrong with it; only clean links go out', () => {
+  const typed = [
+    { id: 'a', type: 'button', label: 'Shop', url: 'shop.example/sale', color: 'ABC' },
+    { id: 'b', type: 'button', label: '', url: 'htp:/x', color: 'red' },
+    { id: 'c', type: 'image', url: 'http://pics.example/a.jpg', link: 'nowhere' },
+  ]
+  const draft = draftBlocks(typed)
+  assert.deepEqual(draft.map(b => (b as { url: string }).url), ['https://shop.example/sale', 'htp:/x', 'http://pics.example/a.jpg'])
+  assert.deepEqual(blockProblems(draft).map(p => [p.id, p.field, p.code]).sort(), [
+    ['b', 'color', 'color_invalid'], ['b', 'label', 'label_missing'], ['b', 'url', 'url_invalid'], ['c', 'link', 'url_invalid'], ['c', 'url', 'image_url_invalid'],
+  ])
+  const sent = cleanBlocks(typed) as { url: string; color: string }[]
+  assert.deepEqual([sent[0].url, sent[0].color, sent[1].url], ['https://shop.example/sale', '#aabbcc', ''])
+  assert.deepEqual(blockProblems(draftBlocks([typed[0]])), [])
+  assert.equal(applyMerge('Hi {{First_Name}}, welcome', { name: null, email: 'a@b.example' }), 'Hi, welcome')
 })

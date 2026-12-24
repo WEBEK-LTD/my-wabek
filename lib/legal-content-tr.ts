@@ -86,7 +86,7 @@ export const privacyTr: LegalContent = {
         '**wabek_oauth** — devam eden bir Google, Facebook veya GitHub girişini korur (HttpOnly, 10 dakika).',
         '**wabek_lang** ve yerel depolama — diliniz, tema ve benzeri tercihler.',
       ] },
-      { p: 'Herkese açık sitemizde işletmeci analiz ve reklam araçlarını (Google Analytics 4, Google Tag Manager, Meta Pixel, Hotjar, Microsoft Clarity) etkinleştirebilir; bunlar kendi çerezlerini yerleştirir. Çerez bandı gösterildiğinde yalnızca onayınızdan sonra yüklenir ve reddedebilirsiniz. Seçiminiz tarayıcınızda saklanır (wabek_consent).' },
+      { p: 'Herkese açık sitemizde işletmeci analiz ve reklam araçlarını (Google Analytics 4, Google Tag Manager, Meta Pixel, Hotjar, Microsoft Clarity) etkinleştirebilir; bunlar kendi çerezlerini yerleştirir. Çerez bandı gösterildiğinde yalnızca onayınızdan sonra yüklenir ve reddedebilirsiniz. Seçiminiz tarayıcınızda saklanır (wabek_consent). Bir iş ortağının bağlantısını açarsanız kaydınızı ona yazan **wabek_aff** çerezini de yerleştiririz (HttpOnly, varsayılan 60 gün).' },
     ] },
     { h: 'Saklama süresi', blocks: [
       { ul: [
@@ -287,7 +287,7 @@ export const refundTr: LegalContent = {
       { ul: [
         'WABEK hesabınızın e-posta adresi;',
         'plan ve ödeme tarihi;',
-        'fatura numarası (Faturalandırma → Faturalar) veya ücret alınan kartın son 4 hanesi;',
+        'fatura numarası (Faturalandırma → Faturalandırmayı yönet) veya ücret alınan kartın son 4 hanesi;',
         'talebin nedeni.',
       ] },
       { p: '3 iş günü içinde yanıt veririz. Onaylanan iadeler, genellikle 5–10 iş günü içinde orijinal ödeme yöntemine yapılır.' },

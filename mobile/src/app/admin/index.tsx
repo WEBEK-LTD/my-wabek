@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react'
-import { Platform, Pressable, RefreshControl, ScrollView, StyleSheet, TextInput, View } from 'react-native'
+import { ActivityIndicator, FlatList, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient'
 import { useI18n } from '@/i18n'
 import { useAuth } from '@/lib/auth'
 import { useApi, useErrorText } from '@/lib/useApi'
+import { usePaged } from '@/lib/paged'
 import { authenticate, biometricInfo } from '@/lib/lock'
 import { C, F } from '@/lib/theme'
+import { symbolOrder } from '@/lib/money'
 import type { Ticket } from '@/lib/types'
 import { Avatar, Badge, Empty, ErrorView, IconBtn, Loader, Ltr, Segmented, T } from '@/components/ui'
 import { Icon } from '@/components/Icon'
@@ -26,6 +28,7 @@ export default function Admin() {
   const { isAdmin } = useAuth()
   const [unlocked, setUnlocked] = useState(Platform.OS === 'web')
   const [tab, setTab] = useState<Tab>('overview')
+  const [toDelete, setToDelete] = useState(false)
   // Badge on the Support tab: open tickets (only fetched for admins, after unlocking).
   const open = useApi<{ tickets: Ticket[] }>(isAdmin && unlocked ? '/api/admin/support/tickets' : null, { query: { status: 'open' }, pollMs: 30000 })
 
@@ -50,8 +53,8 @@ export default function Admin() {
   if (!unlocked) return <Shell><Loader dark /></Shell>
 
   return (
-    <Shell tab={tab} setTab={setTab} openTickets={open.data?.tickets.length || 0}>
-      {tab === 'overview' ? <Overview onUsers={() => setTab('users')} /> : tab === 'support' ? <SupportTab /> : <UsersTab />}
+    <Shell tab={tab} setTab={k => { setToDelete(false); setTab(k) }} openTickets={open.data?.tickets.length || 0}>
+      {tab === 'overview' ? <Overview onDeletions={() => { setToDelete(true); setTab('users') }} /> : tab === 'support' ? <SupportTab /> : <UsersTab deletions={toDelete} />}
     </Shell>
   )
 }
@@ -86,7 +89,7 @@ function Shell({ children, tab, setTab, openTickets }: { children: React.ReactNo
   )
 }
 
-function Overview({ onUsers }: { onUsers: () => void }) {
+function Overview({ onDeletions }: { onDeletions: () => void }) {
   const { t, fmtNumber, fmtDate } = useI18n()
   const errText = useErrorText()
   const q = useApi<AdminStats>('/api/admin/stats', { pollMs: 60000 })
@@ -105,7 +108,7 @@ function Overview({ onUsers }: { onUsers: () => void }) {
   const kpis = [
     { label: t('users_total'), value: fmtNumber(s.total_users), sub: t('users_new_month', { n: fmtNumber(s.new_users_this_month) }) },
     { label: t('paid_subscriptions'), value: fmtNumber(s.active_subscriptions), sub: '' },
-    { label: t('mrr'), value: fmtNumber(s.mrr, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }), sub: '' },
+    { label: t('mrr'), value: symbolOrder(fmtNumber(s.mrr, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })), sub: '' },
     { label: t('messages_month'), value: fmtNumber(s.messages_this_month, { notation: 'compact' }), sub: '' },
   ]
   return (
@@ -146,7 +149,7 @@ function Overview({ onUsers }: { onUsers: () => void }) {
         </View>
       ) : null}
       {del.data?.total ? (
-        <Pressable accessibilityRole="button" onPress={onUsers} style={{ padding: 14, borderRadius: 20, backgroundColor: 'rgba(220,59,43,0.1)', borderWidth: 1, borderColor: 'rgba(242,140,128,0.35)', flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <Pressable accessibilityRole="button" onPress={onDeletions} style={{ padding: 14, borderRadius: 20, backgroundColor: 'rgba(220,59,43,0.1)', borderWidth: 1, borderColor: 'rgba(242,140,128,0.35)', flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: 'rgba(220,59,43,0.2)', alignItems: 'center', justifyContent: 'center' }}><Icon name="trash" size={18} color="#F6A196" /></View>
           <T w="semibold" size={14} color={C.onDeep} style={{ flex: 1 }}>{`${t('deletion_requests')} · ${fmtNumber(del.data.total)}`}</T>
           <Icon name="chevron" size={16} color={C.onDeep} />
@@ -202,18 +205,21 @@ function SupportTab() {
   )
 }
 
-function UsersTab() {
+function UsersTab({ deletions }: { deletions: boolean }) {
   const { t, isRTL } = useI18n()
   const errText = useErrorText()
   const [search, setSearch] = useState('')
   const [q, setQ] = useState('')
-  const [onlyDeletion, setOnlyDeletion] = useState(false)
+  const [onlyDeletion, setOnlyDeletion] = useState(deletions)
   useEffect(() => { const id = setTimeout(() => setQ(search.trim()), 350); return () => clearTimeout(id) }, [search])
-  const list = useApi<{ users: AdminUser[]; total: number }>('/api/admin/users', { query: { q: q || undefined, limit: 40, deletion: onlyDeletion ? 'requested' : undefined } })
-  const users = list.data?.users || []
+  const list = usePaged<{ users: AdminUser[]; total: number }, AdminUser>('/api/admin/users', { q: q || undefined, deletion: onlyDeletion ? 'requested' : undefined }, { pick: r => r.users, style: 'page1', size: 40 })
+  const users = list.items
   return (
-    <ScrollView contentContainerStyle={{ paddingBottom: 40 }} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={list.refreshing} onRefresh={list.refresh} tintColor={C.green} />}>
-      <View style={{ padding: 16, paddingBottom: 6, gap: 10 }}>
+    <FlatList data={users} keyExtractor={u => u.id} contentContainerStyle={{ paddingBottom: 40 }} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={list.refreshing} onRefresh={list.refresh} tintColor={C.green} />}
+      onEndReachedThreshold={0.4} onEndReached={() => void list.loadMore()}
+      ListFooterComponent={list.loadingMore ? <ActivityIndicator color={C.green} style={{ marginTop: 12 }} /> : undefined}
+      ListEmptyComponent={list.loading && !list.data ? <Loader dark /> : list.error && !list.data ? <ErrorView dark message={errText(list.error)} onRetry={list.reload} /> : <Empty dark icon="users" title={t('no_users')} />}
+      ListHeaderComponent={<View style={{ padding: 16, paddingBottom: 6, gap: 10 }}>
         <View style={{ height: 46, borderRadius: 16, borderWidth: 1, borderColor: C.glassBorder, backgroundColor: C.glass, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14 }}>
           <Icon name="search" size={18} color={C.onDeepMuted} />
           <TextInput value={search} onChangeText={setSearch} placeholder={t('search_users')} placeholderTextColor={C.onDeepFaint} autoCapitalize="none" accessibilityLabel={t('search_users')} style={[{ flex: 1, height: '100%', fontFamily: F.regular, fontSize: 14, color: C.onDeep }, Platform.OS === 'web' ? ({ textAlign: isRTL ? 'right' : 'left', outlineStyle: 'none' } as object) : null]} />
@@ -221,12 +227,9 @@ function UsersTab() {
         <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: onlyDeletion }} onPress={() => setOnlyDeletion(v => !v)} style={{ alignSelf: 'flex-start', height: 32, paddingHorizontal: 12, borderRadius: 16, justifyContent: 'center', backgroundColor: onlyDeletion ? 'rgba(220,59,43,0.25)' : 'transparent', borderWidth: 1, borderColor: onlyDeletion ? 'rgba(242,140,128,0.5)' : C.glassBorder }}>
           <T size={12.5} color={onlyDeletion ? '#F6A196' : C.onDeepMuted}>{t('deletion_requests')}</T>
         </Pressable>
-      </View>
-      {list.loading && !list.data ? <Loader dark /> : list.error && !list.data ? <ErrorView dark message={errText(list.error)} onRetry={list.reload} /> : users.length === 0 ? (
-        <Empty dark icon="users" title={t('no_users')} />
-      ) : users.map(u => (
+      </View>}
+      renderItem={({ item: u }) => (
         <Pressable
-          key={u.id}
           accessibilityRole="button"
           onPress={() => router.push({ pathname: '/admin/user/[id]', params: { id: u.id } })}
           style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11, paddingHorizontal: 16, borderBottomWidth: 1, borderBottomColor: 'rgba(234,247,245,0.07)' }, pressed && { backgroundColor: 'rgba(234,247,245,0.04)' }]}
@@ -242,8 +245,7 @@ function UsersTab() {
             </View>
           )}
         </Pressable>
-      ))}
-    </ScrollView>
+      )} />
   )
 }
 

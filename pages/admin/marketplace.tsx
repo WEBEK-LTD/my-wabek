@@ -7,7 +7,7 @@ import {
   PuzzlePieceIcon, SignalIcon, XCircleIcon,
 } from '@heroicons/react/24/outline'
 import AdminLayout from '@/components/layout/AdminLayout'
-import { Badge, Button, Card, Checkbox, DataTable, EmptyState, Field, Input, Modal, PageHeader, Skeleton, Tabs, Textarea, cn } from '@/components/ui'
+import { Badge, Button, Card, Checkbox, ConfirmDialog, DataTable, EmptyState, Field, Input, Modal, PageHeader, Skeleton, Tabs, Textarea, cn } from '@/components/ui'
 import { useAdminT } from '@/components/admin/i18n'
 import { ErrorState, Notice } from '@/components/admin/shared'
 import { pgError } from '@/components/platform-growth/shared'
@@ -78,10 +78,10 @@ function ReviewTab() {
           { key: 'app', header: t('col_app'), cell: a => (
             <div className="flex min-w-0 items-center gap-3">
               <AppIcon app={{ icon_url: a.manifest?.icon_url || null, category: a.category }} size="sm" />
-              <div className="min-w-0"><p className="truncate font-medium text-ink">{a.name}</p><p className="text-xs text-muted">{tm(`kind_${a.kind}`)} · {tm(`cat_${a.category}`)}</p></div>
+              <div className="min-w-0"><p className="truncate font-medium text-ink" dir="auto">{a.name}</p><p className="text-xs text-muted">{tm(`kind_${a.kind}`)} · {tm(`cat_${a.category}`)}</p></div>
             </div>
           ) },
-          { key: 'partner', header: t('col_partner'), hideBelow: 'md', cell: a => <div className="min-w-0"><p className="truncate text-ink">{a.partner_name || '—'}</p><p className="truncate text-xs text-muted" dir="ltr">{a.partner_email}</p></div> },
+          { key: 'partner', header: t('col_partner'), hideBelow: 'md', cell: a => <div className="min-w-0"><p className="truncate text-ink" dir="auto">{a.partner_name || '—'}</p><p className="truncate text-xs text-muted" dir="ltr">{a.partner_email}</p></div> },
           { key: 'sub', header: t('col_submitted'), hideBelow: 'lg', cell: a => <span className="text-muted">{fmtDate(a.submitted_at)}</span> },
           { key: 'inst', header: t('col_installs'), align: 'end', hideBelow: 'sm', cell: a => <span className="tabular">{fmtNumber(a.installs_count)}</span> },
           { key: 'st', header: '', align: 'end', cell: a => <span className="inline-flex items-center gap-2"><Badge tone={ST_TONE[a.status]} size="sm" dot>{t(`st_${a.status}`)}</Badge><Button size="sm" variant="secondary" onClick={e => { e.stopPropagation(); setOpenId(a.id) }}>{t('review')}</Button></span> },
@@ -92,7 +92,7 @@ function ReviewTab() {
 }
 
 function ReviewModal({ app, onClose }: { app: AApp; onClose: () => void }) {
-  const { t, fmtDateTime } = useAdminT(messages)
+  const { t, fmtDateTime, fmtNumber } = useAdminT(messages)
   const { t: tm } = useT(mkt)
   const money = useMoney()
   const codes = useAdminCodes()
@@ -101,6 +101,9 @@ function ReviewModal({ app, onClose }: { app: AApp; onClose: () => void }) {
   const [share, setShare] = useState(String(app.revenue_share_pct))
   const [note, setNote] = useState(app.review_note || '')
   const [lang, setLang] = useState<string>('en')
+  const [askSuspend, setAskSuspend] = useState(false)
+  // An emptied field is not 0 %.
+  const shareOk = share.trim() !== '' && Number(share) >= 0 && Number(share) <= 100
   useEffect(() => { setChecklist(app.review_checklist || {}) }, [app.review_checklist])
   const refresh = () => qc.invalidateQueries('admin-mkt')
   const onErr = (e: unknown) => void toast.error(pgError(e, codes))
@@ -117,7 +120,7 @@ function ReviewModal({ app, onClose }: { app: AApp; onClose: () => void }) {
     onError: onErr,
   })
   const allTicked = app.checklist_items.every(i => checklist[i])
-  const dirty = JSON.stringify(checklist) !== JSON.stringify(app.review_checklist || {}) || Number(share) !== Number(app.revenue_share_pct)
+  const dirty = JSON.stringify(checklist) !== JSON.stringify(app.review_checklist || {}) || !shareOk || Number(share) !== Number(app.revenue_share_pct)
   const m = app.manifest
   const text = (v: Partial<Record<string, string>> | undefined) => v?.[lang] || ''
   const sr = app.sandbox_result
@@ -127,11 +130,11 @@ function ReviewModal({ app, onClose }: { app: AApp; onClose: () => void }) {
       description={<span className="inline-flex items-center gap-2"><Badge tone={ST_TONE[app.status]} size="sm" dot>{t(`st_${app.status}`)}</Badge>{app.partner_name}</span>}
       footer={
         <div className="flex w-full flex-wrap justify-end gap-2">
-          {app.status === 'suspended'
-            ? <Button variant="secondary" loading={decide.isLoading && decide.variables === 'reinstate'} onClick={() => decide.mutate('reinstate')}>{t('reinstate')}</Button>
-            : <Button variant="secondary" icon={NoSymbolIcon} loading={decide.isLoading && decide.variables === 'suspend'} onClick={() => decide.mutate('suspend')}>{t('suspend')}</Button>}
-          {app.status !== 'approved' && <Button variant="secondary" icon={XCircleIcon} loading={decide.isLoading && decide.variables === 'reject'} onClick={() => decide.mutate('reject')}>{t('reject')}</Button>}
-          {app.status !== 'approved' && <Button icon={CheckCircleIcon} disabled={!allTicked || dirty} loading={decide.isLoading && decide.variables === 'approve'} onClick={() => decide.mutate('approve')}>{t('approve')}</Button>}
+          {app.status === 'suspended' && <Button variant="secondary" loading={decide.isLoading && decide.variables === 'reinstate'} onClick={() => decide.mutate('reinstate')}>{t('reinstate')}</Button>}
+          {app.status === 'approved' && <Button variant="secondary" icon={NoSymbolIcon} loading={decide.isLoading && decide.variables === 'suspend'}
+            onClick={() => { if (note.trim()) setAskSuspend(true); else toast.error(t('err_note_required')) }}>{t('suspend')}</Button>}
+          {app.status === 'in_review' && <Button variant="secondary" icon={XCircleIcon} loading={decide.isLoading && decide.variables === 'reject'} onClick={() => decide.mutate('reject')}>{t('reject')}</Button>}
+          {app.status !== 'approved' && app.status !== 'draft' && <Button icon={CheckCircleIcon} disabled={!allTicked || dirty} loading={decide.isLoading && decide.variables === 'approve'} onClick={() => decide.mutate('approve')}>{t('approve')}</Button>}
         </div>
       }>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
@@ -189,16 +192,18 @@ function ReviewModal({ app, onClose }: { app: AApp; onClose: () => void }) {
                   onChange={e => setChecklist({ ...checklist, [i]: e.target.checked })} />
               ))}
             </div>
-            <Field label={t('share')} hint={t('share_hint')} className="mt-4">
+            <Field label={t('share')} hint={t('share_hint')} error={shareOk ? undefined : t('err_invalid_share')} className="mt-4">
               <Input type="number" dir="ltr" min={0} max={100} step="0.5" value={share} onChange={e => setShare(e.target.value)} />
             </Field>
-            <Button className="mt-3" size="sm" variant="secondary" disabled={!dirty} loading={saveList.isLoading} onClick={() => saveList.mutate()}>{t('save_checklist')}</Button>
+            <Button className="mt-3" size="sm" variant="secondary" disabled={!dirty || !shareOk} loading={saveList.isLoading} onClick={() => saveList.mutate()}>{t('save_checklist')}</Button>
           </div>
           <Field label={t('note')} hint={t('note_hint')}>
             <Textarea rows={3} maxLength={2000} value={note} onChange={e => setNote(e.target.value)} dir="auto" />
           </Field>
         </aside>
       </div>
+      <ConfirmDialog open={askSuspend} destructive onClose={() => setAskSuspend(false)} loading={decide.isLoading} title={t('suspend_title', { name: app.name })}
+        description={t('suspend_desc', { n: fmtNumber(app.installs_count) })} confirmLabel={t('suspend')} onConfirm={() => { decide.mutate('suspend') }} />
     </Modal>
   )
 }

@@ -89,9 +89,9 @@ POST   /api/v1/crm/deals/{id}/notes
 | `owner_member_id` | معرّف عضو، أو `none` للصفقات بدون مسؤول |
 | `contact_id`، `conversation_id` | صفقات جهة اتصال أو محادثة |
 | `q` | نص موجود في اسم الصفقة |
-| `created_from`، `created_to` | نطاق تاريخ الإنشاء، `YYYY-MM-DD` |
+| `created_from`، `created_to` | نطاق تاريخ الإنشاء، `YYYY-MM-DD`، بالمنطقة الزمنية للحساب |
 | `close_from`، `close_to` | نطاق تاريخ الإغلاق المتوقع، `YYYY-MM-DD` |
-| `sort` | `created_at` (الافتراضي)، `updated_at`، `value`، `expected_close_date`، `position` |
+| `sort` | `created_at` (الافتراضي)، `updated_at`، `value`، `expected_close_date`، `position`، `title`، `stage`، `owner`، `probability` |
 | `order` | `asc` أو `desc` |
 | `limit`، `offset` | حجم الصفحة (من 1 إلى 500، الافتراضي 100) والإزاحة |
 

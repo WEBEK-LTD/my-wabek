@@ -91,7 +91,12 @@ export default function SeoAdminPage() {
         <StatCard icon={ExclamationTriangleIcon} label={t('issuesFound')} value={s.analyzed ? fmtNumber(s.issues) : '—'} sub={t('needFixing')} subTone={s.issues > 10 ? 'danger' : 'warning'} />
       </div>}
 
-      {s.loadError && <Notice tone="danger" className="mb-5">{t('loadError')}</Notice>}
+      {(s.loadError || s.listsFailed) && (
+        <Notice tone="danger" className="mb-5">
+          <span>{t(s.loadError ? 'loadError' : 'listsNotLoaded')}</span>{' '}
+          <button type="button" className="font-semibold underline" onClick={() => s.retryLoad()}>{t('retryLoad')}</button>
+        </Notice>
+      )}
 
       {group.tabs.length > 1 && (
         <div className="-mx-4 mb-5 overflow-x-auto px-4 scrollbar-none sm:mx-0 sm:px-0">

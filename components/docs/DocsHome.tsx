@@ -148,10 +148,10 @@ export default function DocsHome({ lang, nav, search, sections, sampleHtml }: Do
                         <p className="mt-1.5 text-[14px] leading-relaxed text-muted">{s.sectionDescriptions[sec.id] || ''}</p>
                         <ul className={cn('mt-4 grid gap-0.5 border-t border-line-soft pt-3', wide && 'md:grid-cols-2 md:gap-x-4')}>
                           {sec.pages.slice(0, wide ? 6 : 4).map(p => (
-                            <li key={p.slug}>
+                            <li key={p.slug} className="min-w-0">
                               <Link href={docsHref(lang, p.slug)} className="flex items-center gap-2 rounded-[10px] px-2 py-1.5 text-[13.5px] text-body transition hover:bg-surface-2 hover:text-ink">
                                 <Chevron className="h-3.5 w-3.5 flex-none text-brand-ink" aria-hidden="true" />
-                                <span className="truncate">{p.title}</span>
+                                <span className="truncate" dir="auto">{p.title}</span>
                               </Link>
                             </li>
                           ))}

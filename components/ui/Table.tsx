@@ -26,7 +26,7 @@ const DenseContext = React.createContext(false)
 export function Table({ minWidth = 600, wrapperClassName, caption, dense = false, className, children, ...rest }: TableProps) {
   return (
     <DenseContext.Provider value={dense}>
-      <div className={cn('w-full overflow-x-auto', wrapperClassName)}>
+      <div className={cn('w-full overflow-x-auto first:rounded-t-[inherit] last:rounded-b-[inherit]', wrapperClassName)}>
         <table className={cn('w-full border-collapse text-sm', className)} style={{ minWidth }} {...rest}>
           {caption && <caption className="sr-only">{caption}</caption>}
           {children}
@@ -86,6 +86,8 @@ export function TD({ align = 'start', sub, className, children, ...rest }: TDPro
     <td
       className={cn(
         'border-t border-line-soft align-middle text-ink',
+        // A shortened line needs a limit, otherwise a long name pushes the other columns out of view.
+        '[&:has(>.truncate,>div>.truncate,>div>div>.truncate)]:max-w-[12.5rem] sm:[&:has(>.truncate,>div>.truncate,>div>div>.truncate)]:max-w-[20rem]',
         dense ? 'px-3 py-2.5' : 'px-4 py-3.5 sm:px-[22px]',
         align === 'start' && 'text-start', align === 'center' && 'text-center', align === 'end' && 'text-end',
         className,
@@ -113,7 +115,7 @@ export interface Column<T> {
   className?: string
   headerClassName?: string
   /** Hide below this breakpoint. */
-  hideBelow?: 'sm' | 'md' | 'lg'
+  hideBelow?: 'sm' | 'md' | 'lg' | '2xl'
 }
 
 export interface DataTableProps<T> {
@@ -132,13 +134,15 @@ export interface DataTableProps<T> {
   className?: string
 }
 
-const hide = { sm: 'hidden sm:table-cell', md: 'hidden md:table-cell', lg: 'hidden lg:table-cell' }
+const hide = { sm: 'hidden sm:table-cell', md: 'hidden md:table-cell', lg: 'hidden lg:table-cell', '2xl': 'hidden 2xl:table-cell' }
 
 export function DataTable<T>({ columns, rows, rowKey, loading, skeletonRows = 4, empty, onRowClick, minWidth, caption, dense, className }: DataTableProps<T>) {
   const list = rows || []
+  // Nothing to scroll to: on phones the empty state gets the width of the card, not of the columns.
+  const nothing = !loading && !list.length && !!empty
   return (
-    <Table minWidth={minWidth} caption={caption} dense={dense} className={className} aria-busy={loading || undefined}>
-      <THead>
+    <Table minWidth={nothing ? 0 : minWidth} caption={caption} dense={dense} className={className} aria-busy={loading || undefined}>
+      <THead className={nothing ? 'max-lg:sr-only' : undefined}>
         <TR>
           {columns.map(c => (
             <TH key={c.key} align={c.align} className={cn(c.hideBelow && hide[c.hideBelow], c.headerClassName)}>{c.header}</TH>

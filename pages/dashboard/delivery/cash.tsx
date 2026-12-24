@@ -12,10 +12,11 @@ import common from '@/locales/dashboard/delivery/common'
 import boardMsgs from '@/locales/dashboard/delivery/board'
 import { DeliveryGate, DeliveryTabs, StatusBadge, shiftDay, todayIn, useDeliveryError, useMoney, type Courier, type JobStatus, type SettingsResponse } from '@/components/delivery/shared'
 
+interface Cash { currency: string; due: number; collected: number; short: number; to_settle: number; to_settle_jobs: number; oldest_unsettled: string | null }
 interface Row {
   courier: Courier
   summary: { jobs: number; delivered: number; failed: number; due: number; collected: number; short: number; unsettled: number; currency: string | null }
-  to_settle: number; to_settle_jobs: number; oldest_unsettled: string | null
+  cash: Cash[]
   jobs: { id: string; status: JobStatus; order_ref: string | null; customer_name: string | null; cod_amount: number; cash_collected: number | null; settled: boolean; failure_reason: string | null; currency: string }[]
 }
 interface Data { date: string; couriers: Row[]; settlements: { id: string; courier_id: string; expected: number; received: number; difference: number; jobs_count: number; currency: string; note: string | null; created_at: string }[]; can_settle: boolean }
@@ -38,17 +39,17 @@ function CashView({ s }: { s: SettingsResponse }) {
   const qc = useQueryClient()
   const today = todayIn(s.settings.timezone)
   const [date, setDate] = useState(today)
-  const [settling, setSettling] = useState<Row | null>(null)
+  const [settling, setSettling] = useState<{ row: Row; cash: Cash } | null>(null)
   const [received, setReceived] = useState('')
   const [note, setNote] = useState('')
   const q = useQuery<Data>(['delivery-cash', date], () => axios.get('/api/delivery/reconcile', { params: { date } }).then(r => r.data), { keepPreviousData: true })
-  const settle = useMutation(() => axios.post('/api/delivery/reconcile', { courier_id: settling!.courier.id, date, received: Number(received), note }), {
+  const settle = useMutation(() => axios.post('/api/delivery/reconcile', { courier_id: settling!.row.courier.id, date, currency: settling!.cash.currency, received: Number(received), note }), {
     onSuccess: () => { toast.success(t('k_settled')); setSettling(null); qc.invalidateQueries('delivery-cash'); qc.invalidateQueries('delivery-board') },
     onError: (e) => { toast.error(errText(e)) },
   })
-  const rows = (q.data?.couriers || []).filter(r => r.summary.jobs > 0 || r.to_settle > 0)
-  const open = (r: Row) => { setSettling(r); setReceived(String(r.to_settle)); setNote('') }
-  const diff = settling ? Math.round((Number(received || 0) - settling.to_settle) * 1000) / 1000 : 0
+  const rows = (q.data?.couriers || []).filter(r => r.summary.jobs > 0 || r.cash.some(c => c.to_settle > 0))
+  const open = (row: Row, cash: Cash) => { setSettling({ row, cash }); setReceived(String(cash.to_settle)); setNote('') }
+  const diff = settling ? Math.round((Number(received || 0) - settling.cash.to_settle) * 1000) / 1000 : 0
 
   return (
     <div className="flex flex-col gap-6">
@@ -67,25 +68,33 @@ function CashView({ s }: { s: SettingsResponse }) {
         : (
           <div className="grid items-start gap-4 lg:grid-cols-2">
             {rows.map(r => {
-              const cur = r.summary.currency || r.jobs[0]?.currency || 'USD'
+              const days: Cash[] = r.cash.length ? r.cash : [{ currency: r.summary.currency || 'USD', due: 0, collected: 0, short: 0, to_settle: 0, to_settle_jobs: 0, oldest_unsettled: null }]
+              const waiting = days.some(c => c.to_settle > 0)
               return (
                 <Card key={r.courier.id} padding="none">
                   <div className="flex items-center gap-3 border-b border-line-soft px-4 py-3">
                     <Avatar name={r.courier.name} size="sm" />
                     <p className="min-w-0 flex-1 truncate font-semibold text-ink" dir="auto">{r.courier.name}</p>
-                    {r.to_settle > 0
-                      ? (q.data!.can_settle && <Button size="sm" icon={BanknotesIcon} onClick={() => open(r)}>{t('k_settle')}</Button>)
-                      : r.summary.collected > 0 && <Badge tone="success" icon={CheckBadgeIcon}>{t('k_all_settled')}</Badge>}
+                    {!waiting && r.summary.collected > 0 && <Badge tone="success" icon={CheckBadgeIcon}>{t('k_all_settled')}</Badge>}
                   </div>
-                  <div className="grid grid-cols-2 gap-2 p-4 sm:grid-cols-4">
-                    <Amount label={t('k_due')} value={money(r.summary.due, cur)} />
-                    <Amount label={t('k_collected')} value={money(r.summary.collected, cur)} />
-                    <Amount label={t('k_short')} value={money(r.summary.short, cur)} tone={r.summary.short > 0 ? 'danger' : undefined} />
-                    <Amount label={t('k_to_settle')} value={money(r.to_settle, cur)} tone={r.to_settle > 0 ? undefined : 'success'} />
-                  </div>
-                  {r.oldest_unsettled && r.oldest_unsettled < date && <p className="px-4 pb-2 text-xs text-warning">{t('k_to_settle_since', { date: fmtDate(r.oldest_unsettled) })}</p>}
+                  {days.map(c => (
+                    <div key={c.currency} className="flex flex-col gap-2 border-b border-line-soft p-4 last:border-b-0">
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                        <Amount label={t('k_due')} value={money(c.due, c.currency)} />
+                        <Amount label={t('k_collected')} value={money(c.collected, c.currency)} />
+                        <Amount label={t('k_short')} value={money(c.short, c.currency)} tone={c.short > 0 ? 'danger' : undefined} />
+                        <Amount label={t('k_to_settle')} value={money(c.to_settle, c.currency)} tone={c.to_settle > 0 ? undefined : 'success'} />
+                      </div>
+                      {c.to_settle > 0 && (
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-xs text-warning">{c.oldest_unsettled && c.oldest_unsettled < date ? t('k_to_settle_since', { date: fmtDate(c.oldest_unsettled) }) : ''}</p>
+                          {q.data!.can_settle && <Button size="sm" icon={BanknotesIcon} onClick={() => open(r, c)}>{t('k_settle')}</Button>}
+                        </div>
+                      )}
+                    </div>
+                  ))}
                   {r.jobs.length > 0 && (
-                    <ul className="divide-y divide-line-soft border-t border-line-soft">
+                    <ul className="divide-y divide-line-soft">
                       {r.jobs.map(j => (
                         <li key={j.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
                           <span className="min-w-0 flex-1">
@@ -123,12 +132,12 @@ function CashView({ s }: { s: SettingsResponse }) {
           </ul>
         </Card>
       )}
-      <Modal open={!!settling} onClose={() => setSettling(null)} icon={BanknotesIcon} title={settling ? t('k_settle_title', { name: settling.courier.name }) : ''}
-        description={settling ? t('k_expected', { amount: money(settling.to_settle, settling.summary.currency), n: fmtNumber(settling.to_settle_jobs) }) : undefined}
+      <Modal open={!!settling} onClose={() => setSettling(null)} icon={BanknotesIcon} title={settling ? t('k_settle_title', { name: settling.row.courier.name, currency: settling.cash.currency }) : ''}
+        description={settling ? t('k_expected', { amount: money(settling.cash.to_settle, settling.cash.currency), n: fmtNumber(settling.cash.to_settle_jobs) }) : undefined}
         footer={<><Button variant="ghost" onClick={() => setSettling(null)}>{tc('cancel')}</Button><Button loading={settle.isLoading} disabled={received === ''} onClick={() => settle.mutate()}>{t('k_settle')}</Button></>}>
         <div className="flex flex-col gap-4">
           <Field label={t('k_received')}><Input type="number" inputMode="decimal" dir="ltr" min={0} step="0.01" value={received} onChange={e => setReceived(e.target.value)} autoFocus /></Field>
-          {settling && received !== '' && diff !== 0 && <p className={cn('text-sm font-medium', diff < 0 ? 'text-danger' : 'text-success')}>{t('k_diff', { amount: money(diff, settling.summary.currency) })}</p>}
+          {settling && received !== '' && diff !== 0 && <p className={cn('text-sm font-medium', diff < 0 ? 'text-danger' : 'text-success')}>{t('k_diff', { amount: money(diff, settling.cash.currency) })}</p>}
           <Field label={t('k_note')}><Textarea rows={2} maxLength={500} value={note} onChange={e => setNote(e.target.value)} /></Field>
         </div>
       </Modal>

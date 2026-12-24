@@ -5,19 +5,19 @@ import { ArrowLeftIcon, DocumentTextIcon } from '@heroicons/react/24/outline'
 import { ErrorScreen } from '@/components/marketing/ErrorScreen'
 import HelpLayout from '@/components/crm-support/kb/HelpLayout'
 import KbArticleBody from '@/components/crm-support/kb/KbArticleBody'
-import { useT } from '@/lib/i18n-local'
-import messages from '@/locales/dashboard/crm-support/kb'
+import { useHelpT } from '@/components/crm-support/kb/useHelpT'
 import type { HelpArticleFull, HelpArticleSummary, HelpCenter } from '@/lib/crm-support/kb-public'
 
-type Props = { notFound: true } | { notFound?: false; center: Pick<HelpCenter, 'slug' | 'title'>; article: Omit<HelpArticleFull, 'id'>; related: HelpArticleSummary[] }
+type Props = { notFound: true; lang: string } | { notFound?: false; center: Pick<HelpCenter, 'slug' | 'title' | 'lang'>; article: Omit<HelpArticleFull, 'id'>; related: HelpArticleSummary[] }
 
 export default function HelpArticlePage(props: Props) {
-  const { t, fmtDate, lang, dir } = useT(messages)
+  const help = useHelpT(props.notFound ? props.lang : props.center.lang)
+  const { t, fmtDate, lang, dir } = help
   if (props.notFound) return <ErrorScreen lang={lang} dir={dir} title={t('help_not_found_title')} body={t('help_not_found_desc')} />
   const { center, article, related } = props
   const aDir = article.language === 'ar' ? 'rtl' : 'ltr'
   return (
-    <HelpLayout slug={center.slug} title={center.title || t('help_title_default')} pageTitle={article.title} description={article.excerpt} compact>
+    <HelpLayout help={help} slug={center.slug} title={center.title || t('help_title_default')} pageTitle={article.title} description={article.excerpt} compact>
       <Link href={`/help/${center.slug}`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-link hover:text-link-hover">
         <ArrowLeftIcon className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />{t('help_back')}
       </Link>
@@ -51,7 +51,8 @@ export const getServerSideProps: GetServerSideProps<Props> = async ({ params, re
   const data = await loadHelpArticle(params?.slug, params?.article).catch(() => null)
   if (!data) {
     res.statusCode = 404
-    return { props: { notFound: true } }
+    const { pickLang } = await import('@/lib/impersonation/policy')
+    return { props: { notFound: true, lang: pickLang(req.cookies.wabek_lang, req.headers['accept-language']) } }
   }
   // View counter (people only; link previews and crawlers are skipped).
   const { isBotClick } = await import('@/lib/link-safety')
@@ -61,5 +62,5 @@ export const getServerSideProps: GetServerSideProps<Props> = async ({ params, re
   }
   res.setHeader('Cache-Control', 'private, no-store')
   const { id: _id, ...article } = data.article
-  return { props: { center: { slug: data.center.slug, title: data.center.title }, article, related: data.related } }
+  return { props: { center: { slug: data.center.slug, title: data.center.title, lang: data.center.lang }, article, related: data.related } }
 }

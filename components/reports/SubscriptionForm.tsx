@@ -1,23 +1,25 @@
 // Weekly report / morning brief opt-in form (one subscription of the signed-in person).
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { useMutation } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import { Button, Checkbox, Field, Input, Select, Switch } from '@/components/ui'
 import { errorCode } from '@/components/reports/shared'
 import { useT } from '@/lib/i18n-local'
+import { deviceTimeZone, timeZones } from '@/lib/timezones'
 import messages from '@/locales/dashboard/reports/settings'
 
 export type Kind = 'weekly' | 'brief'
 export interface Sub { kind: Kind; enabled: boolean; channels: string[]; day_of_week: number; hour: number; timezone: string | null; language: string | null; phone: string | null; last_sent_at: string | null; last_error: string | null }
 
-const browserTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone } catch { return 'UTC' } }
 
 export function SubscriptionForm({ kind, sub, profile, onSaved }: { kind: Kind; sub: Sub; profile: { phone: string | null }; onSaved: () => void }) {
   const { t, fmtDateTime } = useT(messages)
   const [f, setF] = useState(sub)
   useEffect(() => { setF({ ...sub, phone: sub.phone || profile.phone }) }, [sub, profile.phone])
-  const tz = f.timezone || browserTz()
+  const here = deviceTimeZone()
+  const tz = f.timezone || here || 'UTC'
+  const zones = useMemo(() => { const all = timeZones(); return (all.includes(tz) ? all : [tz, ...all]).map(z => ({ value: z, label: z.replace(/_/g, ' ') })) }, [tz])
   const save = useMutation(() => axios.put('/api/reports/subscriptions', { ...f, kind, timezone: tz }), {
     onSuccess: () => { toast.success(t('saved')); onSaved() },
     onError: (e: unknown) => void toast.error(errorCode(e) === 'invalid_phone' ? t('err_phone') : t('err_other')),
@@ -25,8 +27,9 @@ export function SubscriptionForm({ kind, sub, profile, onSaved }: { kind: Kind; 
   const channels = kind === 'weekly' ? ['in_app', 'email', 'whatsapp', 'push'] : ['in_app', 'push', 'whatsapp']
   const toggle = (c: string, on: boolean) => setF(s => ({ ...s, channels: on ? Array.from(new Set([...s.channels, c])) : s.channels.filter(x => x !== c) }))
   const errText = (e: string) => {
-    const code = e.split(':').pop() || ''
-    return code === 'no_template' ? t('err_no_template') : code === 'no_instance' ? t('err_no_instance') : code === 'no_phone' ? t('err_no_phone') : code === 'not_allowed' ? t('err_not_allowed') : t('err_other')
+    const [first, last] = e.split(':'), code = last || first
+    const why = code === 'no_template' ? t('err_no_template') : code === 'no_instance' ? t('err_no_instance') : code === 'no_phone' ? t('err_no_phone') : code === 'no_device' ? t('err_no_device') : code === 'no_email' ? t('err_no_email') : code === 'not_allowed' ? t('err_not_allowed') : t('err_other')
+    return last && channels.includes(first) ? t('channel_error', { channel: t(`ch_${first}` as 'ch_push'), error: why }) : why
   }
   return (
     <form className="flex flex-col gap-4" onSubmit={e => { e.preventDefault(); save.mutate() }}>
@@ -42,7 +45,9 @@ export function SubscriptionForm({ kind, sub, profile, onSaved }: { kind: Kind; 
               options={[{ value: '', label: t('lang_auto') }, { value: 'en', label: t('lang_en') }, { value: 'ar', label: t('lang_ar') }, { value: 'fr', label: t('lang_fr') }, { value: 'tr', label: t('lang_tr') }]} />
           </Field>
         </div>
-        <p className="-mt-2 text-xs text-muted">{t('tz_note', { tz })}</p>
+        <Field label={t('tz')} labelAction={here && here !== tz ? <button type="button" className="font-medium text-link" onClick={() => setF(s => ({ ...s, timezone: here }))}>{t('tz_here', { tz: here.replace(/_/g, ' ') })}</button> : undefined}>
+          <Select value={tz} onChange={e => setF(s => ({ ...s, timezone: e.target.value }))} options={zones} />
+        </Field>
         <fieldset>
           <legend className="mb-2 text-sm font-medium text-ink">{t('channels')}</legend>
           <div className="grid gap-2 sm:grid-cols-2">
@@ -56,7 +61,7 @@ export function SubscriptionForm({ kind, sub, profile, onSaved }: { kind: Kind; 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-soft pt-3">
         <div className="text-xs text-muted">
           {sub.last_sent_at && <p>{t('last_sent', { when: fmtDateTime(sub.last_sent_at) })}</p>}
-          {sub.last_error && <p className="text-warning">{t('last_error', { error: errText(sub.last_error) })}</p>}
+          {sub.last_error && sub.last_error.split(',').map(e => <p key={e} className="text-warning">{t('last_error', { error: errText(e) })}</p>)}
         </div>
         <Button type="submit" size="sm" loading={save.isLoading}>{t('save')}</Button>
       </div>

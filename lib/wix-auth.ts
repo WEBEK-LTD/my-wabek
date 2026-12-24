@@ -13,7 +13,7 @@
 //    server-side, never taken from the request.
 
 import { NextApiRequest, NextApiResponse } from 'next'
-import { createHmac } from 'crypto'
+import { createHash, createHmac, randomBytes } from 'crypto'
 import { importSPKI, jwtVerify, decodeJwt, KeyLike, JWTPayload as JoseJWTPayload } from 'jose'
 import { safeEqual, requireEnv } from './security'
 import { supabaseAdmin } from './supabase'
@@ -154,18 +154,55 @@ export interface LinkMeta {
   linkedBy?: string | null
   /** api_keys.id when the link was made with an API key (/api/wix/setup). */
   apiKeyId?: string | null
+  /** The account the Wix app made for this store: the link moves away from it (the account itself stays). */
+  from?: string | null
+}
+
+// ── One-time code: a store from the Wix app page to an existing account ───────
+const LINK_CODE_MS = 20 * 60_000
+const linkCodeKey = (code: string) => `wix_link_${createHash('sha256').update(code).digest('hex')}`
+
+/** Made for a verified Wix session (/api/wix/link-account); only its hash is stored. */
+export async function createWixLinkCode(instanceId: string, from: string | null): Promise<string | null> {
+  const code = randomBytes(24).toString('hex')
+  const now = new Date().toISOString()
+  const { error } = await supabaseAdmin().from('system_settings').insert({ key: linkCodeKey(code), value: { instance_id: instanceId, from }, updated_at: now })
+  if (error) { console.error('[wix-auth] link code not saved:', error.message); return null }
+  return code
+}
+
+/** The store behind a code; `use` = the code ends here. null = unknown, used or too old. */
+export async function readWixLinkCode(code: unknown, use: boolean): Promise<{ instanceId: string; from: string | null; siteName: string | null } | null> {
+  if (typeof code !== 'string' || !/^[a-f0-9]{48}$/.test(code)) return null
+  const db = supabaseAdmin()
+  const rows = db.from('system_settings')
+  const since = new Date(Date.now() - LINK_CODE_MS).toISOString()
+  const { data } = use
+    ? await rows.delete().eq('key', linkCodeKey(code)).gte('updated_at', since).select('value').maybeSingle()
+    : await rows.select('value').eq('key', linkCodeKey(code)).gte('updated_at', since).maybeSingle()
+  const v = data?.value as { instance_id?: string; from?: string | null } | undefined
+  if (!v?.instance_id) return null
+  const { data: install } = await db.from('wix_installations').select('site_name').eq('wix_instance_id', v.instance_id).maybeSingle()
+  return { instanceId: v.instance_id, from: v.from || null, siteName: (install?.site_name as string) || null }
 }
 
 /**
  * Link a (verified) Wix instance to a WABEK user. Refuses when the store is
  * already linked to another account, and never overwrites an existing
  * installation owner. Only the account owner (or a full-scope API key of the
- * owner) may call this — see /api/wix/link-account, /connect, /setup.
+ * owner) may call this — see /api/wix/connect, /setup.
  */
 export async function linkWixInstance(userId: string, wixInstanceId: string, meta: LinkMeta = {}): Promise<'linked' | 'taken'> {
   const db = supabaseAdmin()
-  const { data: links } = await db.from('wix_user_links').select('user_id').eq('wix_instance_id', wixInstanceId)
-  if (links?.some(l => l.user_id !== userId)) return 'taken'
+  const { data: links, error: unread } = await db.from('wix_user_links').select('user_id').eq('wix_instance_id', wixInstanceId)
+  if (unread) throw unread
+  const others = (links || []).filter(l => l.user_id !== userId)
+  if (others.some(l => l.user_id !== meta.from)) return 'taken'
+  if (others.length) {
+    const { error } = await db.from('wix_user_links').delete().eq('wix_instance_id', wixInstanceId).eq('user_id', meta.from as string)
+    if (error) throw error
+    await db.from('wix_installations').update({ owner_id: userId }).eq('wix_instance_id', wixInstanceId)
+  }
 
   const now = new Date().toISOString()
   const { data: install } = await db.from('wix_installations').select('id').eq('wix_instance_id', wixInstanceId).maybeSingle()
@@ -176,7 +213,7 @@ export async function linkWixInstance(userId: string, wixInstanceId: string, met
   }
   const base = { user_id: userId, wix_instance_id: wixInstanceId, connected_at: now }
   const audit = { linked_by: meta.linkedBy ?? userId, api_key_id: meta.apiKeyId ?? null }
-  if (!links?.length) {
+  if (links?.length === others.length) {
     const { error } = await db.from('wix_user_links').upsert({ ...base, ...audit }, { onConflict: 'user_id,wix_instance_id' })
     if (error && isMissingDbObject(error)) {
       warnMissingOnce('wix_user_links.linked_by / api_key_id (048)', error)

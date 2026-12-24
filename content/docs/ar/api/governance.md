@@ -57,10 +57,10 @@ curl -X POST https://waabek.com/api/v1/governance/consent \
 ```
 
 ```json
-{ "id": "6f1c9a52-0d7e-4a7f-9c41-2b8f0e3d5a10" }
+{ "id": "6f1c9a52-0d7e-4a7f-9c41-2b8f0e3d5a10", "opted_out": false }
 ```
 
-يُربط القيد بجهة الاتصال صاحبة الرقم إن وُجدت. السجل للإضافة فقط: لتسجيل سحب الموافقة أرسل قيدًا جديدًا بـ ‎`"status": "withdrawn"`‎.
+يُربط القيد بجهة الاتصال صاحبة الرقم إن وُجدت. وللغرضين ‎`marketing`‎ و‎`all`‎ يُلغي ‎`withdrawn`‎ اشتراك جهة الاتصال أيضًا (ويُحفظ الرقم الجديد كجهة اتصال غير مشتركة)، ويعيد ‎`granted`‎ اشتراكها إلا إذا ألغى العميل اشتراكه برسالة «إلغاء» أو ضُبط الإلغاء بطريقة أخرى. ويبيّن ‎`opted_out`‎ الحالة بعد ذلك. السجل للإضافة فقط: لتسجيل سحب الموافقة أرسل قيدًا جديدًا بـ ‎`"status": "withdrawn"`‎.
 
 ## قراءة سجل الموافقات
 
@@ -72,7 +72,7 @@ curl -X POST https://waabek.com/api/v1/governance/consent \
 | `contact_id` | معرّف جهة الاتصال |
 | `status` | `granted` \| `withdrawn` |
 | `channel` | إحدى القنوات أعلاه |
-| `from` و`to` | `YYYY-MM-DD` |
+| `from` و`to` | `YYYY-MM-DD` بالمنطقة الزمنية للحساب |
 | `limit` و`offset` | ≤ 200، الافتراضي 50 |
 
 ```json
@@ -93,11 +93,11 @@ curl -X POST https://waabek.com/api/v1/governance/consent \
 
 | الاستعلام | |
 |---|---|
-| `entity_type` | `deal`، `contact`، `task`، `ticket`، `settings`، `permissions`، `team`، `export`، `privacy`، `consent`، `security`، `session`، `backup`، `retention`، `recycle_bin`، `workspace` |
+| `entity_type` | `deal`، `pipeline`، `contact`، `task`، `ticket`، `order`، `appointment`، `portal`، `api_key`، `marketplace_app`، `settings`، `permissions`، `team`، `export`، `privacy`، `consent`، `security`، `session`، `backup`، `retention`، `recycle_bin`، `workspace` |
 | `action` | `create`، `update`، `delete`، `restore`، `export`، `erase`، `anonymise`، `grant`، `withdraw`، `enable`، `disable`، `revoke`، `login`، `switch`، `invite`، `accept`، `download` |
 | `actor_id` | من نفّذ الإجراء (معرّف المستخدم) |
 | `entity_id` | سجل واحد |
-| `from` و`to` | `YYYY-MM-DD` |
+| `from` و`to` | `YYYY-MM-DD` بالمنطقة الزمنية للحساب |
 | `limit` و`offset` | ≤ 200، الافتراضي 50 |
 
 ```json
@@ -115,7 +115,7 @@ curl -X POST https://waabek.com/api/v1/governance/consent \
 
 ## الوصول إلى السجلات وواجهة CRM
 
-عندما يقيّد الحساب ما يراه أعضاء الفريق (CRM ← الوصول إلى السجلات)، تطبّق نقاط CRM ‏— ‎`/api/v1/crm/deals`‎ و‎`/api/v1/crm/tasks`‎ و‎`/api/v1/crm/contacts/{id}`‎ و‎`/api/v1/tickets`‎ — القاعدة نفسها على **المفاتيح التي أنشأها عضو في الفريق** وعلى جلسات الأعضاء: تعرض وتفتح فقط السجلات التي يحق لذلك العضو رؤيتها، وتجيب السجلات الأخرى ‎`404 not_found`‎. لا تتأثر مفاتيح المالك.
+عندما يقيّد الحساب ما يراه أعضاء الفريق (CRM ← الوصول إلى السجلات)، تطبّق نقاط CRM ‏— ‎`/api/v1/crm/deals`‎ و‎`/api/v1/crm/tasks`‎ و‎`/api/v1/crm/contacts/{id}`‎ و‎`/api/v1/tickets`‎ — وكل نقطة أخرى تعيد بيانات العملاء أو تغيّرها القاعدة نفسها على **المفاتيح التي أنشأها عضو في الفريق** وعلى جلسات الأعضاء: تعرض وتفتح فقط السجلات التي يحق لذلك العضو رؤيتها، وتجيب السجلات الأخرى ‎`404 not_found`‎. لا تتأثر مفاتيح المالك.
 
 ## قائمة عناوين IP
 

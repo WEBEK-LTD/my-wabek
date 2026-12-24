@@ -112,3 +112,30 @@ test('frequency caps', () => {
   assert.equal(w.ok, false)
   assert.deepEqual(capDecision([now - 3_600_000], now, { perDay: 0, perWeek: 0 }), { ok: true })
 })
+
+test('sandbox chatbot: never the branch of another choice', () => {
+  const flow = (edges: { id: string; source: string; target: string; label?: string }[]) => ({
+    trigger_type: 'keyword', trigger_keywords: ['menu'],
+    nodes: [
+      { id: 's', type: 'start', data: {} },
+      { id: 'b', type: 'buttons', data: { text: 'Pick', buttons: [{ id: 'x', text: 'One' }, { id: 'y', text: 'Two' }] } },
+      { id: 'c', type: 'condition', data: { variable: 'name', operator: 'not_empty' } },
+      { id: 'm', type: 'message', data: { text: 'First' } },
+    ],
+    edges: [{ id: '0', source: 's', target: 'b' }, ...edges],
+  })
+  const run = (edges: { id: string; source: string; target: string; label?: string }[], ...replies: string[]) => {
+    const r = simulateChatbot(flow(edges), contact, ['menu', ...replies].map(text => ({ kind: 'reply' as const, text })), { startAt: T0 })
+    return [r.status, ...r.transcript.filter(m => m.dir === 'out').map(m => String(m.text).split('\n')[0])]
+  }
+  const one = [{ id: '1', source: 'b', target: 'm', label: 'One' }]
+  assert.deepEqual(run(one, 'One'), ['completed', 'Pick', 'First'])
+  assert.deepEqual(run(one, 'Two'), ['completed', 'Pick'])
+  assert.deepEqual(run(one, 'hello'), ['waiting', 'Pick', 'Pick'])
+  assert.deepEqual(run(one, 'hello', 'photo'), ['completed', 'Pick', 'Pick'])
+  assert.deepEqual(run(one, 'hello', '1'), ['completed', 'Pick', 'Pick', 'First'])
+  // Older flows: one unlabelled edge for every answer.
+  assert.deepEqual(run([{ id: '1', source: 'b', target: 'm' }], 'Two'), ['completed', 'Pick', 'First'])
+  // The condition is met, only "not met" is linked.
+  assert.deepEqual(run([{ id: '1', source: 'b', target: 'c' }, { id: '2', source: 'c', target: 'm', label: 'false' }], 'One'), ['completed', 'Pick'])
+})

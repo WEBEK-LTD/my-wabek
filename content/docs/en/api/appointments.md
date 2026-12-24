@@ -249,7 +249,7 @@ PATCH /api/v1/appointments/{id}
 { "action": "reschedule", "starts_at": "2026-12-16T08:00:00.000Z" }
 ```
 
-`200 OK` with `{ "appointment": { … } }`. Cancelling an already cancelled appointment returns it unchanged. `confirm`, `complete` and `no_show` are refused for a cancelled appointment (`400` `invalid_status`).
+`200 OK` with `{ "appointment": { … } }`. Cancelling an already cancelled appointment returns it unchanged. `confirm`, `complete` and `no_show` are refused for a cancelled appointment, and `cancel` for one that is already completed or marked no-show (`400` `invalid_status`).
 
 ## Errors
 

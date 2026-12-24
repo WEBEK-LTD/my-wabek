@@ -10,9 +10,12 @@ import {
   PlusIcon, QrCodeIcon, CloudIcon, DevicePhoneMobileIcon, SignalIcon, CheckIcon,
   ExclamationTriangleIcon, BookOpenIcon,
 } from '@heroicons/react/24/outline'
-import { Button, Card, CardHeader, ConfirmDialog, EmptyState, PageHeader, StatCard, Tabs } from '@/components/ui'
+import { Button, Card, CardHeader, EmptyState, PageHeader, StatCard, Tabs } from '@/components/ui'
 import { CardsSkeleton, ErrorState, apiError } from '@/components/settings/Shared'
-import { NumberCard, isWebInstance, type Instance } from '@/components/numbers/NumberCard'
+import { NumberCard } from '@/components/numbers/NumberCard'
+import { isNeverLinked, isWebInstance, problemOf, receiveProblem, type Instance } from '@/components/numbers/instance'
+import { RegisterPinDialog, useProblemText } from '@/components/numbers/CloudIssues'
+import { DeleteNumberDialog } from '@/components/numbers/DeleteNumberDialog'
 import { QrDialog } from '@/components/numbers/QrDialog'
 import { ConnectNumberDialog } from '@/components/numbers/ConnectNumberDialog'
 import { CloudApiForm } from '@/components/numbers/CloudApiForm'
@@ -20,19 +23,13 @@ import { rich } from '@/components/settings/Shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/instances'
 import { usePermissions } from '@/components/layout/usePermissions'
-
-// Server webhook_warning_code → dictionary key (the server text is English).
-const WEBHOOK_WARNINGS: Record<string, keyof typeof messages.en> = {
-  subscribe_failed: 'warnSubscribeFailed',
-  subscribe_unconfirmed: 'warnSubscribeUnconfirmed',
-  subscribe_error: 'warnSubscribeError',
-  no_waba: 'warnNoWaba',
-}
+import { numberState } from '@/lib/number-state'
 
 // Server error `code` → dictionary key.
 const SERVER_CODES: Record<string, keyof typeof messages.en> = {
   plan_limit: 'oauth_plan_limit',
   number_in_use: 'numberInUse',
+  number_not_yours: 'numberNotYours',
   missing_phone: 'oauth_no_phone',
   meta_lookup_failed: 'oauth_no_phone',
   state_expired: 'oauth_invalid_state',
@@ -47,16 +44,21 @@ const SERVER_CODES: Record<string, keyof typeof messages.en> = {
 
 export default function InstancesPage() {
   const { t } = useT(messages)
-  const { can } = usePermissions()
+  const problemText = useProblemText()
+  const { can, isOwner, isPlatformAdmin } = usePermissions()
+  // What to set up, for the people who run the platform only.
+  const setup = (text: string, name: string) => (isPlatformAdmin ? `${text} (${name})` : text)
   const canEdit = can('numbers', 'edit')
   const qc = useQueryClient()
   const router = useRouter()
   const [filter, setFilter] = useState<'all' | 'cloud' | 'web'>('all')
   const [showConnect, setShowConnect] = useState(false)
-  const [showCloudForm, setShowCloudForm] = useState(false)
+  // `inst`: new details for a number that is connected already.
+  const [cloudForm, setCloudForm] = useState<{ inst: Instance | null } | null>(null)
   const [metaLoading, setMetaLoading] = useState(false)
   const [qrInstance, setQrInstance] = useState(null)
   const [toDelete, setToDelete] = useState<Instance | null>(null)
+  const [pinOf, setPinOf] = useState<Instance | null>(null)
   const qrPollRef = useRef(null)
 
   // Meta Embedded Signup handler (unchanged flow)
@@ -129,9 +131,9 @@ export default function InstancesPage() {
             ...ids,
           })).then(r => {
             if (r.data.success) {
-              toast.success(r.data.reconnected ? t('cloudReconnected') : t('connectedOk'))
-              if (r.data.webhook_subscribed === false) toast(t('warnSubscribeUnconfirmed'), { duration: 9000 })
-              qc.invalidateQueries('instances')
+              setShowConnect(false)
+              setCloudForm(null)
+              cloudSaved(r.data)
             } else {
               toast.error(t('connectError'))
             }
@@ -160,7 +162,7 @@ export default function InstancesPage() {
       })
 
     } catch (e: any) {
-      toast.error(e?.response?.data ? metaErrorText(e) : t('metaNotConfigured'))
+      toast.error(e?.response?.data ? metaErrorText(e) : setup(t('metaNotConfigured'), 'META_APP_ID'))
       setMetaLoading(false)
     }
   }
@@ -170,17 +172,27 @@ export default function InstancesPage() {
     const d = e?.response?.data || {}
     const code = String(d.code || '')
     const key = SERVER_CODES[code] || SERVER_CODES[code.toLowerCase()]
+    if (key === 'oauth_not_configured') return setup(t(key), 'META_APP_ID, META_APP_SECRET')
+    if (key === 'webNotConfigured') return setup(t(key), 'WA_WEB_SERVER_URL, WA_WEB_SERVER_SECRET')
     if (key) return t(key)
     if (e?.response?.status === 503) return t('waServerUnreachable')
     return fallback
   }
   const metaErrorText = (e: any) => codeText(e, t('connectError'))
 
+  // What is still missing stays on the number's card.
+  const cloudSaved = (d: { instance?: Instance; reconnected?: boolean }) => {
+    qc.invalidateQueries('instances')
+    if (d.instance && numberState(d.instance) === 'unregistered') toast(t('savedNotActive'), { duration: 9000 })
+    else if (d.instance && receiveProblem(d.instance)) toast(t('savedNoReceive'), { duration: 9000 })
+    else toast.success(d.reconnected ? t('cloudReconnected') : t('cloudConnected'))
+  }
+
   const { data, isLoading, isError, error, refetch } = useQuery('instances', () => axios.get('/api/whatsapp/instances').then(r => r.data))
   const instances: Instance[] = data?.instances || []
   const cloudInstances = instances.filter(i => !i.instance_type || i.instance_type === 'cloud_api')
   const webInstances = instances.filter(i => i.instance_type === 'wa_web')
-  const connectedCount = instances.filter(i => i.status === 'connected').length
+  const connectedCount = instances.filter(i => numberState(i) === 'connected').length
   const visible = filter === 'cloud' ? cloudInstances : filter === 'web' ? webInstances : instances
 
   // Show success/error from Meta OAuth redirect
@@ -198,7 +210,14 @@ export default function InstancesPage() {
     }
   }, [router.query])
 
-  // Poll QR code status (unchanged)
+  // Both the open dialog and the request for a code can find the number linked.
+  const qrConnected = (phone?: string | null) => {
+    setQrInstance(null)
+    qc.invalidateQueries('instances')
+    toast.success(phone ? t('connectedPhone', { phone }) : t('connectedOk'), { id: 'number-connected' })
+  }
+
+  // Poll QR code status
   useEffect(() => {
     if (!qrInstance) { clearInterval(qrPollRef.current); return }
     qrPollRef.current = setInterval(async () => {
@@ -206,26 +225,37 @@ export default function InstancesPage() {
         const { data } = await axios.get(`/api/whatsapp/wa-web?instanceId=${qrInstance.id}`)
         if (data.status === 'connected') {
           clearInterval(qrPollRef.current)
-          setQrInstance(null)
-          qc.invalidateQueries('instances')
-          toast.success(t('connectedPhone', { phone: data.phoneNumber }))
-        } else if (data.qrCode && data.qrCode !== qrInstance.qr_code) {
-          setQrInstance(prev => ({ ...prev, qr_code: data.qrCode, status: data.status }))
+          qrConnected(data.phoneNumber)
+        } else {
+          const none = !!data.expired || !!data.reconnecting
+          setQrInstance(prev => (prev ? { ...prev, status: data.status, refused: data.refused || null, expired: !!data.expired, reconnecting: !!data.reconnecting, qr_code: data.qrCode || (none ? null : prev.qr_code) } : prev))
         }
-      } catch {}
+      } catch (e) {
+        if (e?.response?.status !== 404) return
+        clearInterval(qrPollRef.current)
+        setQrInstance(null)
+        qc.invalidateQueries('instances')
+        toast.error(t('numberGone'))
+      }
     }, 3000)
     return () => clearInterval(qrPollRef.current)
   }, [qrInstance?.id])
 
+  // /dashboard/instances?reconnect=<id>: from a notification, or Meta sign-in with a step left.
+  const reconnectId = router.query.reconnect
+  useEffect(() => {
+    if (!reconnectId || !data) return
+    router.replace('/dashboard/instances', undefined, { shallow: true })
+    const inst = instances.find(i => i.id === reconnectId)
+    if (!inst) { toast.error(t('numberGone')); return }
+    const state = numberState(inst)
+    if (canEdit && state !== 'connected' && (isWebInstance(inst) || state === 'disconnected')) reconnect(inst)
+    else document.getElementById(`number-${inst.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [reconnectId, !!data])
+
   const createCloudMut = useMutation(
     (body) => axios.post('/api/whatsapp/instances', body),
-    { onSuccess: (res) => {
-        qc.invalidateQueries('instances'); setShowCloudForm(false)
-        toast.success(res?.data?.reconnected ? t('cloudReconnected') : t('cloudConnected'))
-        const warnKey = WEBHOOK_WARNINGS[res?.data?.webhook_warning_code]
-        if (warnKey) toast(t(warnKey, { reason: res?.data?.meta_reason || '' }), { duration: 9000 })
-        else if (res?.data?.webhook_warning) toast(res.data.webhook_warning, { duration: 8000 })
-      }, onError: (e) => toast.error(e?.response?.data?.code === 'number_in_use' ? t('numberInUse') : apiError(e, t('connectError'))) }
+    { onSuccess: (res) => { setCloudForm(null); cloudSaved(res.data) }, onError: () => {} } // a refusal is shown in the form
   )
 
   const setDefaultMut = useMutation(
@@ -240,7 +270,11 @@ export default function InstancesPage() {
     (id) => axios.post('/api/whatsapp/subscribe-webhook', { instance_id: id }),
     {
       onSuccess: () => toast.success(t('webhookFixed'), { duration: 6000 }),
-      onError: (e) => toast.error(t('webhookFixFailed', { reason: e?.response?.data?.error || '' }), { duration: 9000 }),
+      onError: (e) => {
+        const p = problemOf(e)
+        toast.error(p ? <span>{problemText(p)}</span> : apiError(e, t('connectError')), { duration: 9000 })
+      },
+      onSettled: () => { qc.invalidateQueries('instances') },
     }
   )
 
@@ -258,7 +292,7 @@ export default function InstancesPage() {
       },
       onError: (e) => {
         if (e?.response?.data?.configured === false) {
-          toast.error(t('webNotConfigured'), { duration: 6000 })
+          toast.error(codeText(e, t('webNotConfigured')), { duration: 6000 })
         } else {
           toast.error(codeText(e, t('sessionError')), { duration: 5000 })
         }
@@ -267,12 +301,14 @@ export default function InstancesPage() {
   )
 
   const refreshQRMut = useMutation(
-    (instanceId) => axios.post('/api/whatsapp/wa-web', { action: 'request_qr', instanceId }),
+    // `fresh`: a new code even when the phone still seems to be linked.
+    ({ id, fresh }) => axios.post('/api/whatsapp/wa-web', { action: 'request_qr', instanceId: id, ...(fresh ? { fresh } : {}) }),
     {
-      onSuccess: (res, instanceId) => {
-        const inst = instances.find(i => i.id === instanceId)
-        if (inst) setQrInstance(prev => ({ ...(prev?.id === instanceId ? prev : inst), qr_code: res.data?.qrCode || prev?.qr_code || inst.qr_code }))
-        toast.success(t('qrRefreshed'))
+      onSuccess: (res, { id, fresh }) => {
+        const d = res.data
+        if (d.connected) { qrConnected(d.phoneNumber); return }
+        setQrInstance(prev => (prev?.id === id ? { ...prev, qr_code: d.qrCode || null, refused: d.refused || null, expired: false, reconnecting: !!d.reconnecting } : prev))
+        if (fresh && d.qrCode && d.qrCode !== qrInstance?.qr_code) toast.success(t('qrRefreshed'))
       },
       onError: (e) => toast.error(codeText(e, t('qrRefreshFailed')), { duration: 6000 }),
     }
@@ -283,7 +319,7 @@ export default function InstancesPage() {
   const closeQr = () => {
     const inst = qrInstance
     setQrInstance(null)
-    if (inst?.id && inst.instance_type === 'wa_web' && (!inst.phone_number || inst.phone_number === 'pending')) {
+    if (inst && isNeverLinked(inst)) {
       axios.post('/api/whatsapp/wa-web', { action: 'abandon', instanceId: inst.id })
         .catch(() => {})
         .finally(() => qc.invalidateQueries('instances'))
@@ -296,14 +332,22 @@ export default function InstancesPage() {
     (id) => axios.delete(`/api/whatsapp/instances/${id}`),
     {
       onSuccess: () => { qc.invalidateQueries('instances'); setToDelete(null); toast.success(t('numberDeleted')) },
-      onError: (e) => toast.error(apiError(e, t('deleteError'))),
+      onError: (e) => {
+        const status = e?.response?.status
+        if (status === 404) { qc.invalidateQueries('instances'); setToDelete(null) }
+        toast.error(status === 404 ? t('numberGone') : e?.response?.data?.code === 'delete_failed' ? t('deleteFailed') : apiError(e, t('deleteError')), { duration: 6000 })
+      },
     }
   )
 
   const appUrl = typeof window !== 'undefined' ? window.location.origin : 'https://your-site.netlify.app'
 
-  const reconnect = (inst: Instance) => { refreshQRMut.mutate(inst.id); setQrInstance(inst) }
-  const openManual = () => { setShowConnect(false); setShowCloudForm(true) }
+  const openCloudForm = (inst: Instance | null) => { createCloudMut.reset(); setCloudForm({ inst }) }
+  const reconnect = (inst: Instance) => {
+    if (!isWebInstance(inst)) { openCloudForm(inst); return }
+    setQrInstance({ ...inst, qr_code: null })
+    refreshQRMut.mutate({ id: inst.id })
+  }
 
   return (
     <DashboardLayout title={t('title')}>
@@ -378,11 +422,12 @@ export default function InstancesPage() {
                     key={inst.id}
                     inst={inst}
                     onDelete={canEdit ? setToDelete : undefined}
-                    onReconnect={canEdit && isWebInstance(inst) ? reconnect : undefined}
-                    reconnecting={refreshQRMut.isLoading && refreshQRMut.variables === inst.id}
+                    onReconnect={canEdit ? reconnect : undefined}
+                    reconnecting={refreshQRMut.isLoading && refreshQRMut.variables?.id === inst.id}
                     onSetDefault={canEdit ? i => setDefaultMut.mutate(i.id) : undefined}
                     onFixWebhook={!canEdit || isWebInstance(inst) ? undefined : i => fixWebhookMut.mutate(i.id)}
                     fixingWebhook={fixWebhookMut.isLoading && fixWebhookMut.variables === inst.id}
+                    onShowPin={isOwner ? setPinOf : undefined}
                   />
                 ))}
               </div>
@@ -420,15 +465,20 @@ export default function InstancesPage() {
         onClose={() => setShowConnect(false)}
         onMeta={launchMetaSignup}
         metaLoading={metaLoading}
-        onManual={openManual}
+        onManual={() => { setShowConnect(false); openCloudForm(null) }}
         onWeb={() => createWebMut.mutate()}
         webLoading={createWebMut.isLoading}
       />
 
       <CloudApiForm
-        open={showCloudForm}
-        onClose={() => setShowCloudForm(false)}
+        open={!!cloudForm}
+        inst={cloudForm?.inst}
+        onClose={() => setCloudForm(null)}
         loading={createCloudMut.isLoading}
+        error={createCloudMut.error}
+        errorText={createCloudMut.error ? codeText(createCloudMut.error, apiError(createCloudMut.error, t('connectError'))) : undefined}
+        onMeta={launchMetaSignup}
+        metaLoading={metaLoading}
         webhookUrl={`${appUrl}/api/whatsapp/webhook`}
         onSubmit={(d, reset) => createCloudMut.mutate(d, { onSuccess: () => reset() })}
       />
@@ -436,20 +486,12 @@ export default function InstancesPage() {
       <QrDialog
         instance={qrInstance}
         onClose={closeQr}
-        onRefresh={() => qrInstance && refreshQRMut.mutate(qrInstance.id)}
+        onRefresh={() => qrInstance && refreshQRMut.mutate({ id: qrInstance.id, fresh: true })}
         refreshing={refreshQRMut.isLoading}
       />
 
-      <ConfirmDialog cancelLabel={t('cancel')}
-        destructive
-        open={!!toDelete}
-        onClose={() => setToDelete(null)}
-        onConfirm={() => toDelete && deleteMut.mutate(toDelete.id)}
-        loading={deleteMut.isLoading}
-        title={t('deleteTitle')}
-        description={t('deleteDesc', { name: toDelete?.display_name || toDelete?.phone_number || t('thisNumber') })}
-        confirmLabel={t('deleteConfirm')}
-      />
+      <DeleteNumberDialog inst={toDelete} onClose={() => setToDelete(null)} onConfirm={i => deleteMut.mutate(i.id)} loading={deleteMut.isLoading} />
+      <RegisterPinDialog inst={pinOf} onClose={() => setPinOf(null)} />
     </DashboardLayout>
   )
 }

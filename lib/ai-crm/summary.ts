@@ -2,9 +2,10 @@
 // Starter: on demand from the contact profile / inbox. Pro+: also automatic
 // when a conversation is resolved (ai_jobs 'summary', queued by the cron).
 import { supabaseAdmin } from '@/lib/supabase'
+import type { MessageFilter } from '@/lib/governance/scope'
 import { langName, parseSummary } from './core'
 import { fenceConversation, type Turn } from './safety'
-import { AiError, meteredComplete, planAccess, recentMessages, type Access } from './server'
+import { AiError, meteredComplete, planAccess, recentMessages, releaseQuota, type Access } from './server'
 
 export interface SummaryRow {
   id: string; contact_id: string; instance_id: string | null; summary: string; next_step: string | null; key_points: string[]
@@ -15,10 +16,12 @@ export async function summarizeContact(p: {
   ownerId: string; contactId: string; instanceId?: string | null; trigger: SummaryRow['trigger']; actorId?: string | null
   /** Language to write the summary in (the reader's UI language). */
   uiLang?: string | null; access?: Access
+  /** Leaves out the conversations the person asking may not read. */
+  threads?: MessageFilter | null
 }): Promise<SummaryRow> {
   const db = supabaseAdmin()
   const access = p.access || await planAccess(p.ownerId)
-  const msgs = await recentMessages(db, p.ownerId, p.contactId, { limit: 60, instanceId: p.instanceId || null })
+  const msgs = await recentMessages(db, p.ownerId, p.contactId, { limit: 60, instanceId: p.instanceId || null, threads: p.threads })
   if (!msgs.some(m => m.direction === 'inbound')) throw new AiError('no_messages', 422, 'No customer message to summarise')
 
   const audio = msgs.filter(m => m.type === 'audio' || m.type === 'ptt').map(m => m.id)
@@ -40,7 +43,7 @@ JSON: {"summary": "<3-5 sentences: who the customer is, what they want, what was
     json: true, maxTokens: 600, temperature: 0.2,
   })
   const s = parseSummary(out.text)
-  if (!s) throw new AiError('ai_bad_output', 502, 'The AI returned an unusable summary')
+  if (!s) { await releaseQuota(p.ownerId, 'summary'); throw new AiError('ai_bad_output', 502, 'The AI returned an unusable summary') }
   const { data, error } = await db.from('ai_summaries').insert({
     user_id: p.ownerId, contact_id: p.contactId, instance_id: p.instanceId || null, summary: s.summary, next_step: s.nextStep || null,
     key_points: s.keyPoints, trigger: p.trigger, message_count: msgs.length, last_message_at: msgs[msgs.length - 1].created_at,

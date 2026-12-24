@@ -1,5 +1,6 @@
 // Contracts — pure rules shared by the dashboard API, the public signing API
 // and tests (no database, no Node-only modules).
+import { toLatinDigits } from '@/lib/bot-text'
 
 export const CONTRACT_STATUSES = ['draft', 'sent', 'viewed', 'signed', 'declined', 'expired', 'void'] as const
 export type ContractStatus = (typeof CONTRACT_STATUSES)[number]
@@ -15,11 +16,18 @@ export const DEFAULT_EXPIRY_DAYS = 14
 
 export const isLanguage = (v: unknown): v is ContractLanguage => typeof v === 'string' && (CONTRACT_LANGUAGES as readonly string[]).includes(v)
 
-/** Digits only, 8–15 long (E.164 without "+"), else null. */
+/** Digits only, 8–15 long (E.164 without "+"), else null: also without a country code ("0501234567") and for a hidden WhatsApp number ("…@lid"). */
 export function normalizePhone(v: unknown): string | null {
-  if (typeof v !== 'string' && typeof v !== 'number') return null
-  const d = String(v).replace(/[^\d]/g, '').replace(/^00/, '')
-  return d.length >= 8 && d.length <= 15 ? d : null
+  if ((typeof v !== 'string' && typeof v !== 'number') || String(v).includes('@')) return null
+  const d = toLatinDigits(String(v)).replace(/[^\d]/g, '').replace(/^00/, '')
+  return d.length >= 8 && d.length <= 15 && !d.startsWith('0') ? d : null
+}
+
+/** {{date}}: today in the account's time zone, written in the contract's language. */
+export function contractDate(language: ContractLanguage, timeZone?: string | null, now: Date = new Date()): string {
+  const locale = language === 'ar' ? 'ar-u-nu-latn' : language === 'en' ? 'en-GB' : language
+  const format = { year: 'numeric', month: 'long', day: 'numeric' } as const
+  try { return new Intl.DateTimeFormat(locale, { ...format, timeZone: timeZone || 'UTC' }).format(now) } catch { return new Intl.DateTimeFormat(locale, { ...format, timeZone: 'UTC' }).format(now) }
 }
 
 /** "+9665•••••567" — enough to recognise a number, not to reuse it. */

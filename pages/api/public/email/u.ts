@@ -18,7 +18,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method !== 'POST') return res.status(405).end()
   const t = verifyToken(raw, trackKey())
   if (!t) return res.status(400).json({ error: 'invalid_token' })
-  const r = await unsubscribe(t)
-  if (!r) return res.status(404).json({ error: 'not_found' })
-  return res.status(200).json({ ok: true })
+  try {
+    const r = await unsubscribe(t)
+    return r ? res.status(200).json({ ok: true }) : res.status(404).json({ error: 'not_found' })
+  } catch (e) {
+    // An error answer: the mail app tries again.
+    console.error('[email-marketing] one-click unsubscribe:', (e as Error)?.message)
+    return res.status(500).json({ error: 'error' })
+  }
 }

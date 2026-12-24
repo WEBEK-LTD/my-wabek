@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/router'
 import axios from 'axios'
-import Papa from 'papaparse'
 import toast from 'react-hot-toast'
 import { useQuery } from 'react-query'
 import {
@@ -10,13 +9,21 @@ import {
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import {
-  Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Field, Input, PageHeader, Select, Skeleton, StatCard, Table, TBody, TD, TH, THead, TR, cn,
+  Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Field, Input, PageHeader, ProgressBar, Select, Skeleton, StatCard, Table, TBody, TD, TH, THead, TR, cn,
 } from '@/components/ui'
 import { usePermissions } from '@/components/layout/usePermissions'
 import { errMessage, type PublicConnection } from '@/components/crm-integrations/shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/crm-integrations/import'
-import { CORE_TARGETS, MAX_IMPORT_ROWS, customKey, guessMapping, type ImportTarget, type Strategy } from '@/lib/integrations/import'
+import { CORE_TARGETS, MAX_IMPORT_ROWS, columnKeys, fieldLabels, guessMapping, planImport, type Candidate, type ImportPlan, type ImportTarget, type Strategy, type Verdict } from '@/lib/integrations/import'
+import { readXlsx } from '@/lib/integrations/xlsx'
+import { importParts } from '@/lib/import-parts'
+import type { FileEncoding } from '@/lib/csv-file'
+import { EncodingChoice } from '@/components/contacts/EncodingChoice'
+import { LeftOutList, type LeftOutGroup } from '@/components/contacts/LeftOutList'
+import { useImportInfo } from '@/components/contacts/useImportInfo'
+import { textFileRows } from '@/components/whitelabel-migrate/file-rows'
+import { useCountryCodes } from '@/components/contacts/useCountryCodes'
 import importerMessages from '@/locales/dashboard/whitelabel-migrate/importers'
 import { ImportMoreSources, type LoadedRows } from '@/components/whitelabel-migrate/ImportMoreSources'
 import { WhatsAppChatImport } from '@/components/whitelabel-migrate/WhatsAppChatImport'
@@ -28,17 +35,22 @@ type IKey = keyof typeof importerMessages.en
 type Source = 'file' | 'hubspot' | 'zoho_crm'
 type Step = 'source' | 'map' | 'preview' | 'done' | 'chat'
 type Loaded = LoadedRows
-interface Preview { total: number; counts: Record<string, number>; samples: Record<string, Array<{ row: number; phone: string; name: string; email: string; error?: string; existing_name?: string | null }>> }
+type Sample = Pick<Candidate, 'row' | 'phone' | 'name' | 'email' | 'error'> & { existing_name?: string | null }
+interface Preview { counts: Record<Verdict, number>; samples: Record<Verdict, Sample[]> }
+/** What the server has saved so far; `parts` is where a stopped import goes on. */
+interface Run { parts: number; rows: number; jobId: string | null; created: number; updated: number; limited: number; leftOut: Array<{ row: number; reason: string }> }
 interface Job { id: string; source: string; file_name: string | null; status: string; total_rows: number; created_count: number; updated_count: number; skipped_count: number; invalid_count: number; notes_count?: number; created_at: string; can_rollback?: boolean }
 
+interface RollbackCounts { deleted: number; restored: number; notes: number; kept: number; done: boolean; bin_days: number | null }
+
 const MAX_BYTES = 5 * 1024 * 1024
-const VERDICTS = ['new', 'update', 'email_match', 'duplicate_in_file', 'invalid'] as const
-const VERDICT_TONE = { new: 'success', update: 'brand', email_match: 'warning', duplicate_in_file: 'neutral', invalid: 'danger' } as const
-const COUNTRY_CODES = ['', '966', '971', '20', '965', '974', '973', '968', '962', '90', '212', '213', '216', '33', '44', '1']
+const VERDICTS = ['new', 'update', 'email_match', 'duplicate_in_file', 'invalid', 'hidden'] as const
+const VERDICT_TONE = { new: 'success', update: 'brand', email_match: 'warning', duplicate_in_file: 'neutral', invalid: 'danger', hidden: 'neutral' } as const
 
 export default function ImportContactsPage() {
-  const { t, fmtNumber, fmtRelative } = useT(messages)
+  const { t, lang, fmtNumber, fmtRelative, locale } = useT(messages)
   const { t: ti } = useT(importerMessages)
+  const countryCodes = useCountryCodes(locale, t('cc_none'))
   const router = useRouter()
   const perms = usePermissions()
   const canEdit = perms.can('contacts', 'edit')
@@ -48,17 +60,20 @@ export default function ImportContactsPage() {
   const [source, setSource] = useState<Source>('file')
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [mapping, setMapping] = useState<Record<string, ImportTarget>>({})
-  const [defaultCc, setDefaultCc] = useState('')
+  const { countryCode, fields } = useImportInfo()
+  const [pickedCc, setDefaultCc] = useState<string | null>(null)
+  const defaultCc = pickedCc ?? countryCode
   const [tag, setTag] = useState('')
   const [strategy, setStrategy] = useState<Strategy>('merge')
+  const [plan, setPlan] = useState<ImportPlan | null>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
-  const [result, setResult] = useState<{ created: number; updated: number; skipped: number; invalid: number; limited: number } | null>(null)
+  const [run, setRun] = useState<Run | null>(null)
+  const [result, setResult] = useState<{ created: number; updated: number; skipped: number; invalid: number; limited: number; groups: LeftOutGroup[] } | null>(null)
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [hubToken, setHubToken] = useState('')
   const [dragging, setDragging] = useState(false)
-  const fileRef = useRef<HTMLInputElement>(null)
   const [chat, setChat] = useState<{ chat: ParsedChat; name: string } | null>(null)
   const [dry, setDry] = useState<DryRunResult | null>(null)
   const [rollbackJob, setRollbackJob] = useState<Job | null>(null)
@@ -71,11 +86,15 @@ export default function ImportContactsPage() {
     setError(k && k in importerMessages.en ? ti(k) : errMessage(e, t as never))
   }
   const sourceLabel = (src: string) => (`s_${src}` in messages.en ? t(`s_${src}` as Key) : `s_${src}` in importerMessages.en ? ti(`s_${src}` as IKey) : src)
+  // What a rollback would do, shown before it is confirmed.
+  const rollbackPlan = useQuery(['crm-import-rollback', rollbackJob?.id], () => axios.post('/api/integrations/import/rollback', { job_id: rollbackJob!.id, preview: true }).then(r => r.data as RollbackCounts),
+    { enabled: !!rollbackJob, retry: false, cacheTime: 0, onError: e => { showError(null, e); setRollbackJob(null) } })
   const rollback = async () => {
     if (!rollbackJob) return
     setBusy(true); setError(null)
     try {
-      const r = await axios.post('/api/integrations/import/rollback', { job_id: rollbackJob.id })
+      let r: { data: RollbackCounts }
+      do r = await axios.post('/api/integrations/import/rollback', { job_id: rollbackJob.id }); while (!r.data.done)
       toast.success(ti('rollback_done', { deleted: fmtNumber(r.data.deleted), restored: fmtNumber(r.data.restored), notes: fmtNumber(r.data.notes), kept: fmtNumber(r.data.kept) }))
       refetch()
     } catch (e) { showError(null, e) }
@@ -88,10 +107,11 @@ export default function ImportContactsPage() {
     if (router.query.connected || router.query.oauth_error) router.replace({ pathname: router.pathname }, undefined, { shallow: true })
   }, [router.query.connected, router.query.oauth_error]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const reset = () => { setStep('source'); setLoaded(null); setPreview(null); setResult(null); setError(null); setMapping({}); setProgress(0); setChat(null); setDry(null); if (fileRef.current) fileRef.current.value = '' }
+  const reset = () => { setStep('source'); setLoaded(null); setPlan(null); setPreview(null); setRun(null); setResult(null); setError(null); setMapping({}); setProgress(0); setChat(null); setDry(null); setDefaultCc(null) }
 
   const acceptRows = (l: Loaded) => {
     if (!l.rows.length) { setError(t('err_empty')); return }
+    setError(null)
     setLoaded(l)
     setMapping(guessMapping(l.headers))
     setStep('map')
@@ -103,25 +123,24 @@ export default function ImportContactsPage() {
     if (/\.xlsx$/i.test(file.name)) {
       setBusy(true)
       try {
-        const buf = new Uint8Array(await file.arrayBuffer())
-        let bin = ''
-        for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, Array.from(buf.subarray(i, i + 0x8000)))
-        const r = await axios.post('/api/integrations/import/parse', { file_base64: btoa(bin) })
-        acceptRows({ source: 'xlsx', name: file.name, headers: r.data.headers, rows: r.data.rows, truncated: r.data.truncated })
-      } catch (e) { setError(errMessage(e, t as never)) }
+        const sheet = await readXlsx(new Uint8Array(await file.arrayBuffer()))
+        if (sheet) acceptRows({ source: 'xlsx', name: file.name, ...sheet })
+        else setError(t('err_invalid_file'))
+      } catch { setError(t('err_read')) }
       finally { setBusy(false) }
       return
     }
     if (!/\.(csv|txt)$/i.test(file.name) && file.type !== 'text/csv') { setError(t('err_type')); return }
-    Papa.parse<Record<string, string>>(file, {
-      header: true, skipEmptyLines: true, transformHeader: h => h.trim(),
-      complete: res => {
-        const headers = (res.meta.fields || []).filter(Boolean)
-        if (!headers.length) { setError(t('err_empty')); return }
-        acceptRows({ source: 'csv', name: file.name, headers, rows: res.data.slice(0, MAX_IMPORT_ROWS), truncated: res.data.length > MAX_IMPORT_ROWS })
-      },
-      error: () => setError(t('err_read')),
-    })
+    try {
+      const rows = textFileRows('csv', file.name, new Uint8Array(await file.arrayBuffer()), lang)
+      if (rows) acceptRows(rows); else setError(t('err_empty'))
+    } catch { setError(t('err_read')) }
+  }
+  /** The names looked wrong: the same file with its letters read another way. */
+  const readAs = (encoding: FileEncoding) => {
+    if (!loaded?.file) return
+    const rows = textFileRows(loaded.source as 'csv' | 'google_contacts' | 'vcard', loaded.name, loaded.file.bytes, lang, encoding)
+    if (rows) acceptRows(rows)
   }
 
   const fetchSource = async (src: 'hubspot' | 'zoho_crm', connectionId?: string) => {
@@ -150,42 +169,99 @@ export default function ImportContactsPage() {
     } catch (e) { setError(errMessage(e, t as never)); setBusy(false) }
   }
 
+  /** Files show the line number of a spreadsheet, whose first line holds the column names. */
+  const inFile = <T extends { row: number }>(x: T): T => (['csv', 'xlsx', 'google_contacts'].includes(loaded?.source || '') ? { ...x, row: x.row + 1 } : x)
+
+  // The rows go to the server in parts: the host limits the size and the time of one request.
   const runPreview = async () => {
     if (!loaded) return
     setBusy(true); setError(null)
     try {
-      const r = await axios.post('/api/integrations/import/preview', { rows: loaded.rows, mapping, default_cc: defaultCc })
-      setPreview(r.data); setDry(null); setStep('preview')
+      const p = planImport(loaded.rows, mapping, defaultCc)
+      const next: Preview = {
+        counts: { new: 0, update: 0, email_match: 0, hidden: 0, duplicate_in_file: p.repeated.length, invalid: p.invalid.length },
+        samples: { new: [], update: [], email_match: [], hidden: [], duplicate_in_file: p.repeated.slice(0, 5).map(inFile), invalid: p.invalid.slice(0, 5).map(inFile) },
+      }
+      for (const part of importParts(p.ready, 2000)) {
+        const { data } = await axios.post<Preview>('/api/integrations/import/preview', { rows: part.map(r => r.data), mapping: p.mapping, default_cc: defaultCc })
+        for (const v of VERDICTS) {
+          next.counts[v] += data.counts[v] || 0
+          next.samples[v].push(...(data.samples[v] || []).map(x => inFile({ ...x, row: part[x.row - 1].row })))
+        }
+      }
+      setPlan(p); setPreview(next); setDry(null); setRun(null); setStep('preview')
     } catch (e) { setError(errMessage(e, t as never)) }
     finally { setBusy(false) }
   }
 
+  /** The new fields whose key does not say what they hold keep the header of their column as their name. */
+  const newLabels = () => fieldLabels(loaded!.headers.flatMap(h => (mapping[h]?.startsWith('var:') ? [{ header: h, key: mapping[h].slice(4) }] : [])), fields)
+  const partBody = (p: ImportPlan, part: ImportPlan['ready']) => ({
+    rows: part.map(r => r.data), mapping: p.mapping, strategy, source: loaded!.source, file_name: loaded!.name, default_cc: defaultCc, tag,
+  })
+
   const dryRun = async () => {
-    if (!loaded) return
+    if (!plan) return
     setBusy(true); setError(null)
     try {
-      const r = await axios.post('/api/integrations/import/commit', { rows: loaded.rows, mapping, strategy, source: loaded.source, file_name: loaded.name, default_cc: defaultCc, tag, dry_run: true })
-      setDry(r.data)
+      const sum: DryRunResult & { room: number | null } = { created: 0, updated: 0, skipped: plan.repeated.length, invalid: plan.invalid.length, limited: 0, changes: [], room: null }
+      for (const part of importParts(plan.ready, 2000)) {
+        const { data } = await axios.post<typeof sum>('/api/integrations/import/commit', { ...partBody(plan, part), dry_run: true })
+        sum.created += data.created + data.limited // new contacts; the plan's limit is applied to their total below
+        sum.updated += data.updated
+        sum.skipped += data.skipped
+        sum.room = data.room
+        sum.changes = [...sum.changes!, ...(data.changes || []).map(c => inFile({ ...c, row: part[c.row - 1].row }))].slice(0, 20)
+      }
+      if (sum.room !== null) { sum.limited = Math.max(0, sum.created - sum.room); sum.created -= sum.limited }
+      setDry(sum)
     } catch (e) { setError(errMessage(e, t as never)) }
     finally { setBusy(false) }
   }
 
   const commit = async () => {
-    if (!loaded) return
-    setBusy(true); setError(null)
+    if (!plan) return
+    const parts = importParts(plan.ready, 500)
+    let at: Run = run || { parts: 0, rows: 0, jobId: null, created: 0, updated: 0, limited: 0, leftOut: [] }
+    setRun(at); setBusy(true); setError(null)
     try {
-      const r = await axios.post('/api/integrations/import/commit', { rows: loaded.rows, mapping, strategy, source: loaded.source, file_name: loaded.name, default_cc: defaultCc, tag, project_id: projectId || undefined })
-      setResult(r.data); setStep('done'); refetch()
-    } catch (e) { setError(errMessage(e, t as never)) }
-    finally { setBusy(false) }
+      while (at.parts < parts.length) {
+        const part = parts[at.parts]
+        const { data } = await axios.post('/api/integrations/import/commit', {
+          ...partBody(plan, part), total_rows: plan.total, invalid_rows: plan.invalid.length,
+          field_labels: at.jobId ? undefined : newLabels(), job_id: at.jobId || undefined, more: at.parts < parts.length - 1, project_id: projectId || undefined,
+        })
+        at = { parts: at.parts + 1, rows: at.rows + part.length, jobId: data.job_id, created: data.batch.created, updated: data.batch.updated, limited: at.limited + data.limited,
+          leftOut: [...at.leftOut, ...((data.left_out || []) as Run['leftOut']).map(x => inFile({ row: part[x.row - 1].row, reason: x.reason }))] }
+        setRun(at)
+      }
+      const { created, updated, limited } = at
+      const skipped = Math.max(0, plan.total - created - updated - limited - plan.invalid.length)
+      const why = (reason: string) => at.leftOut.filter(x => x.reason === reason).map(x => x.row)
+      const named = (['email_match', 'hidden', 'not_saved'] as const).map(r => ({ text: t(`x_${r}`), rows: why(r) }))
+      setResult({
+        created, updated, limited, skipped, invalid: plan.invalid.length,
+        groups: [
+          ...(['missing_phone', 'invalid_phone', 'excel_phone', 'local_phone'] as const).map(k => ({ text: t(`e_${k}`), rows: plan.invalid.filter(c => c.error === k).map(c => inFile(c).row) })),
+          { text: t('x_repeated'), rows: plan.repeated.map(c => inFile(c).row) },
+          ...named, { text: t('x_limited'), rows: why('limited'), n: limited },
+          { text: t('x_unchanged'), n: Math.max(0, skipped - plan.repeated.length - named.reduce((n, g) => n + g.rows.length, 0)) },
+        ],
+      })
+      setStep('done')
+    } catch (e) { showError(null, e) }
+    finally { setBusy(false); refetch() }
   }
 
+  const badNumbers = (kind: Candidate['error']) => plan?.invalid.filter(c => c.error === kind).length || 0
   const hasPhone = Object.values(mapping).includes('phone')
   const zoho = info?.zoho?.[0]
+  const ownKeys = columnKeys(loaded?.headers || [], fields)
   const targetOptions = (h: string) => [
     { value: 'ignore', label: t('t_ignore') },
     ...CORE_TARGETS.map(tg => ({ value: tg, label: t(`t_${tg}` as Key) })),
-    ...(customKey(h) ? [{ value: `var:${h}`, label: t('t_custom', { key: customKey(h) }) }] : []),
+    ...(ownKeys[h] && !fields.some(f => f.key === ownKeys[h]) ? [{ value: `var:${ownKeys[h]}`, label: t('t_new_field', { key: ownKeys[h] }) }] : []),
+    ...fields.map(f => ({ value: `var:${f.key}`, label: t('t_field', { label: f.label }) })),
   ]
 
   return (
@@ -218,7 +294,7 @@ export default function ImportContactsPage() {
               })}
             </ol>
 
-            {error && <p role="alert" className="rounded-card bg-danger-bg p-3 text-sm text-danger">{error}</p>}
+            {error && step !== 'preview' && <p role="alert" className="rounded-card bg-danger-bg p-3 text-sm text-danger">{error}</p>}
 
             {step === 'source' && (
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
@@ -232,8 +308,8 @@ export default function ImportContactsPage() {
                     <DocumentArrowUpIcon className="h-9 w-9 text-brand-ink" aria-hidden="true" />
                     <span className="text-sm font-medium text-ink">{busy && source === 'file' ? t('reading') : t('drop')}</span>
                     <span className="text-xs text-muted">{t('file_limits', { rows: fmtNumber(MAX_IMPORT_ROWS) })}</span>
-                    <input ref={fileRef} type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr-only"
-                      onChange={e => { const f = e.target.files?.[0]; if (f) { setSource('file'); readFile(f) } }} />
+                    <input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr-only"
+                      onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) { setSource('file'); readFile(f) } }} />
                   </label>
                 </Card>
 
@@ -306,13 +382,14 @@ export default function ImportContactsPage() {
 
             {step === 'map' && loaded && (
               <Card padding="none">
-                <div className="flex flex-col gap-4 p-5 sm:p-6 lg:flex-row lg:items-end lg:justify-between">
+                <div className="flex flex-col gap-4 p-5 sm:p-6 lg:flex-row lg:items-start lg:justify-between">
                   <CardHeader icon={TableCellsIcon} title={t('map_title')} subtitle={t('map_desc', { name: loaded.name, n: fmtNumber(loaded.rows.length) })} />
                   <div className="grid gap-3 sm:grid-cols-2 lg:w-[420px]">
                     <Field label={t('default_cc')} hint={t('default_cc_hint')}>
-                      <Select value={defaultCc} onChange={e => setDefaultCc(e.target.value)} options={COUNTRY_CODES.map(c => ({ value: c, label: c ? `+${c}` : t('cc_none') }))} />
+                      <Select value={defaultCc} onChange={e => setDefaultCc(e.target.value)} options={countryCodes} />
                     </Field>
                     <Field label={t('tag_label')} hint={t('tag_hint')}><Input value={tag} maxLength={50} onChange={e => setTag(e.target.value)} placeholder={loaded.source === 'hubspot' ? 'HubSpot' : loaded.source === 'zoho_crm' ? 'Zoho' : ''} /></Field>
+                    {loaded.file && <EncodingChoice value={loaded.file.encoding} onChange={readAs} className="sm:col-span-2" />}
                   </div>
                 </div>
                 {loaded.truncated && <p className="mx-5 mb-4 rounded-card bg-warning-bg p-3 text-sm text-warning sm:mx-6">{t('truncated', { n: fmtNumber(MAX_IMPORT_ROWS) })}</p>}
@@ -329,8 +406,8 @@ export default function ImportContactsPage() {
                               const v = e.target.value as ImportTarget
                               setMapping(m => {
                                 const next = { ...m }
-                                // A core field maps from one column only.
-                                if ((CORE_TARGETS as string[]).includes(v)) for (const k of Object.keys(next)) if (next[k] === v) next[k] = 'ignore'
+                                // A field is filled from one column only.
+                                if (v !== 'ignore') for (const k of Object.keys(next)) if (next[k] === v) next[k] = 'ignore'
                                 next[h] = v
                                 return next
                               })
@@ -351,13 +428,24 @@ export default function ImportContactsPage() {
             {step === 'preview' && preview && loaded && (
               <div className="space-y-5">
                 <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-                  {VERDICTS.map(v => <StatCard key={v} label={t(`v_${v}` as Key)} value={fmtNumber(preview.counts[v] || 0)} />)}
+                  {/* Only somebody limited to some customers can meet hidden ones. */}
+                  {VERDICTS.filter(v => v !== 'hidden' || preview.counts.hidden).map(v => <StatCard key={v} label={t(`v_${v}` as Key)} value={fmtNumber(preview.counts[v] || 0)} />)}
                 </div>
+                {(['excel_phone', 'local_phone'] as const).map(k => badNumbers(k) > 0 && (
+                  <p key={k} className="flex items-start gap-2 rounded-card bg-warning-bg p-3 text-sm text-warning">
+                    <ExclamationTriangleIcon className="h-5 w-5 shrink-0" aria-hidden="true" />{t(`w_${k}`, { n: fmtNumber(badNumbers(k)) })}
+                  </p>
+                ))}
+                {plan && plan.badEmails > 0 && (
+                  <p className="flex items-start gap-2 rounded-card bg-warning-bg p-3 text-sm text-warning">
+                    <ExclamationTriangleIcon className="h-5 w-5 shrink-0" aria-hidden="true" />{t('w_bad_email', { n: fmtNumber(plan.badEmails) })}
+                  </p>
+                )}
                 <Card>
                   <CardHeader title={t('strategy_title')} subtitle={t('strategy_desc', { n: fmtNumber(preview.counts.update || 0) })} />
                   <div className="mt-4 grid gap-3 sm:grid-cols-3" role="radiogroup" aria-label={t('strategy_title')}>
                     {(['merge', 'update', 'skip'] as Strategy[]).map(s => (
-                      <button key={s} type="button" role="radio" aria-checked={strategy === s} onClick={() => { setStrategy(s); setDry(null) }}
+                      <button key={s} type="button" role="radio" aria-checked={strategy === s} disabled={busy} onClick={() => { setStrategy(s); setDry(null); setRun(null) }}
                         className={cn('rounded-card border p-4 text-start transition', strategy === s ? 'border-brand-teal bg-chip' : 'border-line hover:border-line-strong hover:bg-surface-2')}>
                         <p className="font-medium text-ink">{t(`strat_${s}` as Key)}</p>
                         <p className="mt-1 text-xs text-muted">{t(`strat_${s}_desc` as Key)}</p>
@@ -376,19 +464,29 @@ export default function ImportContactsPage() {
                           <TD><Badge size="sm" tone={VERDICT_TONE[v]} dot>{t(`v_${v}` as Key)}</Badge></TD>
                           <TD>{s.name || '—'}</TD>
                           <TD><span dir="ltr">{s.phone ? `+${s.phone}` : '—'}</span></TD>
-                          <TD className="text-muted">{s.error ? t(`e_${s.error}` as Key) : s.existing_name ? t('existing', { name: s.existing_name }) : v === 'email_match' ? t('email_match_note') : ''}</TD>
+                          <TD className="text-muted">{s.error ? t(`e_${s.error}` as Key) : s.existing_name ? t('existing', { name: s.existing_name }) : v === 'email_match' ? t('email_match_note') : v === 'hidden' ? t('hidden_note') : ''}</TD>
                         </TR>
                       )))}
                     </TBody>
                   </Table>
                   {dry && <div className="border-t border-line-soft p-5 sm:px-6"><DryRunPanel result={dry} /></div>}
+                  {(error || (busy && run)) && (
+                    <div className="space-y-3 border-t border-line-soft p-5 sm:px-6">
+                      {error && (
+                        <p role="alert" className="whitespace-pre-line rounded-card bg-danger-bg p-3 text-sm text-danger">
+                          {error}{!!run?.parts && `\n${t('stopped', { done: fmtNumber(run.rows), total: fmtNumber(plan?.ready.length || 0) })}`}
+                        </p>
+                      )}
+                      {busy && run && <ProgressBar label={t('importing')} value={run.rows} max={plan?.ready.length || 0} valueText={`${fmtNumber(run.rows)} / ${fmtNumber(plan?.ready.length || 0)}`} />}
+                    </div>
+                  )}
                   <div className="flex flex-col-reverse gap-3 border-t border-line-soft p-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
                     <Button variant="secondary" onClick={() => setStep('map')} disabled={busy}>{t('back_to_mapping')}</Button>
                     <div className="flex flex-col-reverse gap-3 sm:flex-row">
                     <Button variant="secondary" icon={BeakerIcon} onClick={dryRun} disabled={busy}>{ti('dry_run')}</Button>
                     <Button icon={ArrowUpTrayIcon} onClick={commit} loading={busy}
                       disabled={!(preview.counts.new || (strategy !== 'skip' && preview.counts.update))}>
-                      {t('import_n', { n: fmtNumber((preview.counts.new || 0) + (strategy !== 'skip' ? preview.counts.update || 0 : 0)) })}
+                      {run?.parts && !busy ? t('continue_import') : t('import_n', { n: fmtNumber((preview.counts.new || 0) + (strategy !== 'skip' ? preview.counts.update || 0 : 0)) })}
                     </Button>
                     </div>
                   </div>
@@ -406,6 +504,7 @@ export default function ImportContactsPage() {
                   ))}
                 </div>
                 {result.limited > 0 && <p className="mx-auto mt-4 max-w-xl rounded-card bg-warning-bg p-3 text-sm text-warning">{t('limited', { n: fmtNumber(result.limited) })}</p>}
+                <LeftOutList groups={result.groups} className="mx-auto mt-5 max-w-2xl" />
                 <div className="mt-6 flex flex-wrap justify-center gap-2">
                   <Button variant="dark" icon={UserGroupIcon} href="/dashboard/contacts">{t('view_contacts')}</Button>
                   <Button variant="secondary" onClick={reset}>{t('import_more')}</Button>
@@ -439,8 +538,13 @@ export default function ImportContactsPage() {
                 )}
               </Card>
             )}
-            <ConfirmDialog open={!!rollbackJob} onClose={() => setRollbackJob(null)} onConfirm={rollback} loading={busy} destructive
-              title={ti('rollback_title')} description={ti('rollback_body', { days: info.rollback_days || 30 })} confirmLabel={ti('rollback_confirm')} />
+            <ConfirmDialog open={!!rollbackJob} onClose={() => setRollbackJob(null)} onConfirm={rollback} loading={busy || !rollbackPlan.data} destructive
+              title={ti('rollback_title')} confirmLabel={ti('rollback_confirm')}
+              description={!rollbackPlan.data ? ti('rollback_checking') : [
+                ti('rollback_counts', { deleted: fmtNumber(rollbackPlan.data.deleted), notes: fmtNumber(rollbackPlan.data.notes), restored: fmtNumber(rollbackPlan.data.restored) }),
+                rollbackPlan.data.kept > 0 && ti('rollback_kept', { kept: fmtNumber(rollbackPlan.data.kept) }),
+                rollbackPlan.data.deleted > 0 && (rollbackPlan.data.bin_days ? ti('rollback_bin', { days: fmtNumber(rollbackPlan.data.bin_days) }) : ti('rollback_no_bin')),
+              ].filter(Boolean).map(line => <span key={line as string} className="mb-2 block last:mb-0">{line}</span>)} />
           </>
         )}
       </div>

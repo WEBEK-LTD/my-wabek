@@ -4,13 +4,14 @@ import { useMutation, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import { PhoneIcon, SpeakerWaveIcon } from '@heroicons/react/24/outline'
-import { Badge, Button, Field, Input, Modal, Select, Switch, Tabs, Textarea, cn } from '@/components/ui'
+import { Badge, Button, Field, Input, Modal, NumberInput, Select, Switch, Tabs, Textarea, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/voice-video/voice'
 import common from '@/locales/dashboard/voice-video/common'
 import { CALL_LANGUAGES, TWILIO_VOICES, spokenLang, type CallLanguage } from '@/lib/voice-video/voice/languages'
 import { openingLine } from '@/lib/voice-video/voice/rules'
-import { CopyField, OVERVIEW_KEY, SectionTitle, useVvErrorText, type VvOverview } from '../shared'
+import { zoneOptions } from '@/lib/timezones'
+import { CopyField, errorCode, errorField, OVERVIEW_KEY, SectionTitle, useVvErrorText, type VvOverview } from '../shared'
 import { HoursEditor, type Hours } from './HoursEditor'
 
 type M = typeof messages.en
@@ -27,9 +28,6 @@ export interface VoiceNumber {
 }
 
 const browserTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } catch { return 'UTC' } }
-const timeZones = (): string[] => {
-  try { return (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') || [] } catch { return [] }
-}
 
 const blank = (): Partial<VoiceNumber> => ({
   provider: 'twilio', phone_number: '', label: '', mode: 'gather', language: 'ar-EG', voice: null, tts_provider: 'provider', elevenlabs_voice_id: '',
@@ -40,6 +38,12 @@ const blank = (): Partial<VoiceNumber> => ({
 })
 
 type Section = 'basics' | 'voice' | 'handoff' | 'skills' | 'followup'
+/** Where a refused field is (all others: the first section). */
+const SECTION_OF: Record<string, Section> = {
+  greeting: 'voice', disclosure_text: 'voice', instructions: 'voice', record_calls: 'voice', max_call_minutes: 'voice',
+  business_hours: 'handoff', after_hours_action: 'handoff', forward_number: 'handoff', handoff_keywords: 'handoff', callback_assignee_id: 'handoff',
+  booking_service_id: 'skills', followup_instance_id: 'followup', followup_template_name: 'followup', followup_template_lang: 'followup',
+}
 
 export function NumberEditor({ open, onClose, number, o, onSaved }: { open: boolean; onClose: () => void; number: VoiceNumber | null; o: VvOverview; onSaved?: (n: VoiceNumber) => void }) {
   const { t } = useT(messages)
@@ -48,7 +52,7 @@ export function NumberEditor({ open, onClose, number, o, onSaved }: { open: bool
   const [f, setF] = useState<Partial<VoiceNumber>>(blank())
   const [keywords, setKeywords] = useState('')
   const [section, setSection] = useState<Section>('basics')
-  const [bad, setBad] = useState<string | null>(null)
+  const [bad, setBad] = useState<{ field: string; code: string | null } | null>(null)
   useEffect(() => {
     if (!open) return
     const base = number ? { ...number } : blank()
@@ -56,7 +60,7 @@ export function NumberEditor({ open, onClose, number, o, onSaved }: { open: bool
     setKeywords((base.handoff_keywords || []).join(', '))
     setSection('basics'); setBad(null)
   }, [open, number])
-  const set = <K extends keyof VoiceNumber>(k: K, v: VoiceNumber[K]) => setF(p => ({ ...p, [k]: v }))
+  const set = <K extends keyof VoiceNumber>(k: K, v: VoiceNumber[K]) => { setF(p => ({ ...p, [k]: v })); setBad(b => (b?.field === k ? null : b)) }
   const err = useVvErrorText()
 
   const save = useMutation(async () => {
@@ -71,13 +75,17 @@ export function NumberEditor({ open, onClose, number, o, onSaved }: { open: bool
   }, {
     onSuccess: n => {
       qc.invalidateQueries('voice-numbers'); qc.invalidateQueries(OVERVIEW_KEY)
-      toast.success(number ? t('updated') : t('created'))
+      // Another phone number: the provider does not send its calls to WABEK yet. Stay open on the addresses to enter there.
+      const moved = !!number && number.phone_number !== n.phone_number
+      toast.success(!number ? t('created') : moved ? t('updated_reconnect') : t('updated'))
+      if (moved) setSection('basics')
       onSaved?.(n)
-      if (number) onClose()
+      if (number && !moved) onClose()
     },
     onError: (e: unknown) => {
-      const d = (e as { response?: { data?: { code?: string; field?: string; missing?: string } } })?.response?.data
-      if (d?.code === 'invalid_field' && d.field) setBad(d.field)
+      const d = (e as { response?: { data?: { code?: string; missing?: string } } })?.response?.data
+      const field = d?.code === 'duplicate' ? 'phone_number' : errorField(e)
+      if (field) { setBad({ field, code: errorCode(e) }); setSection(SECTION_OF[field] || 'basics') }
       if (d?.code === 'setup_incomplete' && d.missing) { toast.error(t(`miss_${d.missing}` as keyof M)); return }
       toast.error(err(e, tc('save_failed')))
     },
@@ -88,8 +96,11 @@ export function NumberEditor({ open, onClose, number, o, onSaved }: { open: bool
   const preview = useMemo(() => openingLine(spokenLang(lang), {
     business: (f.business_name || '').trim() || f.label || '…', disclosure: f.disclosure_text, greeting: f.greeting, recording: !!f.record_calls,
   }), [lang, f.business_name, f.label, f.disclosure_text, f.greeting, f.record_calls])
-  const zones = useMemo(() => { const z = timeZones(); return z.length ? z : [f.timezone || 'UTC'] }, [f.timezone])
-  const errFor = (k: string) => (bad === k ? tc('err_invalid_field') : undefined)
+  const zones = useMemo(() => zoneOptions(f.timezone || 'UTC'), [f.timezone])
+  const errFor = (k: string) => {
+    if (bad?.field !== k) return undefined
+    return bad.code === 'disclosure_ai' ? tc('err_disclosure_ai') : bad.code === 'disclosure_recording' ? tc('err_disclosure_recording') : bad.code === 'duplicate' ? tc('err_duplicate') : tc('err_invalid_field')
+  }
 
   const sections: { id: Section; label: string }[] = [
     { id: 'basics', label: t('sec_number') }, { id: 'voice', label: t('sec_greeting') }, { id: 'handoff', label: t('sec_handoff') },
@@ -142,16 +153,19 @@ export function NumberEditor({ open, onClose, number, o, onSaved }: { open: bool
                 <Field label={t('f_el_voice')} hint={t('f_el_voice_hint')} error={errFor('elevenlabs_voice_id')}>
                   <Input dir="ltr" className="font-mono" value={f.elevenlabs_voice_id || ''} onChange={e => set('elevenlabs_voice_id', e.target.value)} />
                 </Field>
+              ) : f.provider === 'vonage' ? (
+                <Field label={t('f_voice')}><p className="py-2 text-sm text-muted">{t('voice_vonage')}</p></Field>
               ) : (
-                <Field label={t('f_voice')}>
+                <Field label={t('f_voice')} error={errFor('voice')}>
                   <Select value={f.voice || voices[0]?.id || ''} onChange={e => set('voice', e.target.value)}
                     options={voices.map(v => ({ value: v.id, label: `${v.id.replace(/^(Polly|Google)\./, '')} · ${t(v.gender === 'f' ? 'voice_f' : 'voice_m')} · ${t(v.neural ? 'voice_natural' : 'voice_standard')}` }))} />
                 </Field>
               )}
-              <Field label={t('f_timezone')}>
-                <Select value={f.timezone} onChange={e => set('timezone', e.target.value)} options={zones.map(z => ({ value: z, label: z.replace(/_/g, ' ') }))} />
+              <Field label={t('f_timezone')} error={errFor('timezone')}>
+                <Select value={f.timezone} onChange={e => set('timezone', e.target.value)} options={zones} />
               </Field>
             </div>
+            {number && !number.webhook_configured_at && <p className="rounded-xl bg-warning-bg px-3 py-2 text-sm text-warning">{number.provider === 'twilio' ? t('reconnect_twilio') : t('reconnect_vonage')}</p>}
             {number && (
               <div className="flex flex-col gap-3 rounded-xl border border-line-soft bg-surface-2 p-4">
                 <SectionTitle desc={number.provider === 'twilio' ? t('webhook_twilio_hint') : t('webhook_vonage_hint')}>{t('sec_webhooks')}</SectionTitle>
@@ -191,7 +205,7 @@ export function NumberEditor({ open, onClose, number, o, onSaved }: { open: bool
             <div className="grid gap-4 sm:grid-cols-2">
               <Switch checked={!!f.record_calls} onChange={v => set('record_calls', v)} label={t('f_record')} description={t('f_record_desc')} />
               <Field label={t('f_max')} error={errFor('max_call_minutes')}>
-                <Input type="number" min={1} max={60} dir="ltr" value={f.max_call_minutes ?? 10} onChange={e => set('max_call_minutes', Math.max(1, Math.min(60, parseInt(e.target.value, 10) || 1)))} />
+                <NumberInput min={1} max={60} value={f.max_call_minutes ?? 10} onChange={n => set('max_call_minutes', Math.round(n))} />
               </Field>
             </div>
           </div>
@@ -201,6 +215,7 @@ export function NumberEditor({ open, onClose, number, o, onSaved }: { open: bool
           <div className="flex flex-col gap-5">
             <div className="flex flex-col gap-2">
               <SectionTitle>{t('sec_hours')}</SectionTitle>
+              {errFor('business_hours') && <p className="text-sm text-danger">{errFor('business_hours')}</p>}
               <HoursEditor value={(f.business_hours || {}) as Hours} onChange={h => set('business_hours', h)} />
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -216,7 +231,7 @@ export function NumberEditor({ open, onClose, number, o, onSaved }: { open: bool
             {f.handoff_on_request && (
               <Field label={t('f_keywords')} hint={t('f_keywords_hint')}><Input value={keywords} onChange={e => setKeywords(e.target.value)} dir="auto" /></Field>
             )}
-            <Field label={t('f_assignee')}>
+            <Field label={t('f_assignee')} error={errFor('callback_assignee_id')}>
               <Select value={f.callback_assignee_id || ''} onChange={e => set('callback_assignee_id', e.target.value || null)}
                 options={[{ value: '', label: t('assignee_none') }, ...(o.members || []).map(m => ({ value: m.id, label: m.name }))]} />
             </Field>
@@ -229,7 +244,7 @@ export function NumberEditor({ open, onClose, number, o, onSaved }: { open: bool
               <div key={k} className="rounded-xl border border-line-soft px-4 py-3">
                 <Switch checked={!!f[k]} onChange={v => set(k, v)} label={t(l)} description={t(`${l}_desc` as keyof M)} />
                 {k === 'can_book' && f.can_book && (
-                  <div className="mt-3"><Field label={t('f_service')}>
+                  <div className="mt-3"><Field label={t('f_service')} error={errFor('booking_service_id')}>
                     <Select value={f.booking_service_id || ''} onChange={e => set('booking_service_id', e.target.value || null)}
                       options={[{ value: '', label: t('service_any') }, ...(o.services || []).map(s => ({ value: s.id, label: s.name }))]} />
                   </Field></div>
@@ -244,7 +259,7 @@ export function NumberEditor({ open, onClose, number, o, onSaved }: { open: bool
             <Switch checked={!!f.followup_enabled} onChange={v => set('followup_enabled', v)} label={t('f_followup')} description={t('f_followup_desc')} />
             {f.followup_enabled && (
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label={t('f_instance')}>
+                <Field label={t('f_instance')} error={errFor('followup_instance_id')}>
                   <Select value={f.followup_instance_id || ''} onChange={e => set('followup_instance_id', e.target.value || null)}
                     options={[{ value: '', label: t('instance_auto') }, ...(o.instances || []).map(i => ({ value: i.id, label: i.display_name || i.phone_number || i.id.slice(0, 8) }))]} />
                 </Field>

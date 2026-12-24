@@ -26,13 +26,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.method === 'GET') {
       try {
         const sessions = await listSessions(db, ownerId, actorId, manageAll)
-        return res.status(200).json({ access, migrated: true, manage_all: manageAll, sessions })
+        return res.status(200).json({ access, migrated: true, manage_all: manageAll, client_workspace: !!user.ws, sessions })
       } catch (e) {
         if (e instanceof NotMigrated) return res.status(200).json({ access, migrated: false, manage_all: manageAll, sessions: [] })
         throw e
       }
     }
     if (req.method === 'POST') {
+      // The paired browser acts as a person of this account; someone of an agency working
+      // in a client's workspace is not one, so their code would never be accepted.
+      if (user.ws) return res.status(403).json({ error: 'A browser cannot be paired from inside a client workspace. Ask someone of the client\'s team to pair their own browser.', code: 'client_workspace' })
       if (!access.allowed) return planLocked(res)
       const label = String((req.body || {}).label || '').trim().slice(0, 80) || null
       const r = await createPairingCode(db, ownerId, actorId, label)

@@ -19,13 +19,24 @@ export const FAILURE_REASONS = [
   // Number / account
   'number_not_registered', 'token_expired', 'account_locked', 'payment_issue', 'policy_block', 'permission',
   // WhatsApp Web
-  'disconnected', 'wa_web_unreachable',
+  'disconnected', 'wa_web_unreachable', 'not_confirmed',
   // WABEK checks
-  'plan_limit', 'opted_out', 'blocked_contact', 'budget_cap', 'no_instance', 'validation', 'api_plan', 'api_permission', 'rate_limited_api', 'duplicate_request',
+  'plan_limit', 'opted_out', 'blocked_contact', 'budget_cap', 'account_suspended', 'no_instance', 'validation', 'api_plan', 'api_permission', 'rate_limited_api', 'duplicate_request', 'too_late',
   // Generic
   'meta_unavailable', 'meta_generic', 'unknown',
 ] as const
 export type FailureReason = (typeof FAILURE_REASONS)[number]
+
+/**
+ * Reasons that refuse every message in the same way, whoever receives it (the
+ * number, the account or the template). A campaign waits and tries again
+ * instead of failing the rest of its recipients one by one.
+ */
+export const EVERY_RECIPIENT_REASONS: ReadonlySet<FailureReason> = new Set<FailureReason>([
+  'number_not_registered', 'token_expired', 'account_locked', 'payment_issue', 'policy_block', 'permission',
+  'disconnected', 'wa_web_unreachable', 'spam_limit', 'rate_limit',
+  'template_missing', 'template_paused', 'template_disabled',
+])
 
 // Meta Cloud API error codes → reason. Sources: Meta "Error codes" reference
 // for the WhatsApp Cloud API (graph error.code / status webhook errors[].code).
@@ -53,17 +64,24 @@ const META_CODES: Record<string, FailureReason> = {
 
 // WABEK / gateway / bridge codes (case-insensitive) → reason.
 const APP_CODES: Record<string, FailureReason> = {
-  plan_limit: 'plan_limit', opted_out: 'opted_out', blocked: 'blocked_contact', budget_cap: 'budget_cap',
-  outside_window: 'outside_window', no_instance: 'no_instance', instance_not_connected: 'disconnected',
-  missing_to: 'validation', missing_message: 'validation', validation: 'validation', invalid_phone: 'invalid_recipient', invalid_request: 'validation',
+  plan_limit: 'plan_limit', opted_out: 'opted_out', blocked: 'blocked_contact', budget_cap: 'budget_cap', account_suspended: 'account_suspended',
+  outside_window: 'outside_window', no_template: 'outside_window', no_instance: 'no_instance', no_connected_number: 'no_instance',
+  instance_not_connected: 'disconnected', instance_not_configured: 'disconnected', not_cloud_api: 'unsupported_type',
+  missing_to: 'validation', missing_message: 'validation', validation: 'validation', invalid_phone: 'invalid_recipient', no_phone: 'invalid_recipient', no_whatsapp_number: 'invalid_recipient', invalid_request: 'validation',
   plan_no_api: 'api_plan', api_not_in_plan: 'api_plan', permission_denied: 'api_permission', member_forbidden: 'api_permission', api_key_permission: 'api_permission',
   rate_limited: 'rate_limited_api', too_many_requests: 'rate_limited_api', idempotency_in_progress: 'duplicate_request',
+  too_late: 'too_late',
   wa_web_disconnected: 'disconnected', wa_web_unreachable: 'wa_web_unreachable', wa_web_rate_limit: 'rate_limit',
-  wa_web_not_on_whatsapp: 'not_on_whatsapp', wa_web_failed: 'unknown', send_failed: 'unknown',
+  wa_web_not_on_whatsapp: 'not_on_whatsapp', wa_web_timeout: 'not_confirmed', not_confirmed: 'not_confirmed',
+  wa_web_failed: 'unknown', send_failed: 'unknown',
+  // Senders that only pass on the text of the check.
+  'recipient is blocked': 'blocked_contact', 'no connected whatsapp number': 'no_instance',
 }
 
 // Text patterns for errors that only come with a message (WhatsApp Web, older rows).
 const TEXT_RULES: Array<[RegExp, FailureReason]> = [
+  // The bridge took too long: the message may have gone out.
+  [/did not answer|failed \(504\)/i, 'not_confirmed'],
   [/not (registered )?on whatsapp|not a whatsapp user|isn'?t on whatsapp|no whatsapp account|undeliverable/i, 'not_on_whatsapp'],
   [/instance not (connected|found)|not connected|disconnected|connection closed|logged ?out|restore failed|qr/i, 'disconnected'],
   [/server unreachable|ECONNREFUSED|ETIMEDOUT|fetch failed/i, 'wa_web_unreachable'],
@@ -121,6 +139,17 @@ export function failureReason(code: unknown, message?: unknown): FailureReason {
   return 'unknown'
 }
 
+// Trying again cannot help (or could send it twice): a person has to act.
+const FINAL_REASONS: ReadonlySet<FailureReason> = new Set<FailureReason>([
+  'not_on_whatsapp', 'invalid_recipient', 'outside_window', 'marketing_opt_out', 'opted_out', 'blocked_contact', 'template_params', 'template_missing',
+  'template_paused', 'template_disabled', 'template_format', 'text_too_long', 'not_confirmed', 'too_late',
+])
+
+/** Whether sending the same message again later is pointless. `error` = the code or message of the failed send. */
+export function isFinalFailure(error: unknown): boolean {
+  return FINAL_REASONS.has(failureReason(error, error))
+}
+
 /** Raw code + message of a messages row (meta.error_code / error_msg and older spellings). */
 export function errorFromMeta(meta: Record<string, unknown> | null | undefined): { code: string | null; message: string | null } {
   if (!meta || typeof meta !== 'object') return { code: null, message: null }
@@ -142,16 +171,20 @@ export function waWebErrorCode(message: string | null | undefined): string {
   const m = String(message || '')
   if (/not (registered )?on whatsapp|not a whatsapp user/i.test(m)) return 'wa_web_not_on_whatsapp'
   if (/instance not (connected|found)|restore failed|not connected|connection closed|logged ?out/i.test(m)) return 'wa_web_disconnected'
-  if (/server unreachable|not configured|ECONNREFUSED|ETIMEDOUT|fetch failed/i.test(m)) return 'wa_web_unreachable'
+  if (/did not answer|failed \(504\)/i.test(m)) return 'wa_web_timeout'
+  if (/server unreachable|not configured|ECONNREFUSED|ETIMEDOUT|fetch failed|failed \(50[23]\)/i.test(m)) return 'wa_web_unreachable'
   if (/rate[- ]?(over)?limit|too many|\(429\)/i.test(m)) return 'wa_web_rate_limit'
   return 'wa_web_failed'
 }
 
 /** Meta's error code from an axios error of the Graph API, if any. */
 export function metaErrorCode(err: unknown): string | null {
-  const e = err as { response?: { data?: { error?: { code?: unknown; error_subcode?: unknown } } } } | null
+  const e = err as { response?: { status?: number; data?: { error?: { code?: unknown; error_subcode?: unknown } } } } | null
   const code = e?.response?.data?.error?.code
-  return code === undefined || code === null ? null : String(code)
+  if (code !== undefined && code !== null) return String(code)
+  // An error page instead of an answer: Meta is down for a moment (2), or took too long, and then the message may have gone out.
+  const status = Number(e?.response?.status) || 0
+  return status === 504 ? 'not_confirmed' : status >= 500 ? '2' : null
 }
 
 // ── Email marketing and WhatsApp groups / Channels (migration 388) ───────────
@@ -163,7 +196,7 @@ export const EMAIL_REASONS = [
   'email_hard_bounce', 'email_soft_bounce', 'email_invalid_address', 'email_no_address', 'email_suppressed',
   'email_unsubscribed', 'email_complained', 'email_opted_out', 'email_provider_rejected', 'email_domain_not_verified',
   'email_not_configured', 'email_smtp_auth', 'email_provider_unreachable', 'email_provider_rate_limit',
-  'email_provider_quota', 'email_plan', 'email_quota', 'email_invalid_request', 'email_campaign_cancelled',
+  'email_provider_quota', 'email_plan', 'email_account_suspended', 'email_quota', 'email_invalid_request', 'email_campaign_cancelled',
   'email_campaign_failed', 'email_unknown',
 ] as const
 export type EmailReason = (typeof EMAIL_REASONS)[number]
@@ -171,7 +204,7 @@ export type EmailReason = (typeof EMAIL_REASONS)[number]
 export const GROUP_REASONS = [
   'group_not_admin', 'group_left', 'group_not_found', 'group_disconnected', 'group_server_unreachable',
   'group_media_too_large', 'group_media_error', 'group_rate_limited', 'group_daily_cap', 'group_channel_not_owned',
-  'group_plan', 'group_invalid_content', 'group_unknown',
+  'group_plan', 'group_account_suspended', 'group_invalid_content', 'group_unknown',
 ] as const
 export type GroupReason = (typeof GROUP_REASONS)[number]
 
@@ -193,6 +226,7 @@ export function emailErrorCode(error: unknown): string {
       return 'provider_rejected'
     }
     if (low === 'invalid_recipient') return 'invalid_address'
+    if (low === 'provider_timeout') return 'provider_unreachable'
     if (low === 'provider' || low === 'smtp_host_not_allowed') return 'not_configured'
     return low
   }
@@ -218,9 +252,9 @@ const EMAIL_CODES: Record<string, EmailReason> = {
   smtp_auth: 'email_smtp_auth', provider_auth: 'email_smtp_auth',
   provider_unreachable: 'email_provider_unreachable', provider_unavailable: 'email_provider_unreachable',
   provider_rate_limit: 'email_provider_rate_limit', provider_quota: 'email_provider_quota',
-  plan_feature: 'email_plan', limit: 'email_quota', plan_limit: 'email_quota',
+  plan_feature: 'email_plan', account_suspended: 'email_account_suspended', limit: 'email_quota', plan_limit: 'email_quota',
   empty: 'email_invalid_request', too_long: 'email_invalid_request', validation: 'email_invalid_request',
-  campaign_cancelled: 'email_campaign_cancelled', campaign_failed: 'email_campaign_failed', start_failed: 'email_campaign_failed',
+  campaign_cancelled: 'email_campaign_cancelled', cancelled: 'email_campaign_cancelled', campaign_failed: 'email_campaign_failed', start_failed: 'email_campaign_failed',
 }
 
 /** The reason key of a failed / bounced email (code first, then the raw message). */
@@ -259,12 +293,12 @@ const GROUP_CODES: Record<string, GroupReason> = {
   admins_only: 'group_not_admin', not_admin: 'group_not_admin',
   not_in_group: 'group_left', left: 'group_left',
   group_not_found: 'group_not_found', not_found: 'group_not_found',
-  not_connected: 'group_disconnected', session_missing: 'group_disconnected', instance_not_found: 'group_disconnected',
+  not_connected: 'group_disconnected', session_missing: 'group_disconnected', instance_not_found: 'group_disconnected', number_removed: 'group_disconnected',
   wa_server_unreachable: 'group_server_unreachable', wa_server_missing: 'group_server_unreachable', wa_server_error: 'group_server_unreachable', wa_server_outdated: 'group_server_unreachable',
   media_too_large: 'group_media_too_large', media_error: 'group_media_error', invalid_media: 'group_media_error',
   rate_limited: 'group_rate_limited', daily_cap: 'group_daily_cap',
   not_channel_admin: 'group_channel_not_owned', channel_not_owned: 'group_channel_not_owned',
-  plan_feature: 'group_plan',
+  plan_feature: 'group_plan', account_suspended: 'group_account_suspended',
   text_required: 'group_invalid_content', text_too_long: 'group_invalid_content',
 }
 

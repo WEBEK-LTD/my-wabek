@@ -3,9 +3,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   channelOf, composerState, metaWindow, smsSegments, threadSubject, matchesAiFilter, insightBadges, aiFeatureOn,
-  mentionToken, splitMentions, mentionsOf, mentionQuery, insertMention, inboxPushRoute, chatHref, reviewRuns, CHANNEL_LIMITS,
+  mentionToken, splitMentions, mentionsOf, mentionQuery, insertMention, inboxPushRoute, chatHref, reviewRuns, extraFiles, CHANNEL_LIMITS,
 } from '../../mobile/src/lib/inbox/logic'
 import { CHANNEL_LIMITS as SERVER_LIMITS } from '../../lib/channels/types'
+import { isCloud } from '../../mobile/src/lib/types'
 import { metaWindow as serverWindow, smsSegments as serverSegments } from '../../lib/channels/rules'
 
 const H = 3600 * 1000
@@ -35,7 +36,8 @@ test('meta window and SMS parts agree with the server', () => {
 test('channel of an inbox row', () => {
   assert.equal(channelOf({ channel: 'whatsapp' }), 'whatsapp')
   assert.equal(channelOf({ channel: 'instagram', channel_account_id: 'a' }), 'instagram')
-  assert.equal(channelOf({ channel: 'instagram' }), 'whatsapp') // no account: a WhatsApp row
+  assert.equal(channelOf({ channel: 'instagram', channel_account_id: null, channel_account: null }), 'instagram') // the account was removed
+  assert.equal(channelOf({ channel: null }), 'whatsapp')
   assert.equal(channelOf({ channel_account_id: 'a', channel_account: { channel: 'email' } }), 'email')
   assert.equal(channelOf({ channel: 'fax', channel_account_id: 'a' }), 'whatsapp')
 })
@@ -61,6 +63,13 @@ test('composer state per channel', () => {
 test('email subject comes from the latest message meta', () => {
   assert.equal(threadSubject([]), null)
   assert.equal(threadSubject([{ created_at: '1', meta: { subject: 'Order 12' } }, { created_at: '2', meta: { subject: 'Re: Order 12' } }, { created_at: '3', meta: null }]), 'Re: Order 12')
+})
+
+test('a message with several files shows them all, the first one once', () => {
+  const file = (n: number, mime = 'image/jpeg') => ({ url: `https://files.example/${n}`, mime, filename: null, size: 1 })
+  const m = { media_url: file(1).url, meta: { attachments: [file(1), file(2), file(3, 'application/pdf'), { url: 'javascript:x' }, null] } }
+  assert.deepEqual(extraFiles(m).map(f => [f.url, f.mime]), [[file(2).url, 'image/jpeg'], [file(3).url, 'application/pdf']])
+  assert.deepEqual([extraFiles({ media_url: 'x', meta: null }), extraFiles({ meta: { subject: 'Hi' } })], [[], []])
 })
 
 test('AI filters and badges', () => {
@@ -134,4 +143,11 @@ test('review queue groups a turn and its planned actions', () => {
   assert.deepEqual(runs[1].actions, ['book'])
   assert.equal(runs[1].reply, 'Hello!')
   assert.equal(runs[1].expired, false)
+})
+
+test('the kind of a number comes from instance_type, the old type column can be wrong', () => {
+  assert.equal(isCloud({ instance_type: 'cloud_api', type: 'wa_web' }), true)
+  assert.equal(isCloud({ instance_type: 'wa_web', type: 'cloud_api' }), false)
+  assert.equal(isCloud({ instance_type: null, type: 'cloud_api' }), true)
+  assert.equal(isCloud(null), false)
 })

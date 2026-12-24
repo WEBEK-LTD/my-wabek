@@ -1,6 +1,10 @@
 // Email marketing (dashboard): shared types, status tones, error text and the
 // plan / load error state.
 import UpgradeWall from '@/components/UpgradeWall'
+import { translate } from '@/lib/i18n-local'
+import channelCopy from '@/locales/dashboard/channels/channels'
+import logCopy from '@/locales/dashboard/message-logs/channels'
+import { emailErrorCode, emailFailureReason } from '@/lib/message-logs/reasons'
 import { LoadError } from '@/components/analytics/LoadError'
 import type { Tone } from '@/components/ui'
 import type { Block } from '@/lib/email-marketing/blocks'
@@ -25,6 +29,11 @@ export interface Campaign {
 
 export interface CampaignsResponse {
   campaigns: CampaignListItem[]
+  total: number
+  page: number
+  has_more: boolean
+  /** over all campaigns */
+  totals: { sent: number; opened: number; clicked: number }
   usage: { sent_this_month: number; limit: number }
   ready: boolean
   provider_set: boolean
@@ -49,9 +58,24 @@ export const isPlanError = (e: unknown) => errStatus(e) === 403 && errBody(e)?.c
 /** Translated message for a known API error code (dictionary key `err_<code>`), else the generic one. */
 export function errText<K extends string>(e: unknown, t: (k: K, v?: Record<string, string>) => string, has: (k: string) => boolean): string {
   const b = errBody(e)
+  // Which field of the provider form, and what belongs there (the texts of the email channel's form).
+  if (b?.code === 'invalid_config' && `err_invalid_${b.field}` in channelCopy.en) return translate(channelCopy, document.documentElement.lang, `err_invalid_${b.field}` as 'err_invalid_smtp_host')
   const key = b?.code ? `err_${b.code}` : ''
   if (key && has(key)) return t(key as K, { field: b?.field || '', error: b?.error || '' })
   return t('err_generic' as K)
+}
+
+/** Why an email was not sent, in words; what the provider itself wrote when nothing more is known. */
+export function emailErrorText(error: string, lang: string): string {
+  const reason = emailFailureReason(emailErrorCode(error), error)
+  return reason === 'email_unknown' ? error : translate(logCopy, lang, `r_${reason}` as 'r_email_smtp_auth')
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/** A form after its data came back from the server: what was not touched since `from` takes the value of `to`, what was typed meanwhile stays. */
+export function rebase<T extends object>(cur: T, from: T, to: T): T {
+  return Object.fromEntries((Object.keys(to) as (keyof T)[]).map(k => [k, same(cur[k], from[k]) ? to[k] : cur[k]])) as unknown as T
 }
 
 /** Upgrade wall for a plan error, a retryable error otherwise. */

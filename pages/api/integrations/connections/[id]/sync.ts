@@ -1,11 +1,11 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { connectorAuth, sendError } from '@/lib/integrations/api'
-import { categoryAllowed, contextFor, getConnection, integrationGate, logEvent, planError, errorText } from '@/lib/integrations/server'
+import { categoryAllowed, contextFor, getConnection, integrationGate, logEvent, markError, planError, errorText } from '@/lib/integrations/server'
 import { CATEGORY_FEATURE } from '@/lib/integrations/registry'
 import { STORE_CONNECTORS } from '@/lib/integrations/providers'
 import {
-  appBaseUrl, pollOrders, pullContactsFromCrm, pullWonDeals, pushContactsToCrm, runImportStep,
+  appBaseUrl, pollOrders, runImportStep, syncCrm,
 } from '@/lib/integrations/engine'
 
 // POST /api/integrations/connections/:id/sync  { action }
@@ -29,7 +29,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (action === 'restart') {
       await db.from('integration_connections').update({ sync_cursor: { ...(row.sync_cursor || {}), import: null, import_done_at: null } }).eq('id', row.id)
-      row.sync_cursor = { ...(row.sync_cursor || {}), import: null }
+      row.sync_cursor = { ...(row.sync_cursor || {}), import: null, import_done_at: null }
       return res.status(200).json(await runImportStep(db, row, 7000))
     }
     if (action === 'import') return res.status(200).json(await runImportStep(db, row, 7000))
@@ -37,11 +37,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (action === 'crm') {
       if (row.category !== 'crm') return res.status(400).json({ error: 'Not a CRM connection', code: 'invalid_input' })
       if (row.import_only) return res.status(403).json(planError('allow_crm_connectors'))
-      const pushed = row.settings?.two_way === false ? 0 : await pushContactsToCrm(db, row, 100)
-      const pulled = await pullContactsFromCrm(db, row)
-      const deals = await pullWonDeals(db, row)
-      await db.from('integration_connections').update({ last_sync_at: new Date().toISOString(), last_error: null }).eq('id', row.id)
-      return res.status(200).json({ pushed, pulled, deals })
+      try { return res.status(200).json(await syncCrm(db, row, 8000)) } catch (e) { await markError(db, row, e); throw e }
     }
     if (action === 'webhooks') {
       const sc = STORE_CONNECTORS[row.provider]

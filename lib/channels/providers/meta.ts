@@ -21,6 +21,7 @@ import { WA_API_VERSION } from '@/lib/whatsapp'
 import { appBaseUrl } from '@/lib/email'
 import { metaSendBody } from '../core'
 import { platformKeys } from '@/lib/platform-keys'
+import { wellFormedBody } from '@/lib/well-formed'
 
 export const META_SCOPES = [
   'pages_show_list', 'pages_messaging', 'pages_manage_metadata', 'instagram_basic', 'instagram_manage_messages', 'business_management',
@@ -102,7 +103,7 @@ export async function unsubscribeMetaPage(pageId: string, pageToken: string): Pr
 export async function metaSend(pageId: string, pageToken: string, recipientId: string,
   msg: { text?: string; attachment?: { type: 'image' | 'video' | 'audio' | 'file'; url: string } }, mode: 'standard' | 'human_agent'): Promise<string | null> {
   const { data } = await axios.post(`${GRAPH()}/${encodeURIComponent(pageId)}/messages`, metaSendBody(recipientId, msg, mode), {
-    params: { access_token: pageToken }, timeout: 15000,
+    params: { access_token: pageToken }, transformRequest: wellFormedBody, timeout: 15000,
   })
   return data?.message_id ? String(data.message_id) : null
 }

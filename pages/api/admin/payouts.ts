@@ -3,6 +3,7 @@ import { requireAdmin } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject, isMissingDbObjectNamed, warnMissingOnce } from '@/lib/db-compat'
 import { logAction, getClientIp } from '@/lib/middleware'
+import { insertCodedNotification } from '@/lib/notification-codes'
 import { resellerPaymentModes } from '@/lib/reseller-stripe'
 
 const PAYOUT_METHODS = ['bank_transfer', 'paypal', 'wise', 'crypto', 'stripe', 'other']
@@ -84,8 +85,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return res.status(500).json({ error: 'Failed to decline the request' })
       }
       if (!declined) return res.status(409).json({ error: 'This request is no longer pending' })
-      await db.from('notifications').insert({
-        user_id: declined.reseller_id, type: 'warning', title: 'Payout request declined',
+      await insertCodedNotification({
+        userId: declined.reseller_id, type: 'warning', code: 'payout_declined', params: { amount: `$${Number(declined.amount).toFixed(2)}`, note: note || '' }, title: 'Payout request declined',
         body: note || `Your payout request of $${Number(declined.amount).toFixed(2)} was declined.`,
         link: '/dashboard/reseller',
       })
@@ -172,9 +173,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     if (status === 'approved' && !existing?.is_approved) {
-      await db.from('notifications').insert({
-        user_id,
+      await insertCodedNotification({
+        userId: user_id,
         type: 'success',
+        code: 'reseller_approved',
         title: '🎉 Reseller Account Approved!',
         body: 'Your reseller account has been approved. Start creating invite links and earn commissions!',
         link: '/dashboard/reseller',
@@ -270,8 +272,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return res.status(500).json({ error: 'Payout recorded but the request could not be closed' })
       }
 
-      await db.from('notifications').insert({
-        user_id: reseller_id, type: 'success', title: '💸 Payout Processed!',
+      await insertCodedNotification({
+        userId: reseller_id, type: 'success', code: 'payout_sent', params: { amount: `$${amount.toFixed(2)}` }, title: '💸 Payout Processed!',
         body: `$${amount.toFixed(2)} has been sent via ${payMethod.replace('_', ' ')}.`, link: '/dashboard/reseller',
       })
       await logAction({
@@ -339,9 +341,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const { data: payout } = await db.from('reseller_payouts').select('*').eq('id', resolvedPayoutId as string).single()
 
-    await db.from('notifications').insert({
-      user_id: reseller_id,
+    await insertCodedNotification({
+      userId: reseller_id,
       type: 'success',
+      code: 'payout_sent',
+      params: { amount: `$${amount.toFixed(2)}` },
       title: '💸 Payout Processed!',
       body: `$${amount.toFixed(2)} has been sent via ${payMethod.replace('_', ' ')}.`,
       link: '/dashboard/reseller',

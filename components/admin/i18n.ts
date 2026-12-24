@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'react'
 import { useT, type LocaleDict, type Messages } from '@/lib/i18n-local'
 import enumMessages from '@/locales/admin/enums'
+import { adminErrorKey } from '@/lib/admin-error-text'
 import apiErrorMessages from '@/locales/admin/api-errors'
 
 type Vars = Record<string, string | number | null | undefined>
@@ -95,45 +96,6 @@ function serverMessage(e: unknown): string | null {
   return typeof msg === 'string' && msg ? msg : null
 }
 
-type ApiErrorKey = keyof typeof apiErrorMessages.en
-/** Known English server messages → dictionary key (exact match, case-insensitive). */
-const API_ERRORS: Record<string, ApiErrorKey> = {
-  'method not allowed': 'methodNotAllowed',
-  'invalid type': 'invalidData', 'invalid status': 'invalidData', 'invalid role': 'invalidData', 'invalid field': 'invalidData',
-  'invalid data': 'invalidData', 'invalid input': 'invalidData', 'is_active must be boolean': 'invalidData', 'type must be email or phone': 'invalidData',
-  'invalid email': 'invalidEmail', 'invalid phone number': 'invalidPhone', 'invalid image data': 'invalidImage',
-  'only png, jpeg, webp, gif or ico images are allowed': 'imageType',
-  'must be a valid https:// url': 'httpsUrl',
-  'value too long': 'tooLong', 'input too long': 'tooLong', 'reply is too long': 'tooLong',
-  'nothing to update': 'nothingToUpdate',
-  'failed to save': 'failedSave', 'failed to save settings': 'failedSave',
-  'user not found': 'userNotFound', 'plan not found': 'planNotFound', 'reseller not found': 'resellerNotFound',
-  'ticket not found': 'ticketNotFound', 'instance not found': 'instanceNotFound',
-  'failed to create instance': 'failedCreateInstance', 'failed to load instances': 'failedLoadInstances',
-  'failed to update reseller': 'failedUpdateReseller', 'failed to record payout': 'failedRecordPayout', 'failed to create plan': 'failedCreatePlan',
-  'amount must be greater than 0': 'amountPositive', 'commission_pct must be between 0 and 100': 'commissionRange',
-  'duration_days must be at most 30': 'durationMax30',
-  'your plan does not include gift invites': 'noGiftInvites', 'not enough invite credits': 'notEnoughCredits',
-  'you can only gift your own plan': 'giftOwnPlan',
-  'you cannot suspend your own account': 'cannotSuspendSelf', 'you cannot suspend or demote your own account': 'cannotSuspendSelf',
-  'this user has an active stripe subscription. change the plan in stripe, or remove the plan first (which cancels the subscription).': 'activeStripeSub',
-  'wa_web_server_url not configured in netlify': 'waWebNotConfigured',
-  'vapid keys not configured': 'vapidNotConfigured', 'stripe_secret_key not configured': 'stripeNotConfigured',
-  'unknown template key': 'unknownTemplate',
-  'too many messages. please try again later.': 'tooManyMessages',
-  'no otp instance configured. choose one in settings → security & otp.': 'otpNoInstance',
-  'the configured otp instance is not connected': 'otpInstanceNotConnected',
-  'this instance is wa web (baileys) — otp is sent as plain text, no meta template needed.': 'otpWaWebNote',
-  'support tables not found. run migration 012_support_tickets.sql in supabase sql editor.': 'supportTablesMissing',
-  'run migration 012_support_tickets.sql first': 'supportTablesMissing',
-  'smtp host is not allowed': 'smtpHostNotAllowed',
-  'smtp connection failed. check host, port, encryption and credentials.': 'smtpConnectionFailed',
-  'port must be 25, 465, 587 or 2525': 'smtpPort',
-  'refresh failed': 'refreshFailed',
-  'not connected to google search console': 'gscNotConnected',
-  'no api key configured': 'aiNoKey', 'could not reach the ai provider': 'aiUnreachable',
-}
-
 /**
  * Translates messages coming from the admin APIs (which answer in English).
  *   const apiError = useApiError()
@@ -146,16 +108,17 @@ export function useApiError() {
     const text = (msg: string | null | undefined): string => {
       if (!msg) return ''
       const m = msg.trim()
-      const lower = m.toLowerCase()
-      const key = API_ERRORS[lower]
-      if (key) return t(key)
-      if (lower.startsWith('no otp template name configured')) return t('otpNoTemplate')
-      const api = /^api error: (\d+)$/.exec(lower)
-      if (api) return t('aiApiError', { status: api[1] })
-      if (/^[\w ,]+ (is |are )?required$/.test(lower)) return t('required')
+      const known = adminErrorKey(m)
+      if (known) return t(known.key, known.vars)
       return m
     }
-    const fromError = (e: unknown, fallback: string) => text(serverMessage(e)) || fallback
+    const fromError = (e: unknown, fallback: string) => {
+      const m = serverMessage(e)
+      if (!m) return fallback
+      // "Failed to …" says no more than the page's own sentence for it.
+      const key = adminErrorKey(m)?.key
+      return key === 'tryAgain' || key === 'failedLoad' ? fallback || text(m) : text(m)
+    }
     return Object.assign(fromError, { text })
   }, [t])
 }

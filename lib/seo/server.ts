@@ -21,6 +21,7 @@ function cookieLang(header: string | undefined): SeoLang | null {
   return m ? queryLang(m[1]) : null
 }
 import { normalizeRedirects, type RedirectRule } from './redirects'
+import { resolvePlanLimits } from '@/lib/plan-limits'
 
 export const SEO_SETTING_KEYS = ['seo_settings', 'webmaster_settings', 'brand_settings', 'seo_pages', 'seo_redirects', 'push_settings'] as const
 
@@ -78,7 +79,7 @@ export function invalidateSeoCache() { cache = null }
 
 /* ── Public plans for the pricing JSON-LD and server-rendered price cards ── */
 
-const PLAN_FIELDS = ['id', 'name', 'description', 'price_monthly', 'price_yearly', 'currency', 'features', 'is_active', 'is_popular', 'sort_order', 'trial_days']
+const PLAN_FIELDS = ['id', 'code', 'name', 'description', 'price_monthly', 'price_yearly', 'currency', 'features', 'is_active', 'is_popular', 'sort_order', 'trial_days']
 let plansCache: { at: number; value: Record<string, unknown>[] } | null = null
 
 /** Active plans (public fields only), or null when the database could not be read. */
@@ -93,7 +94,7 @@ export async function loadPublicPlans(): Promise<Record<string, unknown>[] | nul
     const value = (data || []).map((row: Record<string, unknown>) => {
       const out: Record<string, unknown> = {}
       for (const [k, v] of Object.entries(row)) if (PLAN_FIELDS.includes(k) || k.startsWith('max_') || k.startsWith('allow_')) out[k] = v
-      return out
+      return resolvePlanLimits(out)
     })
     plansCache = { at: Date.now(), value }
     return value

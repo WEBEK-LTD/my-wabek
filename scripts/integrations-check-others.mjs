@@ -178,7 +178,7 @@ await test('invoice status mapping', async () => {
 const invReq = { reference: 'ORD-1042', customer: { externalId: 'w1', name: 'Sara Ali', phone: '966501234567', email: 'sara@example.com' }, currency: 'SAR', issueDate: '2026-12-10', lines: [{ description: 'Abaya', quantity: 2, unitPrice: 125 }], eInvoice: true }
 await test('daftra createInvoice: finds client, posts invoice', async () => {
   const { http, calls } = mockHttp([
-    [(r, u) => u.includes('/clients.json') && u.includes('filter%5Bphone1%5D'), { data: { data: [{ Client: { id: 77 } }] } }],
+    [(r, u) => u.includes('/clients.json') && u.includes('filter%5Bphone1%5D'), { data: { data: [{ Client: { id: 76, phone1: '+966555555555' } }, { Client: { id: 77, phone1: '+966 50 123 4567' } }] } }],
     [(r, u) => r.method === 'POST' && u.includes('/invoices.json'), { data: { result: 'successful', id: 501 } }],
     ['/invoices/501.json', { data: { data: { Invoice: { id: 501, no: '0001', payment_status: '0' } } } }],
   ])
@@ -235,11 +235,11 @@ await test('quickbooks exchangeCode needs realmId', async () => {
 })
 
 // ── Zoho CRM upsert ───────────────────────────────────────────────────────
-await test('zoho upsert body + call', async () => {
-  eq(zoho.upsertBody({ externalId: '', name: 'Sara Ali', phone: '966501234567', email: 's@x.com' }),
-    { data: [{ Last_Name: 'Ali', First_Name: 'Sara', Email: 's@x.com', Mobile: '+966501234567', Phone: '+966501234567' }], duplicate_check_fields: ['Phone', 'Email'] })
-  eq(zoho.upsertBody({ externalId: '', name: '', phone: '966500000000' }).data[0].Last_Name, '+966500000000')
-  const { http, calls } = mockHttp([['/crm/v6/Contacts/upsert', { data: { data: [{ status: 'success', details: { id: '55001' } } ] } }]])
+await test('zoho new contact body + call', async () => {
+  eq(zoho.contactBody({ externalId: '', name: 'Sara Ali', phone: '966501234567', email: 's@x.com' }),
+    { data: [{ Last_Name: 'Ali', First_Name: 'Sara', Email: 's@x.com', Mobile: '+966501234567', Phone: '+966501234567' }] })
+  eq(zoho.contactBody({ externalId: '', name: '', phone: '966500000000' }).data[0].Last_Name, '+966500000000')
+  const { http, calls } = mockHttp([['/crm/v6/Contacts/search', { status: 204 }], ['/crm/v6/Contacts', { data: { data: [{ status: 'success', details: { id: '55001' } } ] } }]])
   const r = await zoho.connector.upsertContact(ctxOf(http, { api_domain: 'https://www.zohoapis.sa' }, { access_token: 'Z', expires_at: new Date(Date.now() + 3600e3).toISOString() }), { externalId: '', name: 'Sara', phone: '966501234567' })
   eq(r.externalId, '55001'); ok(calls[0].url.startsWith('https://www.zohoapis.sa/crm/v6/')); eq(calls[0].headers.Authorization, 'Zoho-oauthtoken Z')
 })
@@ -256,7 +256,8 @@ await test('odoo login + sale order create call shapes', async () => {
     const { service, method, args } = req.json.params
     if (service === 'common' && method === 'login') return { data: { result: 7 } }
     const [, , , model, m] = args
-    if (model === 'res.partner' && m === 'search') return { data: { result: [] } }
+    if (model === 'res.partner' && m === 'fields_get') return { data: { result: { mobile: { type: 'char' } } } }
+    if (model === 'res.partner' && m === 'search_read') return { data: { result: [] } }
     if (model === 'res.partner' && m === 'create') return { data: { result: 31 } }
     if (model === 'sale.order' && m === 'create') return { data: { result: 900 } }
     if (model === 'sale.order' && m === 'read') return { data: { result: [{ id: 900, name: 'S00900' }] } }

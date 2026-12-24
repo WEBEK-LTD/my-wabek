@@ -46,12 +46,15 @@ export function compareTasks(a: CrmTask, b: CrmTask): number {
 
 export type Preset = 'in_1h' | 'today_eve' | 'tomorrow' | 'in_3_days' | 'next_week'
 
+/** "Today 18:00" is offered until then only. */
+export const eveningAhead = (now: Date = new Date()) => now.getHours() < 18
+
 /** Quick picks for due dates and reminders (local time). */
 export function presetTime(p: Preset, now: Date = new Date()): Date {
   const at = (days: number, h: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, h, 0, 0, 0)
   switch (p) {
     case 'in_1h': return new Date(now.getTime() + 3600_000)
-    case 'today_eve': return now.getHours() < 18 ? at(0, 18) : at(1, 18)
+    case 'today_eve': return at(0, 18)
     case 'tomorrow': return at(1, 9)
     case 'in_3_days': return at(3, 9)
     case 'next_week': return at(7, 9)

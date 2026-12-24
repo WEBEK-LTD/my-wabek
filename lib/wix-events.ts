@@ -18,11 +18,13 @@
 // NOTE: Arabic strings here are WhatsApp message templates sent to
 // recipients (allowed in lib/** by scripts/i18n-audit.mjs), not UI strings.
 
+import type { KindMessage } from './wa-message-kinds'
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Obj = Record<string, any>
 
 export type WixLang = 'ar' | 'en'
-export type WixEventGroup = 'ecommerce' | 'bookings' | 'events' | 'restaurants' | 'pricing_plans'
+export type WixEventGroup = 'ecommerce' | 'bookings' | 'events' | 'restaurants' | 'pricing_plans' | 'site'
 export type WixAudience = 'customer' | 'merchant'
 
 export interface WixEventDef {
@@ -44,6 +46,7 @@ export const WIX_EVENT_GROUPS: Array<{ key: WixEventGroup; label: Record<WixLang
   { key: 'events',        label: { ar: 'الفعاليات', en: 'Events' } },
   { key: 'restaurants',   label: { ar: 'المطاعم', en: 'Restaurants' } },
   { key: 'pricing_plans', label: { ar: 'باقات الاشتراك', en: 'Pricing plans' } },
+  { key: 'site',          label: { ar: 'الموقع', en: 'Site' } },
 ]
 
 export const WIX_PLACEHOLDERS: Array<{ key: string; description: Record<WixLang, string> }> = [
@@ -58,6 +61,7 @@ export const WIX_PLACEHOLDERS: Array<{ key: string; description: Record<WixLang,
   { key: 'plan_name',       description: { ar: 'اسم الباقة', en: 'Plan name' } },
   { key: 'date',            description: { ar: 'التاريخ', en: 'Date' } },
   { key: 'time',            description: { ar: 'الوقت', en: 'Time' } },
+  { key: 'site_name',       description: { ar: 'اسم الموقع', en: 'Site name' } },
 ]
 
 /**
@@ -66,7 +70,7 @@ export const WIX_PLACEHOLDERS: Array<{ key: string; description: Record<WixLang,
  * "Track:" line). Custom texts are rendered as written.
  */
 const OPTIONAL_PLACEHOLDERS = new Set([
-  'tracking_number', 'checkout_url', 'total', 'amount', 'service_name', 'event_name', 'plan_name', 'date', 'time',
+  'tracking_number', 'checkout_url', 'total', 'amount', 'service_name', 'event_name', 'plan_name', 'date', 'time', 'site_name',
 ])
 
 const SCHEDULE_LINES = '📌 {{service_name}}\n🗓️ {{date}}\n⏰ {{time}}'
@@ -105,6 +109,17 @@ export const WIX_EVENTS: WixEventDef[] = [
     defaults: {
       en: '🚚 Order Shipped!\n\nHi {{customer_name}}, order #{{order_id}} is on its way!\n📦 Track: {{tracking_number}}',
       ar: '🚚 تم شحن طلبك!\n\nمرحبًا {{customer_name}}، طلبك رقم #{{order_id}} في الطريق إليك!\n📦 التتبع: {{tracking_number}}',
+    },
+  },
+  {
+    key: 'order_delivered', group: 'ecommerce', audience: 'customer',
+    wixWebhooks: [],
+    placeholders: ['customer_name', 'order_id'],
+    label: { ar: 'توصيل الطلب', en: 'Order delivered' },
+    description: { ar: 'عبر أتمتة Wix فقط', en: 'Via Wix Automations only' },
+    defaults: {
+      en: '✅ Order Delivered!\n\nHi {{customer_name}}, order #{{order_id}} has been delivered.\n\nEnjoy your purchase! 😊',
+      ar: '✅ تم توصيل طلبك!\n\nمرحبًا {{customer_name}}، تم توصيل طلبك رقم #{{order_id}}.\n\nنتمنى أن ينال إعجابك! 😊',
     },
   },
   {
@@ -299,6 +314,29 @@ export const WIX_EVENTS: WixEventDef[] = [
       ar: '❌ تم إلغاء الاشتراك\n\nمرحبًا {{customer_name}}، تم إلغاء اشتراكك.\n📌 الباقة: {{plan_name}}\n🗓️ ينتهي في: {{date}}',
     },
   },
+  // ── The site itself (Wix Automations) ─────────────────────────────────
+  {
+    key: 'new_member', group: 'site', audience: 'customer',
+    wixWebhooks: [],
+    placeholders: ['customer_name', 'site_name'],
+    label: { ar: 'عضو جديد', en: 'New member' },
+    description: { ar: 'عبر أتمتة Wix فقط', en: 'Via Wix Automations only' },
+    defaults: {
+      en: '👋 Welcome!\n\nHi {{customer_name}}, we are happy to have you with us.\n📌 {{site_name}}\n\nStart exploring now!',
+      ar: '👋 أهلًا بك!\n\nمرحبًا {{customer_name}}، يسعدنا انضمامك إلينا.\n📌 {{site_name}}\n\nابدأ التصفح الآن!',
+    },
+  },
+  {
+    key: 'form_submitted', group: 'site', audience: 'customer',
+    wixWebhooks: [],
+    placeholders: ['customer_name', 'site_name'],
+    label: { ar: 'إرسال نموذج', en: 'Form submitted' },
+    description: { ar: 'عبر أتمتة Wix فقط', en: 'Via Wix Automations only' },
+    defaults: {
+      en: '📋 Form received\n\nHi {{customer_name}}, we received your form and will get back to you soon.\n📌 {{site_name}}',
+      ar: '📋 وصلنا نموذجك\n\nمرحبًا {{customer_name}}، استلمنا النموذج وسنتواصل معك قريبًا.\n📌 {{site_name}}',
+    },
+  },
 ]
 
 export const WIX_EVENT_KEYS: string[] = WIX_EVENTS.map(e => e.key)
@@ -356,10 +394,53 @@ export function renderWixTemplate(text: string, vars: Record<string, string>, op
       return !used.every(k => OPTIONAL_PLACEHOLDERS.has(k) && !String(vars[k] ?? '').trim())
     })
   }
-  return Object.entries(vars).reduce(
-    (t, [k, v]) => t.replace(new RegExp(`\\{\\{${k}\\}\\}`, 'g'), String(v ?? '')),
-    lines.join('\n'),
-  )
+  let out = lines.join('\n')
+  if (!String(vars.order_id ?? '').trim()) out = out.replace(/( رقم)? ?#\{\{\s*order_id\s*\}\}/g, '')
+  // A variable this message has no value for must never reach a customer as "{{…}}".
+  return out.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, k: string) => String(vars[k] ?? vars[ALIASES[k]] ?? ''))
+}
+
+/** Names of the first Wix Automations texts. */
+const ALIASES: Record<string, string> = { first_name: 'customer_name', cart_url: 'checkout_url' }
+
+const STATUS: Record<string, Record<WixLang, string>> = {
+  order_placed: { ar: 'تم استلامه', en: 'received' },
+  order_paid: { ar: 'تم استلام الدفعة', en: 'payment received' },
+  order_shipped: { ar: 'تم شحنه', en: 'shipped' },
+  order_delivered: { ar: 'تم توصيله', en: 'delivered' },
+  order_cancelled: { ar: 'تم إلغاؤه', en: 'cancelled' },
+  order_refunded: { ar: 'تم استرداد المبلغ', en: 'refunded' },
+  cart_recovered: { ar: 'تم إتمامه', en: 'completed' },
+  restaurant_order_accepted: { ar: 'قبله المطعم ويجري تحضيره', en: 'accepted, being prepared' },
+  restaurant_order_fulfilled: { ar: 'جاهز أو في الطريق إليك', en: 'ready or on its way' },
+  booking_created: { ar: 'استلمنا الحجز وسنؤكده قريبًا', en: 'received, we will confirm it shortly' },
+  booking_confirmed: { ar: 'تم التأكيد', en: 'confirmed' },
+  booking_cancelled: { ar: 'تم الإلغاء', en: 'cancelled' },
+  booking_updated: { ar: 'هذا هو الموعد الجديد', en: 'this is the new time' },
+  site_plan_purchased: { ar: 'تم التفعيل', en: 'active' },
+  site_plan_cancelled: { ar: 'تم الإلغاء', en: 'cancelled' },
+  order_chargeback: { ar: 'تمت الموافقة على الاعتراض', en: 'approved' },
+  order_chargeback_reversed: { ar: 'أُلغي الاعتراض لصالحك', en: 'reversed in your favour' },
+}
+
+/** The message as an approved template of an official number (values in the order of MESSAGE_KINDS). */
+export function wixMessageKind(event: string, lang: WixLang, v: Record<string, string>): KindMessage | undefined {
+  const customer = v.customer_name || ''
+  const status = STATUS[event]?.[lang] || ''
+  const when = [v.date, v.time].filter(Boolean).join(lang === 'ar' ? '، ' : ', ')
+  const order = v.order_id ? `#${v.order_id}` : ''
+  switch (event) {
+    case 'abandoned_cart': return { kind: 'wix_cart', params: [customer, v.checkout_url || '', v.total || ''] }
+    case 'back_in_stock': return { kind: 'wix_back_in_stock', params: [customer] }
+    case 'event_registered': case 'event_ticket_purchased': return { kind: 'wix_event', params: [customer, v.event_name || '', when] }
+    case 'site_plan_purchased': case 'site_plan_cancelled': return { kind: 'wix_plan', params: [customer, v.plan_name || '', status, event === 'site_plan_cancelled' ? v.date || '' : v.total || ''] }
+    case 'form_submitted': return { kind: 'wix_form', params: [customer, v.site_name || ''] }
+    case 'new_member': return { kind: 'wix_member', params: [customer, v.site_name || ''] }
+    case 'order_chargeback': case 'order_chargeback_reversed': return { kind: 'wix_chargeback', params: [order, status, v.amount || '', customer] }
+  }
+  if (event.startsWith('booking_')) return { kind: 'wix_booking', params: [customer, v.service_name || '', when, status] }
+  if (status) return { kind: 'wix_order', params: [customer, order, status, event === 'order_shipped' ? v.tracking_number || '' : v.total || ''] }
+  return undefined
 }
 
 /**
@@ -580,6 +661,8 @@ export interface WixNotice {
   contactId: string
   memberId: string
   vars: Record<string, string>
+  /** Start of the booking or event: its message is of no use afterwards. */
+  startsAt?: string
 }
 
 export type WixParse = { ok: true; notice: WixNotice } | { ok: false; skip: string }
@@ -606,6 +689,7 @@ function notice(p: Partial<WixNotice> & { event: string; dedupeId: string }): Wi
     contactId: p.contactId || '',
     memberId: p.memberId || '',
     vars,
+    ...(p.startsAt ? { startsAt: p.startsAt } : {}),
   }
 }
 
@@ -813,6 +897,7 @@ export function buildBookingNotice(event: string, booking: Obj | null, lang: Wix
       dedupeId: final === 'booking_updated' ? `${id}_${start}` : id,
       rawPhone: firstStr(cd.phone, booking.formInfo ? formPhone(booking.formInfo) : ''),
       contactId: firstStr(cd.contactId, booking.contactId),
+      startsAt: start,
       vars: {
         customer_name: firstStr(cd.firstName, cd.fullName),
         service_name: firstStr(booking.bookedEntity?.title, booking.bookedEntity?.serviceName),
@@ -849,7 +934,7 @@ export function buildEventsNotice(event: string, p: Obj | null, info: WixEventIn
   const { date, time } = formatWixDateTime(info?.startDate, lang, info?.timeZone)
   const phone = firstStr(p.phone, formPhone(p.form), formPhone(p.checkoutForm), p.guests?.[0]?.phone, formPhone(p.guests?.[0]?.form), p.buyer?.phone)
   const name = firstStr(p.firstName, p.buyer?.firstName, p.contactDetails?.firstName, p.guests?.[0]?.firstName)
-  const base = { rawPhone: phone, contactId: firstStr(p.contactId, p.buyer?.contactId), memberId: firstStr(p.memberId, p.buyer?.memberId) }
+  const base = { startsAt: info?.startDate || '', rawPhone: phone, contactId: firstStr(p.contactId, p.buyer?.contactId), memberId: firstStr(p.memberId, p.buyer?.memberId) }
 
   if (event === 'event_registered') {
     const st = up(p.rsvpStatus || p.status)

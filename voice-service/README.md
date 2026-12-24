@@ -27,6 +27,13 @@ both directions is signed with `VOICE_SERVICE_SECRET`
 | GET | `/render/{jobId}` | the app's cron (signed) |
 | GET | `/health` | Railway health check |
 
+Overlay texts longer than the frame is wide are broken into at most 4 lines; the
+font shrinks when a single word is too wide (`wrapText`, `fontSizes` in
+`src/render.mjs`).
+
+In real-time calls the silence timer (`SILENCE_MS`, `src/call.mjs`) is re-armed at
+most once by noise without words, so a loud line still gets "are you there?".
+
 Render jobs are kept in memory (6 h). After a restart the app's next poll gets
 404 and marks the video failed (its quota is released); the account can retry it.
 

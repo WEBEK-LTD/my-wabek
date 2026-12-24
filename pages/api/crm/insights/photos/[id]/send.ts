@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireArea, ibDbError, bodyOf, isUuid, uuidList } from '@/lib/insights/server'
 import { sendProductCards } from '@/lib/insights/photo'
 import { memberMayUseInstance } from '@/lib/inbox-access'
+import { outOfScope } from '@/lib/governance/scope'
 
 // POST /api/crm/insights/photos/:id/send { product_ids: [] (≤ 5) } → { ok, sent, mode } — product cards to the customer who sent the photo.
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -14,13 +15,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const { data: photo, error } = await ctx.db.from('crm_photo_requests').select('id, phone, contact_id, instance_id').eq('id', id).eq('user_id', ctx.ownerId).maybeSingle()
     if (error) throw error
-    if (!photo) return res.status(404).json({ error: 'Not found' })
-    if (photo.instance_id && ctx.user.actualUserId && !(await memberMayUseInstance(ctx.db, ctx.user, photo.instance_id as string))) {
+    if (!photo || await outOfScope(ctx.user, 'contact', photo.contact_id)) return res.status(404).json({ error: 'Not found' })
+    if (!(await memberMayUseInstance(ctx.db, ctx.user, (photo.instance_id as string | null) || ''))) {
       return res.status(403).json({ error: 'You cannot send from this number', code: 'member_forbidden' })
     }
     const r = await sendProductCards({
       ownerId: ctx.ownerId, phone: photo.phone as string, productIds, instanceId: photo.instance_id as string | null,
-      contactId: photo.contact_id as string | null, sentBy: ctx.user.actualUserId || undefined,
+      contactId: photo.contact_id as string | null, sentBy: ctx.actorId,
     })
     if (!r.ok) {
       const status = r.error === 'outside_window' ? 409 : r.error === 'not_found' ? 404 : 502

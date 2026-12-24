@@ -1,5 +1,5 @@
 import { NextApiRequest, NextApiResponse } from 'next'
-import { requireAuth, comparePassword } from '@/lib/auth'
+import { requireAuth, hasPassword, comparePassword } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { hitRateLimit } from '@/lib/middleware'
 
@@ -36,7 +36,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     // OAuth sign-ups have no password yet: they set one first (Settings →
     // Security → Set a password, proven with an email code).
-    if (!dbUser.password_hash) {
+    if (!hasPassword(dbUser.password_hash)) {
       return res.status(400).json({ error: 'Set a password first to weaken two-factor authentication', code: 'password_not_set', requiresPassword: true })
     }
     if (typeof current_password !== 'string' || !current_password) {

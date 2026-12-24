@@ -19,16 +19,18 @@ export interface TaskRowData extends TaskLike {
   kind?: string
   reminder_sent_at?: string | null
   completed_at?: string | null
-  assignee?: { id: string; name: string; avatar_url: string | null } | null
+  assignee?: { id: string; name: string; avatar_url: string | null; former?: boolean } | null
 }
 
-export function TaskRow({ task, me, canEdit, onEdit, hideContact, compact }: {
+export function TaskRow({ task, me, canEdit, onEdit, hideContact, compact, full }: {
   task: TaskRowData
   me: string
   canEdit: boolean
   onEdit: (t: TaskRowData) => void
   hideContact?: boolean
   compact?: boolean
+  /** The whole description, not only its first lines. */
+  full?: boolean
 }) {
   const { t, fmtTime, fmtDate, fmtDateTime, fmtRelative } = useCrmT()
   const refresh = useRefreshTasks()
@@ -82,7 +84,7 @@ export function TaskRow({ task, me, canEdit, onEdit, hideContact, compact }: {
         aria-label={done ? t('task_reopen') : t('task_mark_done')}
         onClick={() => patch({ status: done ? 'open' : 'done' }, done ? t('task_reopened') : t('task_done_toast'))}
         className={cn('mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition',
-          done ? 'border-transparent bg-success text-white' : 'border-line-strong hover:border-brand-teal',
+          done ? 'border-transparent bg-success text-surface' : 'border-line-strong hover:border-brand-teal',
           !canToggle && 'cursor-not-allowed opacity-50')}>
         {done && <CheckIcon className="h-3.5 w-3.5" aria-hidden="true" />}
       </button>
@@ -108,9 +110,9 @@ export function TaskRow({ task, me, canEdit, onEdit, hideContact, compact }: {
               <UserIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><bdi className="truncate">{contactName(task.contact)}</bdi>
             </Link>
           )}
-          {!compact && <PersonChip person={task.assignee} me={me} />}
+          {!compact && <PersonChip person={task.assignee} former={!!task.assignee_id} me={me} />}
         </div>
-        {!compact && task.description && <p className="mt-1.5 line-clamp-2 text-xs text-body" dir="auto">{task.description}</p>}
+        {!compact && task.description && <p className={cn('mt-1.5 text-xs text-body', full ? 'whitespace-pre-wrap' : 'line-clamp-2')} dir="auto">{task.description}</p>}
       </div>
       {(canEdit || own) && (
         <Dropdown label={t('task_actions', { title: task.title })} align="end"

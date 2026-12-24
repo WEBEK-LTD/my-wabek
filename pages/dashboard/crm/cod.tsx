@@ -16,13 +16,16 @@ import {
 import type { Tone } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
 import {
-  LANG_IDS, LockedCard, NotReadyCard, PlanUsage, RangeTabs, SettingsBlock, Timeline, errorCode, errorText, rangeDates, useMoney,
+  LANG_IDS, LockedCard, MoneyTotals, NotReadyCard, PlanUsage, RangeTabs, SettingsBlock, Timeline, errorCode, errorText, useMoney,
   type LangId, type RangeId, type TimelineEvent,
 } from '@/components/crm-qw/Shared'
+import { CurrencyField } from '@/components/CurrencyField'
+import { sendErrorText } from '@/lib/send-error-text'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/crm-quick-wins/cod'
 import common from '@/locales/dashboard/crm-quick-wins/common'
 import { COD_TEXTS } from '@/lib/crm-qw/texts'
+import type { Money } from '@/lib/crm-qw/logic'
 
 type M = typeof messages.en
 
@@ -35,7 +38,7 @@ interface Order {
 }
 interface OrdersResponse {
   orders: Order[]; total: number; page: number; pageSize: number; currency: string; enabled: boolean
-  kpis: { orders: number; confirmed: number; cancelled: number; noAnswer: number; awaiting: number; flagged: number; failed: number; confirmationRate: number | null; confirmedValue: number; cancelledValue: number; moneySaved: number }
+  kpis: { orders: number; confirmed: number; cancelled: number; noAnswer: number; awaiting: number; flagged: number; failed: number; confirmationRate: number | null; confirmedTotals: Money[]; cancelledTotals: Money[]; moneySaved: number }
   daily: { date: string; confirmed: number; cancelled: number; waiting: number }[]
   plan: { allowed: boolean; limit: number; used: number }
 }
@@ -48,23 +51,27 @@ const RISK_TONE: Record<string, Tone> = { low: 'success', medium: 'warning', hig
 const riskLevel = (s: number) => (s >= 60 ? 'high' : s >= 30 ? 'medium' : 'low')
 
 function useOrderText() {
-  const { t } = useT(messages)
+  const { t, lang } = useT(messages)
+  /** Why a message was not sent: our own words for the bot's reasons, else what WhatsApp said. */
+  const sendError = (code: string | null): string => {
+    const key = `err_${code || 'send_failed'}` as keyof M
+    return (messages.en as Record<string, string>)[key as string] ? t(key) : sendErrorText(code, lang)
+  }
   const reasonText = (o: Order): string | null => {
     if (o.status === 'flagged' && o.status_reason === 'blocklist') return t('held_blocklist')
     if (o.status === 'flagged' && o.status_reason === 'high_risk') return t('held_high_risk')
-    if (o.status === 'failed') {
-      const key = `err_${o.send_error || 'send_failed'}` as keyof M
-      return (messages.en as Record<string, string>)[key as string] ? t(key) : t('err_send_failed')
-    }
+    if (o.status === 'flagged' && o.status_reason === 'no_date') return t('held_no_date')
+    if (o.status === 'flagged' && o.status_reason === 'unclear_reply') return t('held_unclear_reply')
+    if (o.status === 'failed') return sendError(o.send_error)
     return null
   }
-  return { t, reasonText }
+  return { t, reasonText, sendError }
 }
 
 /* ── Order detail ─────────────────────────────────────────────────────────── */
 
 function OrderModal({ orderId, onClose, canEdit }: { orderId: string | null; onClose: () => void; canEdit: boolean }) {
-  const { t, reasonText } = useOrderText()
+  const { t, reasonText, sendError } = useOrderText()
   const { t: tc, fmtDateTime } = useT(common)
   const money = useMoney()
   const qc = useQueryClient()
@@ -73,13 +80,21 @@ function OrderModal({ orderId, onClose, canEdit }: { orderId: string | null; onC
     ['crm-cod-order', orderId], () => axios.get(`/api/crm/cod/orders/${orderId}`).then(r => r.data), { enabled: !!orderId },
   )
   const act = useMutation((action: string) => axios.post(`/api/crm/cod/orders/${orderId}`, { action, notify }), {
-    onSuccess: () => { qc.invalidateQueries(['crm-cod-order', orderId]); qc.invalidateQueries('crm-cod-orders'); toast.success(t('act_done')) },
+    onSuccess: (r, action) => {
+      qc.invalidateQueries(['crm-cod-order', orderId]); qc.invalidateQueries('crm-cod-orders')
+      const out = r.data?.outcome as { sent: boolean | null; code: string | null; store: 'updated' | 'nothing' | 'failed' | null } | undefined
+      if (out?.sent === false) toast.error(action === 'send' ? sendError(out.code) : t('act_done_unsent', { reason: sendError(out.code) }), { duration: 8000 })
+      if (out?.store === 'failed') toast.error(t(action === 'sync' ? 'store_failed' : 'act_done_store_failed'), { duration: 8000 })
+      if (out?.store === 'nothing' && action === 'sync') toast(t('act_store_nothing'))
+      else if (out?.sent !== false && out?.store !== 'failed') toast.success(t('act_done'))
+    },
     onError: (e: unknown) => void toast.error(errorText(e, {}, tc('action_failed'))),
   })
   const o = data?.order
   const decided = o ? ['confirmed', 'rescheduled', 'cancelled'].includes(o.status) : true
   const evLabel = (e: TimelineEvent) => {
     const key = `ev_${e.action}` as keyof M
+    if (e.action === 'late_answer') return t('ev_late_answer', { reply: String(e.detail?.reply || '') || '—' })
     if (e.action === 'rescheduled') return t('ev_rescheduled', { date: String(e.detail?.date || '') })
     return (messages.en as Record<string, string>)[key as string] ? t(key) : t('ev_other')
   }
@@ -100,7 +115,7 @@ function OrderModal({ orderId, onClose, canEdit }: { orderId: string | null; onC
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="rounded-card border border-line bg-surface-2 p-4">
               <p className="text-xs text-muted">{t('col_customer')}</p>
-              <p className="mt-1 truncate font-semibold text-ink">{o.customer_name || '—'}</p>
+              <p className="mt-1 truncate font-semibold text-ink" dir="auto">{o.customer_name || '—'}</p>
               <p className="text-xs text-muted" dir="ltr">+{o.phone}</p>
             </div>
             <div className="rounded-card border border-line bg-surface-2 p-4">
@@ -177,8 +192,8 @@ function OrderModal({ orderId, onClose, canEdit }: { orderId: string | null; onC
               <div className="flex flex-wrap gap-2">
                 {!decided && <Button size="sm" icon={CheckCircleIcon} loading={act.isLoading && act.variables === 'confirm'} onClick={() => act.mutate('confirm')}>{t('act_confirm')}</Button>}
                 {!decided && <Button size="sm" variant="danger-soft" icon={XCircleIcon} loading={act.isLoading && act.variables === 'cancel'} onClick={() => act.mutate('cancel')}>{t('act_cancel')}</Button>}
-                {['flagged', 'failed', 'pending', 'no_answer', 'not_required'].includes(o.status) && <Button size="sm" variant="secondary" icon={PaperAirplaneIcon} loading={act.isLoading && act.variables === 'send'} onClick={() => act.mutate('send')}>{t('act_send')}</Button>}
-                {o.status === 'awaiting_reply' && <Button size="sm" variant="secondary" icon={PaperAirplaneIcon} loading={act.isLoading && act.variables === 'send'} onClick={() => act.mutate('send')}>{t('act_remind')}</Button>}
+                {o.payment_status !== 'paid' && ['flagged', 'failed', 'pending', 'no_answer', 'not_required'].includes(o.status) && <Button size="sm" variant="secondary" icon={PaperAirplaneIcon} loading={act.isLoading && act.variables === 'send'} onClick={() => act.mutate('send')}>{t('act_send')}</Button>}
+                {o.payment_status !== 'paid' && o.status === 'awaiting_reply' && <Button size="sm" variant="secondary" icon={PaperAirplaneIcon} loading={act.isLoading && act.variables === 'send'} onClick={() => act.mutate('send')}>{t('act_remind')}</Button>}
                 {o.payment_status !== 'paid'
                   ? <Button size="sm" variant="secondary" icon={BanknotesIcon} loading={act.isLoading && act.variables === 'mark_paid'} onClick={() => act.mutate('mark_paid')}>{t('act_mark_paid')}</Button>
                   : <Button size="sm" variant="ghost" icon={BanknotesIcon} onClick={() => act.mutate('mark_unpaid')}>{t('act_mark_unpaid')}</Button>}
@@ -222,7 +237,7 @@ function NewOrderModal({ open, onClose, currency }: { open: boolean; onClose: ()
         <Field label={t('f_number')}><Input dir="ltr" value={f.order_number} maxLength={60} onChange={set('order_number')} /></Field>
         <div className="grid grid-cols-[1fr_110px] gap-3">
           <Field label={t('f_total')} required><Input dir="ltr" type="number" min={0} step="0.01" value={f.total} onChange={set('total')} /></Field>
-          <Field label={t('f_currency')}><Input dir="ltr" value={f.currency} maxLength={3} onChange={e => setF(s => ({ ...s, currency: e.target.value.toUpperCase() }))} placeholder="EGP" /></Field>
+          <CurrencyField label={t('f_currency')} value={f.currency} onChange={currency => setF(s => ({ ...s, currency }))} placeholder="EGP" />
         </div>
         <Field label={t('f_payment')}>
           <Select value={f.payment_method} onChange={set('payment_method')} options={[{ value: 'cod', label: t('pay_cod') }, { value: 'transfer', label: t('pay_transfer') }]} />
@@ -296,9 +311,15 @@ function SettingsTab({ canEdit }: { canEdit: boolean }) {
   const [woo, setWoo] = useState({ store_url: '', consumer_key: '', consumer_secret: '' })
   const [msgLang, setMsgLang] = useState<LangId>((LANG_IDS as readonly string[]).includes(lang) ? lang as LangId : 'ar')
   useEffect(() => { if (data) { setS(data.settings); setWoo({ store_url: data.woo.store_url, consumer_key: data.woo.consumer_key, consumer_secret: '' }) } }, [data])
+  const [bad, setBad] = useState<string | null>(null)
   const save = useMutation(() => axios.put('/api/crm/settings', { section: 'cod', settings: s, woo }), {
+    onMutate: () => setBad(null),
     onSuccess: (r) => { qc.setQueryData('crm-cod-settings', r.data); qc.invalidateQueries('crm-cod-orders'); toast.success(tc('saved')) },
-    onError: (e: unknown) => void toast.error(errorText(e, { woo_url_invalid: t('err_woo_url'), woo_key_invalid: t('err_woo_key'), woo_secret_invalid: t('err_woo_secret') }, tc('save_failed'))),
+    onError: (e: unknown) => {
+      const field = errorCode(e).replace(/^invalid_/, '')
+      if (field === 'template_language' || field.startsWith('woo_status')) { setBad(field); document.getElementById(`cod-${field}`)?.focus() }
+      toast.error(errorText(e, { invalid_template_language: t('err_template_language'), invalid_woo_status_confirmed: t('err_woo_status'), invalid_woo_status_cancelled: t('err_woo_status'), invalid_woo_status_no_answer: t('err_woo_status'), woo_url_invalid: t('err_woo_url'), woo_key_invalid: t('err_woo_key'), woo_secret_invalid: t('err_woo_secret') }, tc('save_failed')))
+    },
   })
   if (errorCode(error) === 'not_migrated') return <NotReadyCard />
   if (isError) return <LoadError onRetry={() => refetch()} />
@@ -342,7 +363,7 @@ function SettingsTab({ canEdit }: { canEdit: boolean }) {
         <SettingsBlock title={t('s_template')} description={t('s_template_desc')} icon={ClockIcon}>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label={t('s_template_name')}><Input dir="ltr" value={s.template_name} placeholder="cod_order_confirmation" onChange={e => up({ template_name: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '') })} /></Field>
-            <Field label={t('s_template_lang')}><Input dir="ltr" value={s.template_language} placeholder="ar" maxLength={10} onChange={e => up({ template_language: e.target.value })} /></Field>
+            <Field id="cod-template_language" label={t('s_template_lang')} error={bad === 'template_language' ? t('err_template_language') : undefined}><Input dir="ltr" value={s.template_language} placeholder="ar" maxLength={10} onChange={e => up({ template_language: e.target.value })} /></Field>
           </div>
         </SettingsBlock>
 
@@ -361,16 +382,16 @@ function SettingsTab({ canEdit }: { canEdit: boolean }) {
             <Field label={t('s_woo_secret')} hint={data?.woo.has_secret ? t('s_woo_secret_saved') : undefined}><Input dir="ltr" type="password" autoComplete="new-password" value={woo.consumer_secret} placeholder={data?.woo.has_secret ? '••••••••' : 'cs_…'} onChange={e => setWoo(w => ({ ...w, consumer_secret: e.target.value }))} /></Field>
           </div>
           <div className="grid gap-4 sm:grid-cols-3">
-            <Field label={t('s_woo_status_ok')}><Input dir="ltr" value={s.woo_status_confirmed} onChange={e => up({ woo_status_confirmed: e.target.value })} /></Field>
-            <Field label={t('s_woo_status_cancel')}><Input dir="ltr" value={s.woo_status_cancelled} onChange={e => up({ woo_status_cancelled: e.target.value })} /></Field>
-            <Field label={t('s_woo_status_hold')}><Input dir="ltr" value={s.woo_status_no_answer} onChange={e => up({ woo_status_no_answer: e.target.value })} /></Field>
+            <Field id="cod-woo_status_confirmed" label={t('s_woo_status_ok')} error={bad === 'woo_status_confirmed' ? t('err_woo_status') : undefined}><Input dir="ltr" value={s.woo_status_confirmed} onChange={e => up({ woo_status_confirmed: e.target.value })} /></Field>
+            <Field id="cod-woo_status_cancelled" label={t('s_woo_status_cancel')} error={bad === 'woo_status_cancelled' ? t('err_woo_status') : undefined}><Input dir="ltr" value={s.woo_status_cancelled} onChange={e => up({ woo_status_cancelled: e.target.value })} /></Field>
+            <Field id="cod-woo_status_no_answer" label={t('s_woo_status_hold')} error={bad === 'woo_status_no_answer' ? t('err_woo_status') : undefined}><Input dir="ltr" value={s.woo_status_no_answer} onChange={e => up({ woo_status_no_answer: e.target.value })} /></Field>
           </div>
         </SettingsBlock>
 
         <SettingsBlock title={t('s_savings')} icon={CurrencyDollarIcon}>
           <div className="grid grid-cols-[1fr_120px] gap-3">
             <Field label={t('s_cost')} hint={t('s_cost_hint')}><Input type="number" dir="ltr" min={0} step="0.01" value={s.cost_per_failed_delivery} onChange={e => up({ cost_per_failed_delivery: Number(e.target.value) })} /></Field>
-            <Field label={t('s_currency')}><Input dir="ltr" maxLength={3} placeholder="EGP" value={s.currency} onChange={e => up({ currency: e.target.value.toUpperCase() })} /></Field>
+            <CurrencyField label={t('s_currency')} placeholder="EGP" value={s.currency} onChange={currency => up({ currency })} />
           </div>
         </SettingsBlock>
       </fieldset>
@@ -399,9 +420,8 @@ export default function CodPage() {
   const [openId, setOpenId] = useState<string | null>(null)
   const [newOpen, setNewOpen] = useState(false)
   useEffect(() => { const h = setTimeout(() => { setQ(search); setPage(0) }, 300); return () => clearTimeout(h) }, [search])
-  const { from, to } = rangeDates(range)
-  const { data, isLoading, isError, refetch, error } = useQuery<OrdersResponse>(['crm-cod-orders', from, to, filter, q, page],
-    () => axios.get('/api/crm/cod/orders', { params: { from, to, status: filter === 'all' ? '' : filter, q, page } }).then(r => r.data),
+  const { data, isLoading, isError, refetch, error } = useQuery<OrdersResponse>(['crm-cod-orders', range, filter, q, page],
+    () => axios.get('/api/crm/cod/orders', { params: { days: range, status: filter === 'all' ? '' : filter, q, page } }).then(r => r.data),
     { keepPreviousData: true, retry: false })
   const k = data?.kpis
   const decided = k ? k.confirmed + k.cancelled + k.noAnswer : 0
@@ -446,8 +466,8 @@ export default function CodPage() {
                 value={k?.confirmationRate === null || !k ? '—' : `${fmtNumber(k.confirmationRate)}%`}
                 sub={k && decided ? t('kpi_rate_sub', { confirmed: fmtNumber(k.confirmed), decided: fmtNumber(decided) }) : t('kpi_rate_none')}
                 progress={k?.confirmationRate ?? undefined} />
-              <StatCard loading={isLoading} icon={ShoppingBagIcon} label={t('kpi_confirmed_value')} value={money(k?.confirmedValue ?? 0, cur)} sub={t('kpi_confirmed_sub', { n: fmtNumber(k?.confirmed ?? 0) })} subTone="success" />
-              <StatCard loading={isLoading} icon={XCircleIcon} label={t('kpi_cancelled')} value={fmtNumber((k?.cancelled ?? 0) + (k?.noAnswer ?? 0))} sub={t('kpi_cancelled_sub', { value: money(k?.cancelledValue ?? 0, cur) })} />
+              <StatCard loading={isLoading} icon={ShoppingBagIcon} label={t('kpi_confirmed_value')} value={<MoneyTotals totals={k?.confirmedTotals} currency={cur} />} sub={t('kpi_confirmed_sub', { n: fmtNumber(k?.confirmed ?? 0) })} subTone="success" />
+              <StatCard loading={isLoading} icon={XCircleIcon} label={t('kpi_cancelled')} value={fmtNumber((k?.cancelled ?? 0) + (k?.noAnswer ?? 0))} sub={t('kpi_cancelled_sub', { value: k?.cancelledTotals.length ? k.cancelledTotals.map(m => money(m.amount, m.currency)).join(' + ') : money(0, cur) })} />
               <StatCard loading={isLoading} icon={BanknotesIcon} label={t('kpi_saved')} value={money(k?.moneySaved ?? 0, cur)} sub={k && k.moneySaved > 0 ? t('kpi_saved_sub') : t('kpi_saved_setup')} subTone={k && k.moneySaved > 0 ? 'success' : 'muted'} />
               <StatCard loading={isLoading} icon={ClockIcon} label={t('kpi_waiting')} value={fmtNumber(k?.awaiting ?? 0)} sub={t('kpi_waiting_sub', { n: fmtNumber((k?.flagged ?? 0) + (k?.failed ?? 0)) })} subTone={k && k.flagged + k.failed > 0 ? 'warning' : 'muted'} />
             </div>
@@ -471,6 +491,7 @@ export default function CodPage() {
                 ]} />
                 <SearchInput value={search} onChange={setSearch} placeholder={t('search_ph')} size="sm" wrapperClassName="w-full lg:w-72" aria-label={t('search_aria')} />
               </div>
+              {q && <p className="px-5 pb-3 text-xs text-muted sm:px-6">{t('search_all')}</p>}
               {isError ? <LoadError onRetry={() => refetch()} /> : (
                 <DataTable<Order> rows={data?.orders} loading={isLoading} rowKey={o => o.id} minWidth={760} caption={t('tab_orders')} onRowClick={o => setOpenId(o.id)}
                   empty={filter !== 'all' || q
@@ -485,7 +506,7 @@ export default function CodPage() {
                     ) },
                     { key: 'customer', header: t('col_customer'), cell: o => (
                       <div className="min-w-0">
-                        <p className="max-w-[200px] truncate text-ink">{o.customer_name || '—'}</p>
+                        <p className="max-w-[200px] truncate text-ink" dir="auto">{o.customer_name || '—'}</p>
                         <p className="tabular text-xs text-muted" dir="ltr">+{o.phone}</p>
                       </div>
                     ) },

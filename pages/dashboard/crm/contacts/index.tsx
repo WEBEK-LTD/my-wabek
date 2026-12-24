@@ -31,6 +31,7 @@ import { phoneText } from '@/lib/channels/phone-display'
 import { useLifecycleLabels } from '@/components/onboarding/useLifecycleLabels'
 import { InsightsFilterFields, useInsightsFilterChips } from '@/components/insights/ContactFilterExtras'
 import { BranchBulkMenu } from '@/components/insights/branches/BranchBulkMenu'
+import { MAX_BULK_TAGS, splitTags } from '@/lib/tags'
 
 type Key = keyof typeof dict.en
 
@@ -68,7 +69,7 @@ function FiltersModal({ open, onClose, value, onApply, fields, people, me }: {
   const def = fields.find(d => d.key === f.field?.key)
   const ops: FieldOp[] = !def ? [] : def.type === 'date' ? ['eq', 'gt', 'lt', 'set', 'not_set'] : def.type === 'select' ? ['eq', 'set', 'not_set'] : def.type === 'text' ? ['eq', 'contains', 'set', 'not_set'] : ['eq', 'set', 'not_set']
   const apply = () => {
-    onApply({ ...f, tags: Array.from(new Set(tags.split(/[,\u060C]/).map(s => s.trim()).filter(Boolean))).slice(0, 50) })
+    onApply({ ...f, tags: splitTags(tags).slice(0, 50) })
     onClose()
   }
   const chipBtn = (on: boolean) => cn('rounded-full border px-3 py-1.5 text-xs font-medium transition', on ? 'border-transparent bg-brand-gradient text-[#04282C]' : 'border-line bg-surface text-body hover:border-line-strong')
@@ -193,11 +194,14 @@ export default function CrmContactsPage() {
     { keepPreviousData: true, retry: false })
   const viewsQ = useQuery<{ views: View[]; limit: number }>('crm-views', () => axios.get('/api/crm/views').then(r => r.data), { retry: false })
   const fieldsQ = useQuery<{ fields: FieldDef[] }>('crm-fields', () => axios.get('/api/crm/fields').then(r => r.data), { retry: false, staleTime: 60_000 })
-  const views = viewsQ.data?.views || []
+  // A view saved before a filter existed has no value for it.
+  const views = useMemo(() => (viewsQ.data?.views || []).map(v => ({ ...v, filters: parseCrmFilter((v.filters || {}) as unknown as Record<string, unknown>) })), [viewsQ.data])
   const fields = fieldsQ.data?.fields || []
   const rows = list.data?.contacts || []
   const total = list.data?.total || 0
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  // A bulk change can empty the last page: step back to one that exists.
+  useEffect(() => { if (list.data && !list.isFetching && page > pages) setPage(pages) }, [list.data, list.isFetching, page, pages])
   const activeView = views.find(v => v.id === viewId) || null
   const dirty = activeView ? !sameFilter(activeView.filters, effective) || activeView.sort !== sort : countActiveFilters(effective) > 0 || sort !== 'created_desc'
   const filtered = countActiveFilters(effective) > 0
@@ -484,10 +488,10 @@ export default function CrmContactsPage() {
         description={bulkModal === 'field' ? t('bulk_field_desc', { n: fmtNumber(selCount) }) : t('bulk_tag_desc', { n: fmtNumber(selCount) })}
         footer={<>
           <Button variant="secondary" onClick={() => setBulkModal(null)}>{tc('cancel')}</Button>
-          <Button loading={busy} disabled={bulkModal === 'field' ? !bulkField : !bulkValue.trim()}
+          <Button loading={busy} disabled={bulkModal === 'field' ? !bulkField : !splitTags(bulkValue).length}
             onClick={() => runBulk(bulkModal === 'field'
               ? { action: 'set_field', key: bulkField, value: bulkValue }
-              : { action: bulkModal, tags: bulkValue.split(/[,\u060C]/).map(s => s.trim()).filter(Boolean) })}>
+              : { action: bulkModal, tags: splitTags(bulkValue).slice(0, MAX_BULK_TAGS) })}>
             {t('bulk_apply', { n: fmtNumber(selCount) })}
           </Button>
         </>}>

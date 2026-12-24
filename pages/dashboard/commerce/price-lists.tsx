@@ -10,12 +10,14 @@ import { LoadError } from '@/components/analytics/LoadError'
 import { CommerceGate, ProductThumb, apiErr, useMoney } from '@/components/commerce/shared'
 import { ProductPicker, type PickedProduct } from '@/components/commerce/ProductPicker'
 import { useT } from '@/lib/i18n-local'
+import { cn } from '@/components/ui/utils'
 import messages from '@/locales/dashboard/commerce/misc'
 import common from '@/locales/dashboard/commerce/common'
 import { phoneText } from '@/lib/channels/phone-display'
 
 interface PriceList { id: string; name: string; customer_type: string; discount_pct: number; min_quantity: number; is_active: boolean; customers: number; items: number }
-interface Detail { price_list: PriceList; items: { product_id: string; price: number }[]; customers: { id: string; name: string | null; phone: string }[] }
+interface Detail { price_list: PriceList; items: { product_id: string; price: number; product: PickedProduct | null }[]; customers: { id: string; name: string | null; phone: string }[] }
+type FixedRow = PickedProduct & { fixed: string }
 const TYPE_TONE: Record<string, 'brand' | 'violet' | 'neutral'> = { wholesale: 'brand', vip: 'violet', retail: 'neutral' }
 
 export default function PriceListsPage() {
@@ -43,7 +45,7 @@ export default function PriceListsPage() {
               : (
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                   {data.price_lists.map(l => (
-                    <Card key={l.id} interactive={canEdit} className={l.is_active ? 'cursor-pointer' : 'cursor-pointer opacity-60'} onClick={() => canEdit && setEditing(l)}>
+                    <Card key={l.id} interactive={canEdit} className={cn(canEdit && 'cursor-pointer', !l.is_active && 'opacity-60')} onClick={() => canEdit && setEditing(l)}>
                       <div className="flex items-start justify-between gap-3">
                         <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-chip text-brand-ink"><TagIcon className="h-5 w-5" aria-hidden="true" /></span>
                         <Badge tone={TYPE_TONE[l.customer_type] || 'neutral'}>{typeLabel(l.customer_type)}</Badge>
@@ -76,24 +78,32 @@ function ListModal({ list, onClose, onDelete }: { list: PriceList | 'new' | null
   const qc = useQueryClient()
   const l = list && list !== 'new' ? list : null
   const [f, setF] = useState({ name: '', customer_type: 'wholesale', discount_pct: '10', min_quantity: '1', is_active: true })
-  const [fixed, setFixed] = useState<(PickedProduct & { fixed: string })[]>([])
+  // `saved` holds the prices as they were opened: only what the user changed or removed is sent. null = not loaded.
+  const [prices, setPrices] = useState<{ rows: FixedRow[]; saved: Map<string, number> } | null>(null)
   const [phone, setPhone] = useState('')
-  const { data: detail, isLoading } = useQuery<Detail>(['commerce-price-list', l?.id], () => axios.get(`/api/commerce/price-lists/${l!.id}`).then(r => r.data), { enabled: !!l })
-  const { data: prodData } = useQuery(['commerce-pl-products', l?.id, detail?.items.length], () => axios.get('/api/commerce/products', { params: { ids: (detail?.items || []).map(i => i.product_id).join(','), limit: 100 } }).then(r => r.data.products as PickedProduct[]), { enabled: !!detail && detail.items.length > 0 })
+  const { data: detail, isFetching, isError, refetch } = useQuery<Detail>(['commerce-price-list', l?.id], () => axios.get(`/api/commerce/price-lists/${l!.id}`).then(r => r.data), { enabled: !!l })
   useEffect(() => {
     if (!list) return
     setF(l ? { name: l.name, customer_type: l.customer_type, discount_pct: String(l.discount_pct), min_quantity: String(l.min_quantity), is_active: l.is_active } : { name: '', customer_type: 'wholesale', discount_pct: '10', min_quantity: '1', is_active: true })
-    setFixed([]); setPhone('')
+    setPrices(l ? null : { rows: [], saved: new Map() }); setPhone('')
   }, [list]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (detail && prodData) setFixed(detail.items.map(i => ({ ...(prodData.find(p => p.id === i.product_id) as PickedProduct), fixed: String(i.price) })).filter(x => x.id))
-  }, [detail, prodData])
-  const save = useMutation(async () => {
-    const body = { ...f, discount_pct: Number(f.discount_pct) || 0, min_quantity: Number(f.min_quantity) || 1, items: fixed.map(x => ({ product_id: x.id, price: Number(x.fixed) })) }
-    if (l) return axios.put(`/api/commerce/price-lists/${l.id}`, body)
-    const r = await axios.post('/api/commerce/price-lists', body)
-    if (fixed.length) await axios.put(`/api/commerce/price-lists/${r.data.price_list.id}`, { items: body.items })
-    return r
+    if (!detail || isFetching) return
+    const rows = detail.items.flatMap(i => (i.product ? [{ ...i.product, fixed: String(i.price) }] : []))
+    setPrices(p => p || { rows, saved: new Map(rows.map(x => [x.id, Number(x.fixed)])) })
+  }, [detail, isFetching, list])
+  const rows = prices?.rows || []
+  const setRows = (fn: (rows: FixedRow[]) => FixedRow[]) => setPrices(p => p && { ...p, rows: fn(p.rows) })
+  const noPrice = (x: FixedRow) => x.fixed.trim() === '' || !(Number(x.fixed) >= 0)
+  const save = useMutation(() => {
+    const body = {
+      ...f, discount_pct: Number(f.discount_pct) || 0, min_quantity: Number(f.min_quantity) || 1,
+      ...(prices && {
+        items: rows.filter(x => prices.saved.get(x.id) !== Number(x.fixed)).map(x => ({ product_id: x.id, price: Number(x.fixed) })),
+        removed_items: [...prices.saved.keys()].filter(id => !rows.some(x => x.id === id)),
+      }),
+    }
+    return l ? axios.put(`/api/commerce/price-lists/${l.id}`, body) : axios.post('/api/commerce/price-lists', body)
   }, { onSuccess: () => { toast.success(t('pl_saved')); qc.invalidateQueries('commerce-price-lists'); onClose() }, onError: (e) => { toast.error(apiErr(e, tc('error_generic'))) } })
   const assign = useMutation(({ action, ids }: { action: 'assign' | 'unassign'; ids?: string[] }) =>
     axios.post(`/api/commerce/price-lists/${l!.id}`, ids ? { action, contact_ids: ids } : { action, phones: [phone] }).then(r => r.data), {
@@ -102,7 +112,7 @@ function ListModal({ list, onClose, onDelete }: { list: PriceList | 'new' | null
   })
   return (
     <Modal open={!!list} onClose={onClose} size="lg" icon={TagIcon} title={l ? t('pl_form_edit') : t('pl_form_new')}
-      footer={<>{l && <Button variant="danger-soft" className="me-auto" onClick={() => onDelete(l)}>{tc('delete')}</Button>}<Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button><Button loading={save.isLoading} onClick={() => save.mutate()}>{tc('save')}</Button></>}>
+      footer={<>{l && <Button variant="danger-soft" className="me-auto" onClick={() => onDelete(l)}>{tc('delete')}</Button>}<Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button><Button loading={save.isLoading} onClick={() => { if (rows.some(noPrice)) toast.error(t('pl_price_required')); else save.mutate() }}>{tc('save')}</Button></>}>
       <div className="flex flex-col gap-5">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('f_name')} required><Input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} maxLength={120} /></Field>
@@ -111,24 +121,26 @@ function ListModal({ list, onClose, onDelete }: { list: PriceList | 'new' | null
           <Field label={t('f_min_qty')}><Input type="number" min={1} value={f.min_quantity} onChange={e => setF({ ...f, min_quantity: e.target.value })} /></Field>
           <div className="sm:col-span-2"><Switch checked={f.is_active} onChange={v => setF({ ...f, is_active: v })} label={t('f_active')} /></div>
         </div>
-        <section className="flex flex-col gap-2">
-          <h3 className="text-sm font-semibold text-ink">{t('pl_fixed_title')}</h3>
-          <p className="text-xs text-muted">{t('pl_fixed_desc')}</p>
-          <ProductPicker onPick={p => setFixed(xs => xs.some(x => x.id === p.id) ? xs : [...xs, { ...p, fixed: String(p.price) }])} exclude={fixed.map(x => x.id)} placeholder={t('pl_add_product')} />
-          {l && isLoading ? <Skeleton lines={2} /> : fixed.length > 0 && (
-            <ul className="divide-y divide-line-soft rounded-card border border-line">
-              {fixed.map(x => (
-                <li key={x.id} className="flex items-center gap-3 px-3 py-2">
-                  <ProductThumb src={x.image_url} alt="" className="h-9 w-9" />
-                  <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-ink">{x.name}</p><p className="tabular text-xs text-muted">{t('pl_catalog_price', { price: money(x.price, x.currency) })}</p></div>
-                  <Input size="sm" type="number" min={0} step="0.01" wrapperClassName="w-32" value={x.fixed} onChange={e => setFixed(xs => xs.map(y => y.id === x.id ? { ...y, fixed: e.target.value } : y))} endAdornment={x.currency} aria-label={x.name} />
-                  <Button size="icon-sm" variant="ghost" icon={TrashIcon} aria-label={tc('remove')} onClick={() => setFixed(xs => xs.filter(y => y.id !== x.id))} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-        {l && (
+        {!prices ? (isError ? <LoadError size="sm" onRetry={() => refetch()} /> : <Skeleton lines={4} />) : (
+          <section className="flex flex-col gap-2">
+            <h3 className="text-sm font-semibold text-ink">{t('pl_fixed_title')}</h3>
+            <p className="text-xs text-muted">{t('pl_fixed_desc')}</p>
+            <ProductPicker onPick={p => setRows(xs => xs.some(x => x.id === p.id) ? xs : [...xs, { ...p, fixed: String(p.price) }])} exclude={rows.map(x => x.id)} placeholder={t('pl_add_product')} />
+            {rows.length > 0 && (
+              <ul className="max-h-96 divide-y divide-line-soft overflow-y-auto rounded-card border border-line">
+                {rows.map(x => (
+                  <li key={x.id} className="flex items-center gap-3 px-3 py-2">
+                    <ProductThumb src={x.image_url} alt="" className="h-9 w-9" />
+                    <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-ink" dir="auto">{x.name}</p><p className="tabular text-xs text-muted">{t('pl_catalog_price', { price: money(x.price, x.currency) })}</p></div>
+                    <Input size="sm" type="number" min={0} step="0.01" wrapperClassName="w-32" value={x.fixed} invalid={noPrice(x)} onChange={e => setRows(xs => xs.map(y => y.id === x.id ? { ...y, fixed: e.target.value } : y))} endAdornment={x.currency} aria-label={x.name} />
+                    <Button size="icon-sm" variant="ghost" icon={TrashIcon} aria-label={tc('remove')} onClick={() => setRows(xs => xs.filter(y => y.id !== x.id))} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+        {prices && detail && (
           <section className="flex flex-col gap-2">
             <h3 className="text-sm font-semibold text-ink">{t('pl_customers_title')}</h3>
             <p className="text-xs text-muted">{t('pl_customers_desc')}</p>
@@ -136,9 +148,9 @@ function ListModal({ list, onClose, onDelete }: { list: PriceList | 'new' | null
               <Input dir="ltr" inputMode="tel" placeholder="201001234567" value={phone} onChange={e => setPhone(e.target.value)} wrapperClassName="flex-1" aria-label={t('pl_add_customer')} />
               <Button type="submit" variant="secondary" icon={UserPlusIcon} loading={assign.isLoading}>{t('pl_add')}</Button>
             </form>
-            {(detail?.customers || []).length === 0 ? <p className="text-sm text-muted">{t('pl_no_customers')}</p> : (
+            {detail.customers.length === 0 ? <p className="text-sm text-muted">{t('pl_no_customers')}</p> : (
               <ul className="flex flex-wrap gap-2">
-                {detail!.customers.map(c => (
+                {detail.customers.map(c => (
                   <li key={c.id} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-2 py-1 pe-1 ps-3 text-sm">
                     <span className="text-ink">{c.name || <span dir="ltr">{phoneText(c.phone) || '—'}</span>}</span>
                     <button type="button" className="rounded-full p-1 text-muted hover:bg-surface-3 hover:text-ink" aria-label={tc('remove')} onClick={() => assign.mutate({ action: 'unassign', ids: [c.id] })}><XMarkIcon className="h-3.5 w-3.5" /></button>
@@ -146,7 +158,7 @@ function ListModal({ list, onClose, onDelete }: { list: PriceList | 'new' | null
                 ))}
               </ul>
             )}
-            <span className="sr-only">{fmtNumber((detail?.customers || []).length)}</span>
+            <span className="sr-only">{fmtNumber(detail.customers.length)}</span>
           </section>
         )}
       </div>

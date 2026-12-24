@@ -173,7 +173,7 @@ All requests carry `X-API-Key`. Every message is rendered by the addon; the plat
 
 - Outside the 24-hour window WhatsApp only delivers approved templates: set a template name per event to use as the fallback.
 - Deactivating keeps the data by default. Tick **Delete data on deactivate** in the module configuration to drop the tables.
-- The login OTP step guards client-area pages (`ClientAreaPage`); admin "login as client" sessions are not challenged.
+- The login OTP step guards the whole client area (`LoginGate`): it runs when WHMCS loads the hooks, before a request is handled, and again on `ClientAreaPage`; admin "login as client" sessions are not challenged.
 
 ### Build
 

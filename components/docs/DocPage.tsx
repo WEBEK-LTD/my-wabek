@@ -30,7 +30,7 @@ function PagerCard({ link, kind, lang }: { link: PagerLink; kind: 'prev' | 'next
       </span>
       <span className="min-w-0 flex-1">
         <span className="block text-[12px] text-muted">{kind === 'prev' ? s.previous : s.next} · {link.section}</span>
-        <span className="mt-0.5 block truncate text-[15px] font-semibold text-ink">{link.title}</span>
+        <span className="mt-0.5 block truncate text-[15px] font-semibold text-ink" dir="auto">{link.title}</span>
       </span>
     </Link>
   )

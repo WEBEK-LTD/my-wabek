@@ -46,7 +46,7 @@ Each field has a label, a type and a **Save to** target:
 |---|---|
 | Short text, Long text | Up to 200 / 2,000 characters |
 | Email | Checked for a valid address |
-| Phone | International number with country code (`+971 50 123 4567`, `00971…`) |
+| Phone | International number with country code (`+971 50 123 4567`, `00971…`); Arabic digits work too |
 | Dropdown | One option per line (1–50 options) |
 | Number, Date | Checked for a number / a real date |
 | Checkbox | Yes / No; a required checkbox must be ticked |

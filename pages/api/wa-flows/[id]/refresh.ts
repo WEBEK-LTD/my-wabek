@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { flowOut, getFlow, refreshFromMeta } from '@/lib/wa-flows/server'
+import { flowOut, getFlow, loadCustomDefs, refreshFromMeta } from '@/lib/wa-flows/server'
 import { requireFlows, sendFlowError } from '@/lib/wa-flows/api'
 import { isUuid } from '@/lib/wa-flows/types'
 
@@ -12,7 +12,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!isUuid(id)) return res.status(404).json({ error: 'Flow not found', code: 'not_found' })
   try {
     const flow = await refreshFromMeta(ctx.db, await getFlow(ctx.db, ctx.ownerId, id))
-    return res.status(200).json({ flow: flowOut(flow) })
+    return res.status(200).json({ flow: flowOut(flow, await loadCustomDefs(ctx.db, ctx.ownerId)) })
   } catch (e) {
     return sendFlowError(res, e)
   }

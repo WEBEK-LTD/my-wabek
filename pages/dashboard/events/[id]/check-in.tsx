@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/router'
 import { useQuery } from 'react-query'
 import axios from 'axios'
@@ -9,6 +9,7 @@ import {
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
 import { Badge, Button, Card, Field, Input, PageHeader, ProgressBar, Spinner, cn } from '@/components/ui'
+import { makeFormatters } from '@/components/appointments/time'
 import { SchedulingGate, useApiErrorText } from '@/components/appointments/SchedulingGate'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/appointments/events'
@@ -27,7 +28,7 @@ const TONE: Record<ResultCode, 'success' | 'warning' | 'danger'> = {
 }
 
 function Scanner({ id }: { id: string }) {
-  const { t, fmtNumber, fmtTime } = useT(messages)
+  const { t, fmtNumber, locale } = useT(messages)
   const errText = useApiErrorText()
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -41,7 +42,9 @@ function Scanner({ id }: { id: string }) {
   const [manual, setManual] = useState('')
   const [count, setCount] = useState<{ registered: number; checked_in: number } | null>(null)
 
-  const ev = useQuery<{ event: { title: string }; attendance: { registered: number; checked_in: number } }>(['crm-event', id], () => axios.get(`/api/events/${id}`).then(r => r.data), { retry: false })
+  const ev = useQuery<{ event: { title: string }; timezone: string; attendance: { registered: number; checked_in: number } }>(['crm-event', id], () => axios.get(`/api/events/${id}`).then(r => r.data), { retry: false })
+  const tz = ev.data?.timezone || 'UTC'
+  const fmtTime = useMemo(() => makeFormatters(locale, tz), [locale, tz]).time
   const counter = count || ev.data?.attendance || null
 
   const submit = useCallback(async (code: string) => {
@@ -136,8 +139,8 @@ function Scanner({ id }: { id: string }) {
       {res && ResIcon && (
         <div role="status" aria-live="assertive"
           className={cn('flex items-center gap-4 rounded-panel px-5 py-5 shadow-card',
-            TONE[res.result] === 'success' && 'bg-success text-white',
-            TONE[res.result] === 'warning' && 'bg-warning text-white',
+            TONE[res.result] === 'success' && 'bg-success text-surface',
+            TONE[res.result] === 'warning' && 'bg-warning text-surface',
             TONE[res.result] === 'danger' && 'bg-danger-solid text-white')}>
           <ResIcon className="h-12 w-12 shrink-0" aria-hidden="true" />
           <div className="min-w-0">

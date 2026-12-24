@@ -24,7 +24,7 @@ export function defaultShareDescription(...samples: (string | null | undefined)[
 export const DEFAULT_SHARE_IMAGE = { path: '/brand/logo-mark-512.png', width: 512, height: 512, type: 'image/png' }
 
 // Link-preview fetchers (not search/SEO bots in general: those keep the redirect).
-const PREVIEW_UA = /whatsapp|facebookexternalhit|facebot|facebookcatalog|meta-externalagent|twitterbot|telegrambot|slackbot|slack-imgproxy|linkedinbot|discordbot|skypeuripreview|googlebot|google-inspectiontool|applebot|pinterest|vkshare|redditbot|iframely|embedly/i
+const PREVIEW_UA = /whatsapp|facebookexternalhit|facebot|facebookcatalog|meta-externalagent|twitterbot|telegrambot|slackbot|slack-imgproxy|linkedinbot|discordbot|skypeuripreview|googlebot|google-inspectiontool|applebot|pinterestbot|pinterest\/0\.|vkshare|redditbot|iframely|embedly/i
 
 /** True for the user agents of link-preview crawlers (WhatsApp, Facebook, X, Telegram…). */
 export function isPreviewCrawler(userAgent: unknown): boolean {

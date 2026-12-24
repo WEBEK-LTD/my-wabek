@@ -34,7 +34,7 @@ export const posts: BlogPost[] = [
 
 <ul>
   <li><strong>Chatbots</strong> — Automated conversation flows triggered by keywords or menu selections</li>
-  <li><strong>AI Auto-Reply</strong> — GPT-4 powered responses that understand natural language and context</li>
+  <li><strong>AI Auto-Reply</strong> — AI-written replies that understand natural language and context</li>
   <li><strong>Bulk Campaigns</strong> — Sending targeted messages to hundreds or thousands of contacts</li>
   <li><strong>Automation Flows</strong> — Triggered sequences based on customer actions or time delays</li>
   <li><strong>Team Inbox</strong> — Shared inbox so multiple agents can handle conversations together</li>
@@ -42,13 +42,13 @@ export const posts: BlogPost[] = [
 
 <h2>Why WhatsApp Automation in 2026?</h2>
 
-<p>The numbers make the case for themselves:</p>
+<p>Four reasons businesses start with WhatsApp:</p>
 
 <ul>
-  <li><strong>98% open rate</strong> — WhatsApp messages are read within 3 minutes on average</li>
-  <li><strong>45% response rate</strong> — vs 6% for email marketing</li>
-  <li><strong>70% cost reduction</strong> — in customer support when automation handles routine questions</li>
-  <li><strong>3x higher conversion</strong> — compared to email for promotional messages</li>
+  <li><strong>Messages get read</strong> — they land in the app your customers already open all day</li>
+  <li><strong>Replying is easy</strong> — a customer answers in the same chat, without a form or a login</li>
+  <li><strong>Less routine work</strong> — automation answers the questions your team gets every day</li>
+  <li><strong>One place for everything</strong> — offers, orders and support stay in one conversation</li>
 </ul>
 
 <p>With AI becoming mainstream in 2026, customers now expect instant, intelligent responses. A business that takes hours to reply to WhatsApp loses the sale to one that replies in seconds.</p>
@@ -61,9 +61,9 @@ export const posts: BlogPost[] = [
 <p>Good use cases for chatbots include: FAQs, pricing inquiries, appointment scheduling, order status checks, and lead qualification.</p>
 
 <h3>2. AI Auto-Reply</h3>
-<p>AI handles everything the chatbot can't. When a customer asks "I bought the pro plan last month but I can't figure out how to add my team members" — no keyword will catch that. But GPT-4, given a proper system prompt about your product, will answer it accurately.</p>
+<p>AI handles everything the chatbot can't. When a customer asks "I bought the pro plan last month but I can't figure out how to add my team members" — no keyword will catch that. The assistant can answer it when its instructions describe your product.</p>
 
-<p>AI in 2026 is not a gimmick. Properly configured with your business context, it handles 70-80% of support questions with accuracy that matches a trained human agent.</p>
+<p>How much it can take over depends on what you tell it: the clearer your prices, policies and answers, the fewer questions reach your team.</p>
 
 <h3>3. Bulk Campaigns</h3>
 <p>Campaigns let you proactively reach your entire customer base with announcements, promotions, reminders, or updates. The key is personalization and timing — a well-executed WhatsApp campaign outperforms email by 10x.</p>
@@ -156,7 +156,7 @@ export const posts: BlogPost[] = [
 
 <p>Adding keywords in multiple languages means your chatbot works for international customers without any extra configuration.</p>
 
-<p><strong>Pro tip:</strong> If you leave keywords empty, the chatbot will trigger for every message — useful if you want it to be the first response to any new contact, but make sure your AI Auto-Reply is also configured as a fallback.</p>
+<p><strong>Pro tip:</strong> To answer every message, choose the <strong>Any message</strong> trigger instead of keywords. A flow with the keyword trigger needs at least one keyword.</p>
 
 <h2>Step 3: Add Your Welcome Message</h2>
 
@@ -258,7 +258,7 @@ Outside hours? Our AI assistant can help immediately.</blockquote>
   {
     slug: 'ai-whatsapp-replies-2026',
     title: 'AI Auto-Reply for WhatsApp: The 2026 Complete Guide',
-    excerpt: 'How GPT-4 powered AI handles 70% of WhatsApp customer support automatically — setup, system prompts, escalation, and real-world results from businesses using AI replies in 2026.',
+    excerpt: 'How to let AI answer routine WhatsApp questions: setup, instructions, handing a chat to your team, and keeping an eye on usage.',
     emoji: '🧠',
     image: 'https://images.unsplash.com/photo-1677442135703-1787eea5ce01?w=800&q=80',
     category: 'AI',
@@ -267,7 +267,7 @@ Outside hours? Our AI assistant can help immediately.</blockquote>
     content: `
 <p>In 2026, AI-powered customer support is no longer a competitive advantage — it's a baseline expectation. Customers message businesses on WhatsApp and expect an intelligent, accurate reply within seconds, at any hour. Hiring a human support team to cover 24/7 is expensive and often impossible for small and medium businesses.</p>
 
-<p>WABEK's AI Auto-Reply, powered by OpenAI's GPT models, makes 24/7 intelligent WhatsApp support accessible to any business — from solo entrepreneurs to enterprises.</p>
+<p>WABEK's AI Auto-Reply makes 24/7 intelligent WhatsApp support accessible to any business — from solo entrepreneurs to enterprises.</p>
 
 <h2>How AI Auto-Reply Works</h2>
 
@@ -282,7 +282,7 @@ Outside hours? Our AI assistant can help immediately.</blockquote>
 
 <h2>Writing an Effective System Prompt</h2>
 
-<p>The system prompt is the most important part of your AI setup. It tells GPT who it is, what your business does, and how to behave. A vague prompt produces vague answers. A specific prompt produces expert answers.</p>
+<p>The system prompt is the most important part of your AI setup. It tells the assistant who it is, what your business does, and how to behave. A vague prompt produces vague answers. A specific prompt produces expert answers.</p>
 
 <p>Here's a template you can adapt:</p>
 
@@ -314,17 +314,9 @@ Outside hours? Our AI assistant can help immediately.</blockquote>
 
 <p>The more specific your system prompt, the better. Include actual prices, actual policies, and actual instructions for common scenarios.</p>
 
-<h2>Choosing the Right AI Model</h2>
+<h2>Which AI Model Is Used?</h2>
 
-<p>WABEK supports three OpenAI models, each with different cost-performance tradeoffs:</p>
-
-<ul>
-  <li><strong>GPT-3.5 Turbo</strong> — Fastest and cheapest. Handles routine support questions well. Recommended for most businesses starting out.</li>
-  <li><strong>GPT-4o Mini</strong> — Smarter than 3.5 with moderate cost. Better at complex questions, nuanced situations, and multi-language support.</li>
-  <li><strong>GPT-4o</strong> — Most capable model. Best for businesses where quality matters more than cost — legal, medical, financial services.</li>
-</ul>
-
-<p>For most small-to-medium businesses, GPT-3.5 Turbo handles 90% of questions perfectly well. Upgrade to GPT-4o Mini if you notice frequent misunderstandings or incorrect responses.</p>
+<p>You don't have to pick a model: WABEK runs the AI for every account. What you control is what makes the difference: the instructions, your answers and prices, and the words that hand a chat over to your team.</p>
 
 <h2>Setting Up Escalation Keywords</h2>
 
@@ -337,9 +329,7 @@ Outside hours? Our AI assistant can help immediately.</blockquote>
 <p>When escalation triggers:</p>
 <ol>
   <li>AI stops responding to that contact permanently (until you re-enable it)</li>
-  <li>The contact is marked with high priority in your inbox</li>
   <li>You receive a dashboard notification</li>
-  <li>The conversation appears at the top of your Live Chat queue</li>
 </ol>
 
 <h2>Conversation History & Context</h2>
@@ -362,26 +352,25 @@ Outside hours? Our AI assistant can help immediately.</blockquote>
   <li>🔴 Red — Over 85% used, approaching limit</li>
 </ul>
 
-<p>When the limit is reached, AI stops responding and you receive a notification. The counter resets on the 1st of every month.</p>
+<p>When the limit is reached, the AI stops replying until the counter resets on the 1st of the month or you upgrade, so look at the bar now and then.</p>
 
 <h2>Per-Contact AI Control</h2>
 
-<p>You can disable AI for specific contacts. Go to Contacts → find the contact → click "Disable AI". This is useful for VIP customers, ongoing negotiations, or anyone who has explicitly requested human-only communication.</p>
+<p>You can disable AI for specific contacts. Go to Contacts → find the contact → turn off <strong>AI auto-reply</strong>. This is useful for VIP customers, ongoing negotiations, or anyone who has explicitly requested human-only communication.</p>
 
-<h2>Real-World Results in 2026</h2>
-
-<p>Businesses using WABEK's AI Auto-Reply consistently report:</p>
+<h2>What You Can Expect</h2>
 
 <ul>
-  <li><strong>68-73% reduction</strong> in manual support messages that require human response</li>
-  <li><strong>Response time drops from hours to seconds</strong> — even at 2am on weekends</li>
-  <li><strong>Customer satisfaction increases</strong> — instant intelligent replies beat slow human replies in customer surveys</li>
-  <li><strong>Support team focuses on complex issues</strong> — while AI handles routine questions, human agents focus on high-value interactions</li>
+  <li><strong>Routine questions answered in seconds</strong>, also at 2am on weekends</li>
+  <li><strong>Fewer repeated questions for your team</strong>, who get the chats that need a person</li>
+  <li><strong>Answers in the customer's language</strong>, based on what you wrote in the instructions</li>
 </ul>
+
+<p>Measure it in your own account: compare the AI replies and the chats handed over to your team month by month.</p>
 
 <h2>Getting Started</h2>
 
-<p>Setup takes under 5 minutes. Go to Dashboard → AI Auto-Reply, select your WhatsApp instance, paste in your system prompt, and toggle AI on. Use the Test box to verify responses before going live. Start with GPT-3.5 Turbo and upgrade if needed.</p>
+<p>Setup takes under 5 minutes. Go to Dashboard → AI Auto-Reply, select your WhatsApp instance, paste in your system prompt, and toggle AI on. Use the Test box to verify responses before going live.</p>
 `,
   },
   {
@@ -425,9 +414,9 @@ Outside hours? Our AI assistant can help immediately.</blockquote>
 
 <h2>Rule 2: Respect Smart Delays</h2>
 
-<p>Never send bulk messages simultaneously. WABEK automatically adds random delays between messages (default: 3-8 seconds per message). This means 1,000 messages take roughly 50-80 minutes to deliver — which is correct behavior. Do not disable or reduce these delays.</p>
+<p>Never send bulk messages simultaneously. Every WABEK campaign waits between two messages: you set the wait, from 1 to 60 seconds (3 by default). At 5 seconds, 1,000 messages take about an hour and a half, which is fine. On a new number, choose a longer wait.</p>
 
-<p>For very large campaigns (10,000+ contacts), spread sending over multiple days. WABEK's scheduler lets you set daily send limits for exactly this purpose.</p>
+<p>For very large audiences (10,000+ contacts), spread sending over several days: split the audience with tags or segments and schedule one campaign per day.</p>
 
 <h2>Rule 3: Personalize Every Message</h2>
 
@@ -451,8 +440,8 @@ To renew at your current rate, click here: {{renewal_link}}
 <p>WABEK's segment builder lets you filter contacts by:</p>
 <ul>
   <li>Tags you've assigned (VIP, lead, customer, churned)</li>
-  <li>Custom fields (plan type, industry, location)</li>
-  <li>Activity (last message date, opted out status)</li>
+  <li>Name or phone number, for example a country code</li>
+  <li>Opt-out status, and customer value and churn risk from your orders</li>
   <li>AND/OR logic for complex segments</li>
 </ul>
 
@@ -479,11 +468,11 @@ To renew at your current rate, click here: {{renewal_link}}
 <ul>
   <li>✅ All contacts have explicitly opted in to WhatsApp messages</li>
   <li>✅ Message is relevant and personalized with at least the customer's name</li>
-  <li>✅ Smart delays are enabled in campaign settings</li>
+  <li>✅ The wait between messages suits the age of the number</li>
   <li>✅ An opt-out instruction is included ("Reply STOP to unsubscribe")</li>
   <li>✅ Tested with a small batch of 10-20 contacts first</li>
   <li>✅ Sending during business hours in recipient's time zone</li>
-  <li>✅ Daily send limit set for large campaigns</li>
+  <li>✅ Large audiences are split over several days</li>
 </ul>
 
 <h2>What to Do When a Number Gets Flagged</h2>
@@ -584,7 +573,7 @@ To renew at your current rate, click here: {{renewal_link}}
 <tr><td>Setup time</td><td>2 minutes</td><td>5-10 minutes</td></tr>
 <tr><td>Meta approval required</td><td>No</td><td>Yes</td></tr>
 <tr><td>Phone stays on</td><td>Yes</td><td>No</td></tr>
-<tr><td>Daily message limit</td><td>~500-1,000</td><td>Unlimited</td></tr>
+<tr><td>Daily message limit</td><td>~500-1,000</td><td>Set by Meta, grows with your number</td></tr>
 <tr><td>Session expiry</td><td>Occasional</td><td>Never</td></tr>
 <tr><td>Per-message cost</td><td>None</td><td>Template messages only</td></tr>
 <tr><td>Terms compliance</td><td>Grey area</td><td>Fully compliant</td></tr>
@@ -714,7 +703,7 @@ To renew at your current rate, click here: {{renewal_link}}
     date: 'March 20, 2026',
     readTime: 10,
     content: `
-<p>Email notification open rates for WHMCS invoices and tickets hover around 20-30%. WhatsApp notification open rates for the same messages are 95%+. The difference in business impact — faster payments, fewer overdue invoices, more satisfied clients — is dramatic.</p>
+<p>Invoice and ticket emails are easy to miss between newsletters and spam. The same notice on WhatsApp arrives where your clients already read their messages, with the payment link one tap away.</p>
 
 <p>This guide walks you through the complete WABEK-WHMCS integration from download to first production message.</p>
 
@@ -736,7 +725,6 @@ To renew at your current rate, click here: {{renewal_link}}
   <li>Service terminated</li>
   <li>Domain expiry reminder</li>
   <li>Welcome message for new clients</li>
-  <li>Password reset OTP</li>
 </ul>
 
 <p>Each notification type is individually configurable — enable only the ones that make sense for your business.</p>
@@ -780,56 +768,54 @@ To renew at your current rate, click here: {{renewal_link}}
 <p>Every template supports dynamic variables. Here are the available variables and example templates for key notifications:</p>
 
 <h3>Invoice Created</h3>
-<pre>Hi {{client_name}},
+<pre>Hi {client_name},
 
 A new invoice has been generated for your account:
 
-Invoice #{{invoice_id}}
-Amount: {{invoice_amount}} {{currency}}
-Due Date: {{due_date}}
+Invoice #{invoice_num}
+Amount: {invoice_total}
+Due Date: {due_date}
 
-Pay here: {{invoice_url}}
+Pay here: {invoice_url}
 
-— {{company_name}}</pre>
+— {system_name}</pre>
 
 <h3>Payment Received</h3>
-<pre>✅ Payment Confirmed, {{client_name}}!
+<pre>✅ Payment Confirmed, {client_name}!
 
-Invoice #{{invoice_id}} for {{invoice_amount}} {{currency}} has been paid successfully.
+Invoice #{invoice_num} for {invoice_total} has been paid successfully.
 
 Thank you for your payment. Your receipt is available in your client area.
 
-— {{company_name}}</pre>
+— {system_name}</pre>
 
 <h3>Ticket Opened</h3>
-<pre>🎫 Ticket #{{ticket_id}} Received
+<pre>🎫 Ticket #{ticket_id} Received
 
-Hi {{client_name}}, we've received your support ticket:
+Hi {client_name}, we've received your support ticket:
 
-Subject: {{ticket_subject}}
+Subject: {ticket_subject}
 
-Our team will respond within {{reply_time}}. You'll be notified here when we reply.
+Our team will get back to you soon. You'll be notified here when we reply.
 
-— {{company_name}} Support</pre>
+— {system_name} Support</pre>
 
 <h3>Domain Expiry</h3>
 <pre>⚠️ Domain Expiring Soon
 
-Hi {{client_name}},
+Hi {client_name},
 
-Your domain {{domain_name}} expires in {{days_until_expiry}} days ({{expiry_date}}).
+Your domain {domain} expires in {days} days ({expiry_date}).
 
-Renew now to avoid losing your domain: {{renewal_url}}
+Renew now to avoid losing your domain: {renew_url}
 
-— {{company_name}}</pre>
+— {system_name}</pre>
 
-<h2>WhatsApp OTP Login</h2>
+<h2>WhatsApp Code at Sign-In</h2>
 
-<p>The WABEK WHMCS module also supports OTP (one-time password) login via WhatsApp. When enabled, clients can log in by entering their phone number and receiving a 6-digit code on WhatsApp instead of using a password.</p>
+<p>The addon can ask for a second step after the normal login: the client enters the password, receives a 6-digit code on WhatsApp and types it to continue. It does not replace the password.</p>
 
-<p>To enable: go to WABEK addon settings → OTP tab → enable WhatsApp OTP → configure code expiry time.</p>
-
-<p>Client experience: Enter phone number → receive WhatsApp message with code → enter code → logged in. No password reset support tickets, no forgotten credentials.</p>
+<p>To turn it on: open <strong>Addons → WABEK WhatsApp → Settings</strong> and choose under <strong>Require a WhatsApp code after client login</strong> whether every client is asked for the code or each client may turn it on in the client area.</p>
 
 <h2>Testing Before Going Live</h2>
 
@@ -852,11 +838,11 @@ Renew now to avoid losing your domain: {{renewal_url}}
 
 <h2>Results You Can Expect</h2>
 
-<p>WHMCS operators using WhatsApp notifications consistently report:</p>
+<p>Why it pays off for a hosting business:</p>
 <ul>
-  <li><strong>35-45% reduction in overdue invoices</strong> — Clients pay faster when reminded on WhatsApp vs email</li>
+  <li><strong>Reminders with a payment link</strong> — before the due date, on the day and when an invoice is overdue</li>
   <li><strong>Significantly fewer "I didn't get the email" tickets</strong> — WhatsApp messages actually get read</li>
-  <li><strong>Higher client retention</strong> — Clients feel more engaged when communication is on their preferred channel</li>
+  <li><strong>Less chasing by hand</strong> — invoices, services and domains send their own notices</li>
 </ul>
 `,
   },

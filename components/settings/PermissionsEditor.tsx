@@ -1,7 +1,8 @@
+import type { ReactNode } from 'react'
 import {
-  ShieldCheckIcon, CodeBracketIcon, MegaphoneIcon, LifebuoyIcon, EyeIcon, AdjustmentsHorizontalIcon,
+  ShieldCheckIcon, CodeBracketIcon, MegaphoneIcon, LifebuoyIcon, EyeIcon, AdjustmentsHorizontalIcon, CheckIcon,
 } from '@heroicons/react/24/outline'
-import { cn } from '@/components/ui'
+import { Badge, cn } from '@/components/ui'
 import {
   PERM_GROUPS, PERM_PRESETS, PRESET_MAPS,
   type PermGroup, type PermLevel, type PermPreset, type PermissionMap,
@@ -26,16 +27,47 @@ function matchPreset(areas: PermissionMap): PermPreset {
   return 'custom'
 }
 
-export type NumberOption = { id: string; display_name?: string | null; phone_number?: string | null }
+export type NumberOption = { id: string; display_name?: string | null; phone_number?: string | null; connected?: boolean }
+type T = (key: string, vars?: Record<string, unknown>) => string
+
+/** The numbers a member may use. `value`: null = all numbers, [] = none. */
+export function NumberPicker({ t, numbers, value, onAll, onToggle, className }: {
+  t: T; numbers: NumberOption[]; value: string[] | null; onAll: () => void; onToggle: (id: string) => void; className?: string
+}) {
+  const pill = (key: string, on: boolean, onClick: () => void, label: ReactNode) => (
+    <button
+      key={key}
+      type="button"
+      aria-pressed={on}
+      onClick={onClick}
+      className={cn('inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-medium transition',
+        on ? 'border-transparent bg-brand-gradient text-[#04282C]' : 'border-line bg-surface text-muted hover:border-line-strong hover:text-ink')}
+    >
+      {on && <CheckIcon className="h-3 w-3" aria-hidden="true" />}
+      {label}
+    </button>
+  )
+  return (
+    <div className={cn('flex flex-wrap items-center gap-1.5', className)} role="group" aria-label={t('permNumbers')}>
+      {pill('all', !value, () => { if (value) onAll() }, t('allNumbers'))}
+      {numbers.map(n => pill(n.id, !!value?.includes(n.id), () => onToggle(n.id), <>
+        {n.display_name ? <bdi>{n.display_name}</bdi> : n.phone_number === 'pending' ? t('pendingNumber') : <span dir="ltr">{n.phone_number}</span>}
+        {n.connected === false && <span className="font-normal opacity-80">· {t('notConnected')}</span>}
+      </>))}
+      {value?.length === 0 && <Badge tone="warning">{t('noNumbers')}</Badge>}
+    </div>
+  )
+}
 
 export default function PermissionsEditor({ value, onChange, t, numbers, selectedNumbers, onNumbersChange }: {
   value: PermissionsValue
   onChange: (v: PermissionsValue) => void
-  t: (key: string, vars?: Record<string, unknown>) => string
-  /** Owner's numbers; when given, the member can be limited to some of them. */
-  numbers?: NumberOption[]
-  selectedNumbers?: string[]
-  onNumbersChange?: (ids: string[]) => void
+  t: T
+  /** Owner's numbers: the member can be limited to some of them. */
+  numbers: NumberOption[]
+  /** null = all numbers. */
+  selectedNumbers: string[] | null
+  onNumbersChange: (ids: string[] | null) => void
 }) {
   const isAdmin = value.preset === 'admin'
   const setLevel = (g: PermGroup, l: PermLevel) => {
@@ -100,27 +132,12 @@ export default function PermissionsEditor({ value, onChange, t, numbers, selecte
         <p className="mt-2 text-xs text-muted">{t('ownerOnlyNote')}</p>
       </fieldset>
 
-      {numbers && numbers.length > 0 && onNumbersChange && (
+      {(numbers.length > 0 || selectedNumbers) && (
         <fieldset>
           <legend className="mb-2 text-sm font-medium text-ink">{t('permNumbers')}</legend>
-          <div className="flex flex-wrap gap-1.5" role="group">
-            {numbers.map(n => {
-              const on = (selectedNumbers || []).includes(n.id)
-              return (
-                <button
-                  key={n.id}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => onNumbersChange(on ? (selectedNumbers || []).filter(x => x !== n.id) : [...(selectedNumbers || []), n.id])}
-                  className={cn('inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-medium transition',
-                    on ? 'border-transparent bg-brand-gradient text-[#04282C]' : 'border-line bg-surface text-muted hover:border-line-strong hover:text-ink')}
-                >
-                  {n.display_name || <span dir="ltr">{n.phone_number}</span>}
-                </button>
-              )
-            })}
-          </div>
-          <p className="mt-2 text-xs text-muted">{t('permNumbersHint')}</p>
+          <NumberPicker t={t} numbers={numbers} value={selectedNumbers} onAll={() => onNumbersChange(null)}
+            onToggle={id => onNumbersChange(selectedNumbers?.includes(id) ? selectedNumbers.filter(x => x !== id) : [...(selectedNumbers || []), id])} />
+          <p className="mt-2 text-xs text-muted">{t(selectedNumbers?.length === 0 ? 'noNumbersHint' : 'permNumbersHint')}</p>
         </fieldset>
       )}
     </div>

@@ -66,6 +66,8 @@ export interface WebhookResult {
 export interface ProviderAdapter {
   createLink(ctx: LinkContext): Promise<LinkResult>
   handleWebhook(input: WebhookInput, account: ProviderAccount): Promise<WebhookResult>
+  /** Ends a link before its time, at providers that can. */
+  cancelLink?(providerRef: string, account: ProviderAccount): Promise<void>
 }
 
 export class ProviderError extends Error {

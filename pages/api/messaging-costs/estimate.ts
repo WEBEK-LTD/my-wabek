@@ -3,6 +3,7 @@ import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { applyCampaignFilter, type CampaignContactFilter } from '@/lib/segments'
 import { requireFeature } from '@/lib/number-health/server/access'
+import { ownAudience, recordAccess } from '@/lib/governance/scope'
 import { loadRates, monthSpent } from '@/lib/number-health/server/costs'
 import { loadSettings } from '@/lib/number-health/server/settings'
 import { budgetCheck, countMarkets, estimateCost, PRICING_CATEGORIES, type PricingCategory } from '@/lib/number-health/pricing'
@@ -19,7 +20,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
   const b = req.body || {}
   const category: PricingCategory = PRICING_CATEGORIES.includes(b.category) ? b.category : 'marketing'
-  let filter: CampaignContactFilter = (b.filter && typeof b.filter === 'object' ? b.filter : {}) as CampaignContactFilter
+  let filter = ownAudience<CampaignContactFilter>(await recordAccess(user), { ...(b.filter && typeof b.filter === 'object' ? b.filter : {}), limit: undefined })
   let free = false
   if (typeof b.campaign_id === 'string') {
     const { data: c } = await db.from('campaigns').select('id, contact_filter, instance_id').eq('id', b.campaign_id).eq('user_id', user.userId).maybeSingle()

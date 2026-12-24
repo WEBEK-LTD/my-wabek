@@ -9,9 +9,15 @@
 // Deals created without an owner get one by the same default strategy (event
 // queue, lib/crm-automation/engine.ts). People who leave the account (removed
 // or suspended) have their open conversations and deals handed on by the cron.
+//
+// Only people who can do the work are chosen: conversations go to people who may
+// answer in the inbox on that number, deals to people who may edit the CRM.
 import { countryOfPhone } from '@/lib/number-health/countries'
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
-import { accountPeople, loadSettingsSafe, type AutomationSettings, type DB } from './server'
+import { contactLabel } from '@/lib/channels/phone-display'
+import { NO_NUMBER, teamAudience } from '@/lib/team-recipients'
+import { activePeople } from '@/lib/team-people'
+import { loadSettingsSafe, type AutomationSettings, type DB } from './server'
 import type { AutomationPlan } from './plan-fields'
 import {
   BASIC_MATCH_TYPES, detectLanguage, eligibleMembers, pickByLoad, pickRoundRobin, routingRuleMatches,
@@ -19,23 +25,36 @@ import {
 } from './logic'
 import { clip, notifyPerson } from './notify'
 
-export interface TeamState { people: string[]; names: Map<string, string>; presence: PresenceRow[]; shifts: ShiftRow[] }
+/** Conversations by their number (null: another channel, or the number was deleted); everything else is CRM work. */
+export type Work = { section: 'inbox'; instanceId: string | null } | { section: 'crm' }
 
-export async function loadTeamState(db: DB, ownerId: string): Promise<TeamState> {
-  const people = await accountPeople(db, ownerId)
-  const [pres, sh] = await Promise.all([
+export interface TeamState {
+  /** Everyone still in the team. */
+  active: Set<string>
+  /** Those of them who can do this work. */
+  people: string[]
+  presence: PresenceRow[]; shifts: ShiftRow[]
+}
+
+export async function loadTeamState(db: DB, ownerId: string, work: Work): Promise<TeamState> {
+  const [team, pres, sh] = await Promise.all([
+    teamAudience(ownerId, work.section, work.section === 'inbox' ? work.instanceId || NO_NUMBER : null, undefined, 'edit'),
     db.from('crm_member_presence').select('member_id, status, away_until').eq('user_id', ownerId),
     db.from('crm_member_shifts').select('member_id, timezone, days, is_active').eq('user_id', ownerId),
   ])
+  if (!team) throw new Error('team members could not be read')
   if (pres.error && !isMissingDbObject(pres.error)) throw pres.error
   if (sh.error && !isMissingDbObject(sh.error)) throw sh.error
   return {
-    people: people.map(p => p.id),
-    names: new Map(people.map(p => [p.id, p.name])),
+    active: new Set([ownerId, ...Array.from(team.active)]),
+    people: [ownerId, ...Array.from(team.allowed)],
     presence: (pres.data || []) as PresenceRow[],
     shifts: (sh.data || []) as ShiftRow[],
   }
 }
+
+/** "Who takes new leads", without people who left; [] = nobody chosen, so everyone. */
+export const leadPool = (settings: AutomationSettings, team: TeamState) => settings.assign_pool.filter(id => team.active.has(id))
 
 async function loads(db: DB, ownerId: string, ids: string[]): Promise<Record<string, number>> {
   const out: Record<string, number> = {}
@@ -84,7 +103,7 @@ const PRIORITY_RANK: Record<string, number> = { low: 0, normal: 1, high: 2, urge
  */
 export async function routeConversation(p: {
   db: DB; ownerId: string; plan: AutomationPlan; settings: AutomationSettings
-  conversation: { id: string; assigned_to: string | null; priority: string | null }
+  conversation: { id: string; instance_id: string | null; assigned_to: string | null; priority: string | null }
   contact: { id: string; phone: string; name: string | null; tags: string[] | null; lifecycle_stage: string | null; source: string | null; variables: Record<string, unknown> | null } | null
   text: string; fromAd: boolean
 }): Promise<{ assignedTo: string | null; ruleId: string | null }> {
@@ -103,8 +122,8 @@ export async function routeConversation(p: {
       .filter(r => (BASIC_MATCH_TYPES.includes(r.match_type) ? canBasic || canAdvanced : canAdvanced))
     if (!rules.length && !(unassigned && settings.assign_enabled && settings.assign_conversations && canBasic)) return out
 
-    let team: TeamState | null = null
-    const getTeam = async () => (team ||= await loadTeamState(db, ownerId))
+    let loaded: TeamState | null = null
+    const getTeam = async () => (loaded ||= await loadTeamState(db, ownerId, { section: 'inbox', instanceId: conv.instance_id }))
     const useShifts = plan.allow_shifts && settings.respect_shifts
 
     if (rules.length) {
@@ -125,23 +144,26 @@ export async function routeConversation(p: {
         }
         await db.from('crm_routing_rules').update({ hit_count: (rule.hit_count || 0) + 1, last_hit_at: new Date().toISOString() }).eq('id', rule.id)
         if (!unassigned) return out
-        const member = await chooseMember(db, ownerId, await getTeam(), {
-          pool: rule.target_members, strategy: rule.strategy, cursor: rule.rr_cursor, respectAvailability: settings.respect_availability, useShifts,
-        })
+        const team = await getTeam()
+        const targets = rule.target_members.filter(id => team.active.has(id))
+        const member = targets.length ? await chooseMember(db, ownerId, team, {
+          pool: targets, strategy: rule.strategy, cursor: rule.rr_cursor, respectAvailability: settings.respect_availability, useShifts,
+        }) : null
         if (!member) continue // nobody of this rule can take it now: next rule / default
         const { data: upd } = await db.from('conversation_assignments').update({ assigned_to: member, updated_at: new Date().toISOString() })
           .eq('id', conv.id).eq('owner_id', ownerId).is('assigned_to', null).select('id')
         if (!upd?.length) return out // assigned meanwhile (by hand or another message)
         await db.from('crm_routing_rules').update({ rr_cursor: member }).eq('id', rule.id)
         await logAssignment(db, { user_id: ownerId, conversation_id: conv.id, contact_id: p.contact?.id || null, member_id: member, reason: 'rule', rule_id: rule.id })
-        await tellAssignee(ownerId, member, p.contact ? p.contact.name || `+${p.contact.phone}` : '', p.contact?.id || null, rule.name)
+        await tellAssignee(ownerId, member, contactLabel(p.contact), p.contact?.id || null, rule.name)
         return { assignedTo: member, ruleId: rule.id }
       }
     }
 
     if (!unassigned || !settings.assign_enabled || !settings.assign_conversations || !canBasic) return out
-    const member = await chooseMember(db, ownerId, await getTeam(), {
-      pool: settings.assign_pool, strategy: settings.assign_strategy, cursor: settings.rr_cursor, respectAvailability: settings.respect_availability, useShifts,
+    const team = await getTeam()
+    const member = await chooseMember(db, ownerId, team, {
+      pool: leadPool(settings, team), strategy: settings.assign_strategy, cursor: settings.rr_cursor, respectAvailability: settings.respect_availability, useShifts,
     })
     if (!member) return out
     const { data: upd } = await db.from('conversation_assignments').update({ assigned_to: member, updated_at: new Date().toISOString() })
@@ -149,7 +171,7 @@ export async function routeConversation(p: {
     if (!upd?.length) return out
     await db.from('crm_automation_settings').update({ rr_cursor: member }).eq('user_id', ownerId)
     await logAssignment(db, { user_id: ownerId, conversation_id: conv.id, contact_id: p.contact?.id || null, member_id: member, reason: settings.assign_strategy })
-    await tellAssignee(ownerId, member, p.contact ? p.contact.name || `+${p.contact.phone}` : '', p.contact?.id || null, '')
+    await tellAssignee(ownerId, member, contactLabel(p.contact), p.contact?.id || null, '')
     return { assignedTo: member, ruleId: null }
   } catch (e) {
     if (isMissingDbObject(e)) warnMissingOnce('crm_routing_rules (migration 191)', e)
@@ -165,8 +187,9 @@ export async function assignNewDeal(db: DB, ownerId: string, plan: AutomationPla
   if (!settings.assign_enabled || !settings.assign_deals) return null
   const { data: deal } = await db.from('crm_deals').select('id, owner_member_id, contact_id, status').eq('id', dealId).eq('user_id', ownerId).maybeSingle()
   if (!deal || deal.owner_member_id || deal.status !== 'open') return null
-  const member = await chooseMember(db, ownerId, await loadTeamState(db, ownerId), {
-    pool: settings.assign_pool, strategy: settings.assign_strategy, cursor: settings.rr_cursor,
+  const team = await loadTeamState(db, ownerId, { section: 'crm' })
+  const member = await chooseMember(db, ownerId, team, {
+    pool: leadPool(settings, team), strategy: settings.assign_strategy, cursor: settings.rr_cursor,
     respectAvailability: settings.respect_availability, useShifts: plan.allow_shifts && settings.respect_shifts,
   })
   if (!member) return null
@@ -179,25 +202,49 @@ export async function assignNewDeal(db: DB, ownerId: string, plan: AutomationPla
   return member
 }
 
+/** New deals that nobody could take when they came (everyone away or off shift): tried again. */
+export async function assignWaitingDeals(db: DB, ownerId: string, plan: AutomationPlan, settings: AutomationSettings, until: number): Promise<number> {
+  if (!plan.allow_lead_assignment || !settings.assign_enabled || !settings.assign_deals) return 0
+  const { data, error } = await db.rpc('crm_deals_never_assigned', { p_user: ownerId, p_limit: 40 })
+  if (error) {
+    if (isMissingDbObject(error)) { warnMissingOnce('crm_deals_never_assigned (migration 555)', error); return 0 }
+    throw error
+  }
+  let n = 0
+  for (const d of (data || []) as { deal_id: string }[]) {
+    // Nobody free for this one = nobody free for the next.
+    if (Date.now() > until || !(await assignNewDeal(db, ownerId, plan, d.deal_id))) break
+    n++
+  }
+  return n
+}
+
 /**
  * Open conversations and deals of people who are no longer active in the
  * account go to someone else (default strategy), at most `limit` per pass.
  */
 export async function reassignLeavers(db: DB, ownerId: string, plan: AutomationPlan, settings: AutomationSettings, limit = 40): Promise<number> {
   if (!plan.allow_lead_assignment || !settings.assign_enabled || !settings.reassign_on_leave) return 0
-  const team = await loadTeamState(db, ownerId)
-  if (!team.people.length) return 0
-  const inList = `(${team.people.join(',')})`
+  const inList = `(${Array.from(await activePeople(db, ownerId)).join(',')})`
   let moved = 0
-  const pick = () => chooseMember(db, ownerId, team, {
-    pool: settings.assign_pool, strategy: settings.assign_strategy, cursor: settings.rr_cursor,
-    respectAvailability: settings.respect_availability, useShifts: plan.allow_shifts && settings.respect_shifts,
-  })
-  const { data: convs } = await db.from('conversation_assignments').select('id, assigned_to, contact_id')
-    .eq('owner_id', ownerId).in('status', ['open', 'pending']).not('assigned_to', 'is', null).not('assigned_to', 'in', inList).limit(limit)
+  const teams = new Map<string, TeamState>()
+  const pick = async (work: Work) => {
+    const key = work.section === 'inbox' ? work.instanceId || NO_NUMBER : work.section
+    const team = teams.get(key) || await loadTeamState(db, ownerId, work)
+    teams.set(key, team)
+    return chooseMember(db, ownerId, team, {
+      pool: leadPool(settings, team), strategy: settings.assign_strategy, cursor: settings.rr_cursor,
+      respectAvailability: settings.respect_availability, useShifts: plan.allow_shifts && settings.respect_shifts,
+    })
+  }
+  // More rows than `limit`: a number nobody can take over must not hold back the others.
+  const { data: convs } = await db.from('conversation_assignments').select('id, assigned_to, contact_id, instance_id')
+    .eq('owner_id', ownerId).in('status', ['open', 'pending']).not('assigned_to', 'is', null).not('assigned_to', 'in', inList)
+    .order('updated_at', { ascending: false }).limit(500)
   for (const c of convs || []) {
-    const member = await pick()
-    if (!member) break
+    if (moved >= limit) break
+    const member = await pick({ section: 'inbox', instanceId: c.instance_id })
+    if (!member) continue
     const { data: upd } = await db.from('conversation_assignments').update({ assigned_to: member, updated_at: new Date().toISOString() })
       .eq('id', c.id).eq('assigned_to', c.assigned_to).select('id')
     if (!upd?.length) continue
@@ -208,7 +255,7 @@ export async function reassignLeavers(db: DB, ownerId: string, plan: AutomationP
   const { data: deals } = await db.from('crm_deals').select('id, owner_member_id, contact_id')
     .eq('user_id', ownerId).eq('status', 'open').not('owner_member_id', 'is', null).not('owner_member_id', 'in', inList).limit(limit)
   for (const d of deals || []) {
-    const member = await pick()
+    const member = await pick({ section: 'crm' })
     if (!member) break
     const { data: upd } = await db.from('crm_deals').update({ owner_member_id: member, updated_at: new Date().toISOString() })
       .eq('id', d.id).eq('owner_member_id', d.owner_member_id).select('id')

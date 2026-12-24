@@ -3,6 +3,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
 import { getClientIp, hitRateLimit } from '@/lib/middleware'
+import { readStatusStopToken } from '@/lib/status-notify'
 import { appBaseUrl, emailLayout, emailParagraph, normalizeEmailLang, resolveEmailBrand, sendEmail } from '@/lib/email'
 import { getSetting } from '@/lib/settings'
 import { escapeHtml } from '@/lib/security'
@@ -10,7 +11,6 @@ import { translate } from '@/lib/i18n-local'
 import messages from '@/locales/public/status'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-const PHONE_RE = /^\+?[0-9 ()-]{6,20}$/
 /** Subscribe attempts per IP per hour (each email attempt may send a confirmation). */
 const MAX_PER_IP_PER_HOUR = 5
 /** A pending address is sent at most one confirmation per this window. */
@@ -18,7 +18,7 @@ const RESEND_COOLDOWN_MS = 10 * 60 * 1000
 /** Confirmation links stop working after this long. */
 const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000
 
-type ErrorCode = 'missing_fields' | 'invalid_type' | 'too_long' | 'invalid_email' | 'invalid_phone' | 'rate_limited' | 'subscribe_failed'
+type ErrorCode = 'missing_fields' | 'invalid_type' | 'too_long' | 'invalid_email' | 'rate_limited' | 'subscribe_failed' | 'invalid_link'
 
 const fail = (res: NextApiResponse, status: number, code: ErrorCode, error: string) => res.status(status).json({ error, code })
 const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('hex')
@@ -65,17 +65,31 @@ async function confirm(req: NextApiRequest, res: NextApiResponse) {
   return back('confirmed')
 }
 
-export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  if (req.method === 'GET') return confirm(req, res)
-  if (req.method !== 'POST') return res.status(405).end()
+/** ?unsubscribe= — from the page the link opens, or in one step by the mail program itself (List-Unsubscribe-Post). */
+async function stop(req: NextApiRequest, res: NextApiResponse, token: unknown) {
+  // Opening a link never stops anything: mail scanners open every link.
+  if (req.method === 'GET') return res.redirect(303, `/status?unsubscribe=${encodeURIComponent(String(token))}`)
+  const id = readStatusStopToken(token)
+  if (!id) return fail(res, 400, 'invalid_link', 'Invalid link')
+  const { error } = await supabaseAdmin().from('status_subscribers').delete().eq('id', id)
+  if (error) {
+    console.error('[status/subscribe] stop error:', error.message)
+    return fail(res, 500, 'subscribe_failed', 'Failed to unsubscribe')
+  }
+  return res.status(200).json({ success: true, stopped: true })
+}
 
-  const { type, value, country_code, lang } = req.body || {}
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).end()
+  if (req.query.unsubscribe) return stop(req, res, req.query.unsubscribe)
+  if (req.method === 'GET') return confirm(req, res)
+
+  const { type, value, lang } = req.body || {}
   if (!type || !value || typeof value !== 'string') return fail(res, 400, 'missing_fields', 'type and value required')
-  if (!['email', 'phone'].includes(type)) return fail(res, 400, 'invalid_type', 'type must be email or phone')
+  if (type !== 'email') return fail(res, 400, 'invalid_type', 'type must be email')
   const clean = value.toLowerCase().trim()
   if (clean.length > 254) return fail(res, 400, 'too_long', 'value too long')
-  if (type === 'email' && !EMAIL_RE.test(clean)) return fail(res, 400, 'invalid_email', 'Invalid email')
-  if (type === 'phone' && !PHONE_RE.test(clean)) return fail(res, 400, 'invalid_phone', 'Invalid phone')
+  if (!EMAIL_RE.test(clean)) return fail(res, 400, 'invalid_email', 'Invalid email')
 
   const ip = getClientIp(req).trim().slice(0, 64)
   if (!(await hitRateLimit(`status-subscribe:${ip}`, MAX_PER_IP_PER_HOUR, 3600))) {
@@ -84,17 +98,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   const db = supabaseAdmin()
-  const country = typeof country_code === 'string' ? country_code.slice(0, 8) : null
-
-  // Phone subscribers cannot be confirmed (and are not messaged yet): stored as given.
-  if (type === 'phone') {
-    const { error } = await db.from('status_subscribers').upsert({ type, value: clean, country_code: country }, { onConflict: 'value' })
-    if (error) {
-      console.error('[status/subscribe] error:', error.message)
-      return fail(res, 500, 'subscribe_failed', 'Failed to subscribe')
-    }
-    return res.status(200).json({ success: true, pending: false })
-  }
 
   // Email: double opt-in. The row stays unconfirmed until the emailed link is opened.
   const existing = await db.from('status_subscribers')
@@ -104,7 +107,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (existing.error && isMissingDbObject(existing.error)) {
     // Migration 049 not applied yet: previous behaviour (no confirmation step).
     warnMissingOnce('status_subscribers.confirmed_at (049)', existing.error)
-    const { error } = await db.from('status_subscribers').upsert({ type, value: clean, country_code: country }, { onConflict: 'value' })
+    const { error } = await db.from('status_subscribers').upsert({ type, value: clean }, { onConflict: 'value' })
     if (error) {
       console.error('[status/subscribe] error:', error.message)
       return fail(res, 500, 'subscribe_failed', 'Failed to subscribe')

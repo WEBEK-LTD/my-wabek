@@ -4,7 +4,7 @@ import { isDateKey } from '@/lib/appointments/core'
 import { businessOut, noStore, publicError, publicReadLimit, publicWriteLimit } from '@/lib/appointments/public'
 import { refreshPayment } from '@/lib/appointments/payments'
 import {
-  availableSlots, cancelAppointment, isUuid, loadServices, loadSettings, loadStaff, markPaymentPaid, planAccess, rescheduleAppointment,
+  availableSlots, cancelAppointment, customerCanChange, isUuid, loadServices, loadSettings, loadStaff, markPaymentPaid, planAccess, rescheduleAppointment,
   type AppointmentRow,
 } from '@/lib/appointments/server'
 
@@ -29,9 +29,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!access.appointments) return res.status(404).json({ error: 'Not found' })
     const services = await loadServices(db, a.user_id)
     const service = services.find(s => s.id === a!.service_id) || null
-    const upcoming = Date.parse(a.starts_at) > Date.now()
-    const active = ['pending', 'confirmed', 'pending_payment'].includes(a.status)
-    const canChange = active && upcoming && settings.allow_customer_cancel && Date.parse(a.starts_at) - Date.now() >= settings.cancel_notice_min * 60_000
+    const canChange = customerCanChange(settings, a)
 
     const out = async (row: AppointmentRow, extra: Record<string, unknown> = {}) => {
       const { data: staff } = row.staff_id ? await db.from('appointment_staff').select('name').eq('id', row.staff_id).maybeSingle() : { data: null }
@@ -44,7 +42,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           staff_name: (staff as { name?: string } | null)?.name || null, staff_id: row.staff_id,
           deposit_amount: Number(row.deposit_amount) || 0, deposit_status: row.deposit_status, currency: row.currency,
           pay_url: (pay as { url?: string; status?: string } | null)?.status === 'pending' ? (pay as { url?: string }).url : null,
-          hold_expires_at: row.hold_expires_at, can_cancel: canChange, can_reschedule: canChange && !!service,
+          hold_expires_at: row.hold_expires_at, can_cancel: customerCanChange(settings, row), can_reschedule: customerCanChange(settings, row) && !!service,
         },
         ...extra,
       }
@@ -75,7 +73,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(200).json(await out(a))
     }
     if (b.action === 'reschedule') {
-      const r = await rescheduleAppointment(db, settings, a, { startsAt: String(b.starts_at || ''), staffId: isUuid(b.staff_id) ? b.staff_id : null })
+      const r = await rescheduleAppointment(db, settings, a, { startsAt: String(b.starts_at || ''), staffId: isUuid(b.staff_id) ? b.staff_id : null, byCustomer: true })
       if (!r.ok) return res.status(r.code === 'slot_taken' ? 409 : 400).json({ error: r.error, code: r.code })
       return res.status(200).json(await out(r.appointment))
     }

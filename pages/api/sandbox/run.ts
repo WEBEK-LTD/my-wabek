@@ -11,7 +11,8 @@ import { checkAssertions, loadTarget, runSimulation, targetNodes, TARGET_TYPES, 
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return res.status(405).json({ error: 'Method not allowed' }) }
-  const ctx = await requireJourneys(req, res, ['sandbox', 'journeys'])
+  // A POST only for its size: whoever may see journeys may try them.
+  const ctx = await requireJourneys(req, res, ['sandbox', 'journeys'], { write: false })
   if (!ctx) return
   const b = (req.body || {}) as Record<string, unknown>
   const type = String(b.target_type) as TargetType

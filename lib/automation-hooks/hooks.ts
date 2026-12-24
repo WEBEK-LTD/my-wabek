@@ -4,7 +4,7 @@
 import { v4 as uuidv4 } from 'uuid'
 import { supabaseAdmin } from '@/lib/supabase'
 import { assertPublicUrl } from '@/lib/security'
-import { generateWebhookSecret, invalidateWebhookCache } from '@/lib/outgoing-webhooks'
+import { generateWebhookSecret, invalidateWebhookCache, resumeDeliveries } from '@/lib/outgoing-webhooks'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { crmApiAllowed } from '@/lib/crm/plan'
 import { appointmentPayload, flattenEventData, hookLabel, orderPayload, ticketPayload, validTargetUrl, type HookSource, type TriggerKey } from './catalog'
@@ -28,11 +28,6 @@ export async function subscribeHook(userId: string, input: { event: TriggerKey; 
   if (input.event.startsWith('deal.') && !(await crmApiAllowed(userId))) {
     return { ok: false, status: 403, error: 'Your plan does not include CRM webhooks.', code: 'crm_api_disabled' }
   }
-  const { count, error: cErr } = await db.from('zapier_hooks').select('id', { count: 'exact', head: true })
-    .eq('user_id', userId).neq('source', 'manual')
-  if (cErr) throw cErr
-  if ((count || 0) >= MAX_REST_HOOKS) return { ok: false, status: 409, error: `At most ${MAX_REST_HOOKS} subscriptions`, code: 'too_many_hooks' }
-
   // Same target + event already subscribed (Zapier retrying a subscribe): reuse it.
   const { data: existing } = await db.from('zapier_hooks').select('id, event, target_url, source, created_at, secret')
     .eq('user_id', userId).eq('event', input.event).eq('target_url', url).neq('source', 'manual').limit(1)
@@ -40,8 +35,14 @@ export async function subscribeHook(userId: string, input: { event: TriggerKey; 
     const e = existing[0]
     await db.from('zapier_hooks').update({ is_active: true, failure_count: 0, last_error: null }).eq('id', e.id)
     invalidateWebhookCache(userId)
+    await resumeDeliveries(String(e.id))
     return { ok: true, hook: { id: e.id, event: e.event, target_url: e.target_url, source: e.source, created_at: e.created_at }, secret: e.secret || '' }
   }
+
+  const { count, error: cErr } = await db.from('zapier_hooks').select('id', { count: 'exact', head: true })
+    .eq('user_id', userId).neq('source', 'manual')
+  if (cErr) throw cErr
+  if ((count || 0) >= MAX_REST_HOOKS) return { ok: false, status: 409, error: `At most ${MAX_REST_HOOKS} subscriptions`, code: 'too_many_hooks' }
 
   const secret = generateWebhookSecret()
   const row = {
@@ -68,6 +69,8 @@ export interface RestHookRow {
   id: string; event: string; target_url: string; source: HookSource; label: string | null; is_active: boolean
   last_triggered_at: string | null; trigger_count: number; last_status: number | null; last_error: string | null
   failure_count: number; created_at: string
+  /** Paused: events that wait for Resume. */
+  waiting?: number
 }
 
 /** Dashboard list (target URLs are Zapier/Make endpoints: shown host-only by the UI). */
@@ -76,7 +79,12 @@ export async function listRestHooks(db: DB, userId: string): Promise<RestHookRow
     .select('id, event, target_url, source, label, is_active, last_triggered_at, trigger_count, last_status, last_error, failure_count, created_at')
     .eq('user_id', userId).neq('source', 'manual').order('created_at', { ascending: false }).limit(MAX_REST_HOOKS)
   if (error) throw error
-  return (data || []) as RestHookRow[]
+  const rows = (data || []) as RestHookRow[]
+  await Promise.all(rows.filter(h => !h.is_active).map(async h => {
+    const { count } = await db.from('webhook_deliveries').select('id', { count: 'exact', head: true }).eq('hook_id', h.id).eq('status', 'pending')
+    h.waiting = count || 0
+  }))
+  return rows
 }
 
 // ── Samples (Zapier performList / Make "sample" and polling fallback) ────────

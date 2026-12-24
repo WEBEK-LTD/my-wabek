@@ -10,6 +10,7 @@ import type { CrmContactRef } from '@/lib/crm/types'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/wa-flows/common'
 import { useFlowErrText, type FlowItem } from './shared'
+import { toLatinDigits } from '@/lib/bot-text'
 
 export function SendFlowModal({ flow, onClose }: { flow: FlowItem | null; onClose: () => void }) {
   const { t } = useT(messages)
@@ -19,7 +20,7 @@ export function SendFlowModal({ flow, onClose }: { flow: FlowItem | null; onClos
   const [phone, setPhone] = useState('')
   const [error, setError] = useState<string | null>(null)
   useEffect(() => { if (flow) { setContact(null); setPhone(''); setError(null) } }, [flow])
-  const digits = phone.replace(/[^0-9]/g, '')
+  const digits = toLatinDigits(phone).replace(/[^0-9]/g, '')
   const valid = !!contact || (digits.length >= 7 && digits.length <= 15)
   const send = useMutation(() => axios.post(`/api/wa-flows/${flow!.id}/send`, contact ? { contact_id: contact.id } : { phone: digits }).then(r => r.data), {
     onSuccess: () => {
@@ -34,7 +35,7 @@ export function SendFlowModal({ flow, onClose }: { flow: FlowItem | null; onClos
       footer={<div className="flex w-full justify-end gap-2"><Button variant="secondary" onClick={onClose}>{t('cancel')}</Button><Button icon={PaperAirplaneIcon} onClick={() => { setError(null); send.mutate() }} loading={send.isLoading} disabled={!valid}>{t('send_cta')}</Button></div>}>
       <form className="flex flex-col gap-4" onSubmit={e => { e.preventDefault(); if (valid) { setError(null); send.mutate() } }}>
         <Field label={t('send_contact')}>
-          <ContactPicker value={contact} onChange={c => { setContact(c); if (c) setPhone('') }} />
+          <ContactPicker area="lead_capture" value={contact} onChange={c => { setContact(c); if (c) setPhone('') }} />
         </Field>
         <div className="flex items-center gap-3 text-xs uppercase tracking-wide text-muted" aria-hidden="true">
           <span className="h-px flex-1 bg-line" />{t('send_or')}<span className="h-px flex-1 bg-line" />

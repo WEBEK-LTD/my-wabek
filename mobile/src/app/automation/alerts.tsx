@@ -9,6 +9,7 @@ import { useSalesT } from '@/i18n/sales'
 import { Avatar, Badge, Card, Empty, Ltr, T } from '@/components/ui'
 import { InfoRow } from '@/components/CrmKit'
 import { AreaScreen } from '@/components/SalesKit'
+import { usePhone } from '@/lib/usePhone'
 
 interface Alert {
   conversation_id: string; contact_id: string | null; waiting_since: string; alerted_at: string | null; escalated_at: string | null
@@ -17,6 +18,7 @@ interface Alert {
 
 export default function NoReplyAlerts() {
   const { fmtRelative, fmtNumber } = useI18n()
+  const { phoneText, who } = usePhone()
   const st = useSalesT()
   const r = useApi<{ items: Alert[] }>('/api/crm/automation/noreply', { pollMs: 60000 })
   const s = useApi<{ settings: { noreply_enabled: boolean; noreply_minutes: number; escalate_enabled: boolean; escalate_minutes: number } }>('/api/crm/automation/settings')
@@ -35,7 +37,7 @@ export default function NoReplyAlerts() {
       {items.length === 0 ? <Empty icon="checkCircle" title={st('al_empty')} subtitle={st('al_empty_sub')} /> : (
         <Card padded={false}>
           {items.map((a, i) => {
-            const name = a.contact?.name || (a.contact?.phone ? `+${a.contact.phone}` : '—')
+            const name = who(a.contact?.name, a.contact?.phone)
             return (
               <Pressable key={a.conversation_id} accessibilityRole="button" accessibilityLabel={name} disabled={!a.contact_id}
                 onPress={() => a.contact_id && router.push({ pathname: '/contact/[id]', params: { id: a.contact_id } })}
@@ -50,7 +52,7 @@ export default function NoReplyAlerts() {
                         : <Badge tone="neutral" label={st('al_pending')} />}
                   </View>
                 </View>
-                {a.contact?.phone ? <Ltr size={11} color={C.muted}>{`+${a.contact.phone}`}</Ltr> : null}
+                {a.contact?.name && a.contact.phone ? <Ltr size={11} color={C.muted}>{phoneText(a.contact.phone)}</Ltr> : null}
               </Pressable>
             )
           })}

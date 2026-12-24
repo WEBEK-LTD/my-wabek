@@ -28,7 +28,7 @@ Requires a plan with e-signature (Business) and an API key with the `send` permi
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `template_id` | string | Yes | Template id (shown in the template editor URL and returned by the dashboard API) |
-| `phone` | string | Yes* | Signer's WhatsApp number with country code. *Or `contact_id`. A new contact is created when the number is not in your contacts. |
+| `phone` | string | Yes* | Signer's WhatsApp number with the country code (`966501234567`; a number that starts with a single 0 is refused). *Or `contact_id`. A new contact is created when the number is not in your contacts. |
 | `contact_id` | string | No | An existing contact instead of `phone` |
 | `signer_name` | string | No | Signer's name (defaults to the contact's name) |
 | `title` | string | No | Contract title (defaults to the template name) |
@@ -72,7 +72,7 @@ Requires a plan with e-signature (Business) and an API key with the `send` permi
 
 | Status | `code` | Cause |
 |---|---|---|
-| `400` | `template_required` / `phone_required` | Missing field |
+| `400` | `template_required` / `phone_required` | Missing field, or a phone number without its country code |
 | `400` | `missing_variables` (with `missing: [...]`) | A template variable has no value |
 | `401` | — | Invalid API key |
 | `403` | `plan_feature` | Your plan does not include e-signature. Also `plan_no_api` / `permission_denied` |

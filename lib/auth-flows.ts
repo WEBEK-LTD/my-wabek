@@ -7,9 +7,9 @@ import { createHash, createHmac, randomBytes } from 'crypto'
 import { supabaseAdmin } from './supabase'
 import { appendSetCookie, issueSession } from './auth'
 import { hitRateLimit, logAction, getClientIp } from './middleware'
-import { getSetting } from './settings'
+import { settingNumber } from './settings'
 import { sendOtpCode } from './otp-sender'
-import { createPendingOtp, OTP_SEND_LIMIT } from './otp'
+import { createPendingOtp, OTP_SEND_LIMIT, type SignupAttempt } from './otp'
 import { getJwtSecret, safeEqual } from './security'
 
 export interface FlowUser {
@@ -18,6 +18,8 @@ export interface FlowUser {
   name?: string | null
   role: string
   phone?: string | null
+  /** The number this person proved with a code; two-step codes go by WhatsApp only to this one. */
+  phone_verified?: string | null
   otp_mode?: string | null
   sub_account_of?: string | null
   language?: string | null
@@ -42,9 +44,7 @@ export function maskEmail(e: string): string {
   return `${(local || '').slice(0, 2)}***@${domain || ''}`
 }
 
-async function otpExpiry(): Promise<number> {
-  return Number(await getSetting('otp_expiry_minutes', 10)) || 10
-}
+const otpExpiry = () => settingNumber('otp_expiry_minutes')
 
 // ── Trusted devices ("Trust this device for 30 days") ─────────────────────────
 // Browsers: a random 256-bit token in an HttpOnly cookie, set by the server
@@ -143,7 +143,7 @@ export type FlowResponse = { status: number; body: Record<string, unknown> }
  * link). When the account's otp_mode asks for a code on this sign-in the code
  * is sent and the response to return is described; null → no code needed.
  */
-export async function requireSecondFactor(req: NextApiRequest, user: FlowUser, opts: { appDeviceId?: unknown } = {}): Promise<FlowResponse | null> {
+export async function requireSecondFactor(req: NextApiRequest, user: FlowUser, opts: { appDeviceId?: unknown; byEmail?: boolean } = {}): Promise<FlowResponse | null> {
   // Account governance (IP allow-list, SSO required, 2FA enforced for team
   // members) — all off unless the account owner turned them on.
   const { signInGuard, effectiveOtpMode } = await import('./governance/login-guard')
@@ -152,24 +152,25 @@ export async function requireSecondFactor(req: NextApiRequest, user: FlowUser, o
   const otpMode = await effectiveOtpMode(user)
   if (otpMode !== 'always' && otpMode !== 'new_device') return null
   if (otpMode === 'new_device' && await isTrustedDevice(user.id, req, opts.appDeviceId)) return null
-  return sendLoginCode(req, user)
+  return sendLoginCode(req, user, opts)
 }
 
 /**
- * Send a (new) two-step sign-in code: WhatsApp when the account has a phone,
- * else email. Limited to OTP_SEND_LIMIT codes per account — one budget,
+ * Send a (new) two-step sign-in code: by WhatsApp to the number the person
+ * proved is theirs, else (or when they ask for it) by email. Limited to OTP_SEND_LIMIT codes per account — one budget,
  * whether the code is asked for by signing in again or by "resend code".
  */
-export async function sendLoginCode(req: NextApiRequest, user: FlowUser): Promise<FlowResponse> {
+export async function sendLoginCode(req: NextApiRequest, user: FlowUser, opts: { byEmail?: boolean } = {}): Promise<FlowResponse> {
+  const phone = !opts.byEmail && user.phone && user.phone === user.phone_verified ? user.phone : null
   if (!(await hitRateLimit(`otp-send:${user.id}`, OTP_SEND_LIMIT.max, OTP_SEND_LIMIT.windowSeconds))) {
     return { status: 429, body: { error: 'Too many verification codes requested. Please try again later.', code: 'otp_rate_limited' } }
   }
   const expiryMinutes = await otpExpiry()
-  const otp = await createPendingOtp({ userId: user.id, phone: user.phone, purpose: 'login', expiryMinutes })
+  const otp = await createPendingOtp({ userId: user.id, phone, purpose: 'login', expiryMinutes })
   // No phone (or WhatsApp unavailable) → email. Never skip 2FA silently.
   const sent = await sendOtpCode({
     code: otp,
-    phone: user.phone,
+    phone,
     email: user.email,
     name: user.name,
     whatsappMessage: `🔐 *WABEK Login Verification*\n\nYour login code: *${otp}*\n\nDevice: ${getDeviceName(req)}\n\n⏱️ Expires in ${expiryMinutes} minutes.\n\nIf this wasn't you, change your password immediately!`,
@@ -188,7 +189,7 @@ export async function sendLoginCode(req: NextApiRequest, user: FlowUser): Promis
       requiresOtp: true,
       userId: user.id,
       method: sent.method,
-      phone: sent.method === 'whatsapp' && user.phone ? maskPhone(user.phone) : undefined,
+      phone: sent.method === 'whatsapp' && phone ? maskPhone(phone) : undefined,
       email: sent.method === 'email' ? maskEmail(user.email) : undefined,
       message: sent.method === 'whatsapp' ? 'Verification code sent to your WhatsApp' : 'Verification code sent to your email',
     },
@@ -274,16 +275,18 @@ export async function completeSignIn(req: NextApiRequest, res: NextApiResponse, 
  * Send the account-verification code to the account's EMAIL address only —
  * never to WhatsApp: the code is what proves the person owns the address.
  * `limited` → not sent because of the per-account send limit.
+ * `attempt`: somebody signs up again with another password for an address that
+ * was never confirmed — their own code, checked under the attempt's id.
  */
-export async function sendVerificationCode(user: { id: string; email: string; name?: string | null }, lang?: string | null): Promise<{ sent: boolean; limited?: boolean }> {
-  if (!(await hitRateLimit(`otp-send:${user.id}`, OTP_SEND_LIMIT.max, OTP_SEND_LIMIT.windowSeconds))) return { sent: false, limited: true }
+export async function sendVerificationCode(user: { id: string; email: string; name?: string | null }, lang?: string | null, attempt?: SignupAttempt): Promise<{ sent: boolean; limited?: boolean }> {
+  if (!(await hitRateLimit(`otp-send:${attempt?.id || user.id}`, OTP_SEND_LIMIT.max, OTP_SEND_LIMIT.windowSeconds))) return { sent: false, limited: true }
   const expiryMinutes = await otpExpiry()
-  const otp = await createPendingOtp({ userId: user.id, phone: null, purpose: 'registration', expiryMinutes })
+  const otp = await createPendingOtp({ userId: user.id, phone: null, purpose: 'registration', expiryMinutes, attempt })
   const r = await sendOtpCode({
     code: otp,
     phone: null,
     email: user.email,
-    name: user.name,
+    name: attempt?.signup.name || user.name,
     whatsappMessage: '',
     purpose: 'verification',
     lang,
@@ -406,7 +409,8 @@ const OAUTH_COOKIE_PATH = '/api/auth/oauth'
 export const OAUTH_STORAGE_KEY = 'wabek-oauth'
 const OAUTH_MAX_AGE = 10 * 60
 
-export interface OAuthState { v: string; r: string; p: string; t: number }
+/** v = PKCE verifier, r = where to land, p = provider, t = started at, i = reseller invitation code, z = time zone of the browser. */
+export interface OAuthState { v: string; r: string; p: string; t: number; i?: string; z?: string }
 
 /** In-memory storage for a server-side Supabase client (holds the PKCE verifier). */
 export function memoryAuthStorage(initial: Record<string, string> = {}) {
@@ -438,7 +442,7 @@ export function takeOAuthStateCookie(req: NextApiRequest, res: NextApiResponse):
     const s = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as Partial<OAuthState>
     if (typeof s.v !== 'string' || !s.v || typeof s.p !== 'string' || typeof s.t !== 'number') return null
     if (Date.now() - s.t > OAUTH_MAX_AGE * 1000) return null
-    return { v: s.v, p: s.p, t: s.t, r: safeRedirectPath(s.r) }
+    return { v: s.v, p: s.p, t: s.t, r: safeRedirectPath(s.r), ...(typeof s.i === 'string' ? { i: s.i } : {}), ...(typeof s.z === 'string' ? { z: s.z } : {}) }
   } catch {
     return null
   }

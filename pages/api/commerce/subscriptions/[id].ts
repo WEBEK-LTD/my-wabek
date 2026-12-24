@@ -3,8 +3,11 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireCommerce } from '@/lib/commerce/access'
 import { validateSubscription } from '@/lib/commerce/validate'
-import { isoDay } from '@/lib/commerce/schedule'
+import { resumeDate } from '@/lib/commerce/schedule'
+import { accountTz } from '@/lib/reports/server'
+import { localDay } from '@/lib/reports/core/dates'
 import { allow, body, isUuid, q, sendError } from '@/lib/commerce/api'
+import { outOfScope } from '@/lib/governance/scope'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!allow(req, res, ['PUT', 'DELETE'])) return
@@ -15,7 +18,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
   try {
     const { data: sub } = await db.from('commerce_subscriptions').select('*').eq('id', id).eq('user_id', c.ownerId).maybeSingle()
-    if (!sub) return res.status(404).json({ error: 'Subscription not found' })
+    if (!sub || await outOfScope(c.user, 'contact', sub.contact_id)) return res.status(404).json({ error: 'Subscription not found' })
     if (req.method === 'DELETE') {
       const { error } = await db.from('commerce_subscriptions').delete().eq('id', id).eq('user_id', c.ownerId)
       if (error) throw error
@@ -23,12 +26,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     const b = body(req)
     let patch: Record<string, unknown>
+    const today = localDay(Date.now(), await accountTz(db, c.ownerId))
     if (Object.keys(b).length === 1 && ['active', 'paused', 'cancelled'].includes(b.status)) {
       patch = { status: b.status }
       // Resuming after the date passed: next cycle from today.
-      if (b.status === 'active' && sub.next_run_on < isoDay(new Date())) patch.next_run_on = isoDay(new Date(Date.now() + 86400000))
+      if (b.status === 'active') patch.next_run_on = resumeDate(sub.next_run_on, today)
     } else {
-      const v = validateSubscription({ ...sub, ...b }, sub.next_run_on < isoDay(new Date()) && b.next_run_on === undefined ? sub.next_run_on : isoDay(new Date()))
+      const v = validateSubscription({ ...sub, ...b }, sub.next_run_on < today && b.next_run_on === undefined ? sub.next_run_on : today)
       if (!v.ok) return res.status(400).json({ error: v.error, field: v.field, code: 'invalid' })
       patch = v.values
       if (['active', 'paused', 'cancelled'].includes(b.status)) patch.status = b.status

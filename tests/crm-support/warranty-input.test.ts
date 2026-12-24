@@ -24,9 +24,9 @@ test('warranty: starts today without a purchase date; validation errors', () => 
   assert.equal(parseWarrantyInput({ contact_id: C, product_name: 'TV', months: 1, remind_days_before: 400 }, { partial: false, today }).ok, false)
 })
 
-test('warranty partial update re-arms the reminder when the expiry changes', () => {
+test('warranty partial update', () => {
   const r = parseWarrantyInput({ expires_on: '2028-01-01' }, { partial: true, today })
-  assert.deepEqual(r, { ok: true, value: { expires_on: '2028-01-01', reminder_sent_at: null } })
+  assert.deepEqual(r, { ok: true, value: { expires_on: '2028-01-01' } })
   const n = parseWarrantyInput({ notes: 'x' }, { partial: true, today })
   assert.deepEqual(n, { ok: true, value: { notes: 'x' } })
 })

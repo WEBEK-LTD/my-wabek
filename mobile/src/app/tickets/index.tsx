@@ -8,6 +8,7 @@ import { PRIORITY_TONE, TICKET_STATUSES, TICKET_TONE, slaState, type Ticket, typ
 import { Badge, Chips, Empty, Loader, Ltr, Screen, Segmented, T, TopBar } from '@/components/ui'
 import { Icon } from '@/components/Icon'
 import { GateView, SearchBox, useDebounced } from '@/components/CrmKit'
+import { usePhone } from '@/lib/usePhone'
 
 type Scope = 'mine' | 'all'
 
@@ -59,7 +60,8 @@ export default function Tickets() {
 function TicketRow({ ticket: x, assignee, me }: { ticket: Ticket; assignee: string | null; me: string }) {
   const { t, fmtRelative } = useI18n()
   const sla = slaState(x)
-  const contact = x.contact ? x.contact.name || (x.contact.phone ? `+${x.contact.phone}` : '') : ''
+  const { who } = usePhone()
+  const contact = x.contact ? who(x.contact.name, x.contact.phone, '') : ''
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={x.subject} onPress={() => router.push(`/tickets/${x.id}`)}
       style={({ pressed }) => [{ padding: 14, borderRadius: 20, backgroundColor: C.surface, borderWidth: 1, borderColor: sla.state === 'breached' ? '#F2C6BF' : C.line, gap: 8 }, pressed && { backgroundColor: C.surface2 }]}>

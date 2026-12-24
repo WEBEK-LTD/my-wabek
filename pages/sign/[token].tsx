@@ -48,8 +48,12 @@ export default function SignPage() {
   const [declineOpen, setDeclineOpen] = useState(false)
   const [reason, setReason] = useState('')
   const pad = useRef<SignaturePadHandle | null>(null)
+  const drawn = useRef<string | null>(null) // kept while the number is confirmed again
 
-  const lang = contract?.language || 'en'
+  // Before the contract is there (or when the link is dead): the reader's own language.
+  const [own, setOwn] = useState<keyof typeof dict>('en')
+  useEffect(() => { setOwn((['ar', 'fr', 'tr'] as const).find(l => navigator.language?.startsWith(l)) || 'en') }, [])
+  const lang = contract?.language || own
   const dir = lang === 'ar' ? 'rtl' : 'ltr'
   const t = (k: keyof typeof dict.en, vars?: Record<string, string>) => translate(dict, lang, k, vars)
 
@@ -82,6 +86,10 @@ export default function SignPage() {
       const c = (e as { response?: { data?: { code?: string } } })?.response?.data?.code || 'generic'
       const key = `err_${c}` as keyof typeof dict.en
       setErr(dict.en[key] ? t(key) : t('err_generic'))
+      // The confirmation lasts 30 minutes: ask for a new code; what was typed stays.
+      if (c === 'otp_required') {
+        setContract(p => p && { ...p, otp_verified: false, otp_pending: false }); setCodeSent(false); setCode(''); setStep('verify')
+      }
       return false
     } finally { setBusy(null) }
   }
@@ -92,6 +100,7 @@ export default function SignPage() {
     const signature = method === 'draw' ? pad.current?.toPng() : null
     if (name.trim().length < 2) { setErr(t('err_name_required')); return }
     if ((method === 'draw' && !signature) || (method === 'type' && typed.trim().length < 2)) { setErr(t('err_signature_required')); return }
+    drawn.current = method === 'draw' ? signature || null : null
     await call('sign', { name: name.trim(), method, signature, typed: typed.trim(), consent })
   }
   const decline = async () => { if (await call('decline', { reason: reason.trim() || undefined })) setDeclineOpen(false) }
@@ -147,7 +156,7 @@ export default function SignPage() {
                         <li key={s} className={cn('flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium',
                           current ? 'border-brand-teal bg-surface text-ink shadow-sm' : done ? 'border-transparent bg-success-bg text-success' : 'border-line bg-surface-2 text-muted')}
                           aria-current={current ? 'step' : undefined}>
-                          <span className={cn('flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px]', current ? 'bg-brand-gradient text-[#04282C]' : done ? 'bg-success text-white' : 'bg-surface-3')}>
+                          <span className={cn('flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px]', current ? 'bg-brand-gradient text-[#04282C]' : done ? 'bg-success text-surface' : 'bg-surface-3')}>
                             {done ? <CheckCircleIcon className="h-4 w-4" aria-hidden="true" /> : i + 1}
                           </span>
                           <span className="truncate">{t(`step_${s}` as 'step_review')}</span>
@@ -165,7 +174,7 @@ export default function SignPage() {
                           {contract.expires_at && <p className="mt-0.5 text-xs text-muted">{t('expires', { date: fmtDate(contract.expires_at) })}</p>}
                         </div>
                       </div>
-                      <div className="max-h-[55vh] overflow-y-auto whitespace-pre-wrap break-words px-5 py-4 text-[15px] leading-8 text-body" tabIndex={0}>{contract.body}</div>
+                      <div className="max-h-[55vh] overflow-y-auto whitespace-pre-wrap break-words px-5 py-4 text-[15px] leading-8 text-body" style={{ unicodeBidi: 'plaintext' }} tabIndex={0}>{contract.body}</div>
                       {contract.body_hash && (
                         <div className="flex items-start gap-2 border-t border-line-soft bg-surface-2 px-5 py-3 text-[11px] text-muted">
                           <FingerPrintIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -220,11 +229,11 @@ export default function SignPage() {
                       {method === 'draw' ? (
                         <div>
                           <div className="relative overflow-hidden rounded-xl border-2 border-dashed border-line-strong bg-white">
-                            <SignaturePad ref={pad} onChange={setPadEmpty} className="block h-44 w-full cursor-crosshair" ariaLabel={t('draw_hint')} />
+                            <SignaturePad ref={pad} initial={drawn.current} onChange={setPadEmpty} className="block h-44 w-full cursor-crosshair" ariaLabel={t('draw_hint')} />
                             <span className="pointer-events-none absolute inset-x-6 bottom-8 border-b border-slate-300" aria-hidden="true" />
                             {padEmpty && <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-slate-400">{t('draw_hint')}</span>}
                           </div>
-                          <div className="mt-1.5 flex justify-end"><Button size="xs" variant="ghost" onClick={() => pad.current?.clear()}>{t('clear')}</Button></div>
+                          <div className="mt-1.5 flex justify-end"><Button size="xs" variant="ghost" onClick={() => { drawn.current = null; pad.current?.clear() }}>{t('clear')}</Button></div>
                         </div>
                       ) : (
                         <div className="flex flex-col gap-2">

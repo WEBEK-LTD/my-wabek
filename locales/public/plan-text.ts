@@ -54,14 +54,14 @@ const PLAN_TEXT: Record<string, Row> = {
 }
 
 /** Patterns with a captured part: "Everything in Pro", "14-day trial", "500 messages/month"… */
-const PATTERNS: { re: RegExp; ar: string; fr: string; tr: string }[] = [
+const PATTERNS: { re: RegExp; ar: string; /** Arabic from 11 on: the noun is singular again. */ arMany?: string; fr: string; tr: string }[] = [
   { re: /^everything in (.+)$/i, ar: 'كل ما في باقة $1', fr: 'Tout ce qui est inclus dans $1', tr: '$1 planındaki her şey' },
   { re: /^(\d+)[- ]day (?:free )?trial$/i, ar: 'تجربة مجانية لمدة $1 يومًا', fr: 'Essai gratuit de $1 jours', tr: '$1 günlük ücretsiz deneme' },
   { re: /^([\d,.]+) messages ?(?:\/|per |a )month$/i, ar: '$1 رسالة شهريًا', fr: '$1 messages/mois', tr: 'Ayda $1 mesaj' },
   { re: /^([\d,.]+) contacts$/i, ar: '$1 جهة اتصال', fr: '$1 contacts', tr: '$1 kişi' },
   { re: /^1 whatsapp number$/i, ar: 'رقم واتساب واحد', fr: '1 numéro WhatsApp', tr: '1 WhatsApp numarası' },
-  { re: /^(\d+) whatsapp numbers$/i, ar: '$1 أرقام واتساب', fr: '$1 numéros WhatsApp', tr: '$1 WhatsApp numarası' },
-  { re: /^(\d+) team members?$/i, ar: '$1 أعضاء في الفريق', fr: '$1 membres d’équipe', tr: '$1 ekip üyesi' },
+  { re: /^(\d+) whatsapp numbers$/i, ar: '$1 أرقام واتساب', arMany: '$1 رقم واتساب', fr: '$1 numéros WhatsApp', tr: '$1 WhatsApp numarası' },
+  { re: /^(\d+) team members?$/i, ar: '$1 أعضاء في الفريق', arMany: '$1 عضوًا في الفريق', fr: '$1 membres d’équipe', tr: '$1 ekip üyesi' },
 ]
 
 export function lookupPlanText(text: string, lang: string): string | null {
@@ -71,7 +71,7 @@ export function lookupPlanText(text: string, lang: string): string | null {
   if (row) return row[lang] ?? null
   for (const p of PATTERNS) {
     const m = text.trim().match(p.re)
-    if (m) return p[lang].replace('$1', m[1])
+    if (m) return (lang === 'ar' && p.arMany && Number(m[1]) > 10 ? p.arMany : p[lang]).replace('$1', m[1])
   }
   return null
 }

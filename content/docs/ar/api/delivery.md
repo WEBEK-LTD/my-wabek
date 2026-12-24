@@ -64,7 +64,7 @@ GET /api/v1/delivery/couriers
 GET /api/v1/delivery/jobs?date=2026-12-11&status=on_the_way,delivered&courier_id=8f0c…
 ```
 
-`date` يوم في المنطقة الزمنية للتوصيل (الافتراضي اليوم). `status` و`courier_id` اختياريان. كل توصيل يحتوي على بيانات العميل والعنوان و`cod_amount` (المبلغ الذي يحصّله المندوب) و`eta_at` وروابط `navigate` و`call` و`whatsapp` و`track`.
+`date` يوم في المنطقة الزمنية للتوصيل (الافتراضي اليوم). `status` و`courier_id` اختياريان. كل توصيل يحتوي على بيانات العميل والعنوان و`cod_amount` (المبلغ الذي يحصّله المندوب) و`eta_at` وروابط `navigate` و`call` و`whatsapp` و`track`. ويصبح `route_date` هو اليوم عندما تُستلم محطة من يوم سابق أو تُسلَّم أو يتعذر تسليمها.
 
 ## إنشاء توصيلات
 
@@ -79,7 +79,7 @@ POST /api/v1/delivery/jobs
 | الحقل | |
 |---|---|
 | `orders` | حتى 100 طلب. `kind` إما `commerce` (طلبات المتجر) أو `cod` (طلبات تأكيد الدفع عند الاستلام) |
-| `courier_id` | معرّف مندوب، أو `"auto"` (حسب منطقة التوصيل، الأقل انشغالًا) أو بدون (دون إسناد) |
+| `courier_id` | معرّف مندوب، أو `"auto"` (حسب منطقة التوصيل، الأقل انشغالًا) أو بدون (دون إسناد). وأي قيمة أخرى تُرفض: `400` برمز `courier_not_found` |
 | `route_date` | يوم اختياري، الافتراضي اليوم |
 | `notes` | ملاحظة اختيارية للمندوب |
 
@@ -105,7 +105,7 @@ PATCH /api/v1/delivery/jobs/{id}
 { "status": "failed", "reason": "no_answer", "note": "Called twice", "notify": true }
 ```
 
-أو `{ "courier_id": "8f0c…", "route_date": "2026-12-12" }` لنقله (`null` لإلغاء الإسناد).
+أو `{ "courier_id": "8f0c…", "route_date": "2026-12-12" }` لنقله (`null` لإلغاء الإسناد). و`route_date` وحده يغيّر اليوم ويُبقي المندوب. والقيمة الخاطئة لا تغيّر شيئًا.
 
 حالة `delivered` تُرفض بـ `409` `proof_missing` (مع `missing`) حتى يُسجَّل الإثبات المطلوب والمبلغ، ويضيفها المندوب من رابطه أو من التطبيق. `notify: false` يمنع رسالة واتساب للعميل.
 

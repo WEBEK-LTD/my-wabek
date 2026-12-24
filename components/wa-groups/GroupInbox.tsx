@@ -80,7 +80,10 @@ export function GroupInbox({ groups, canEdit, loading, onSync, syncing }: {
 function Thread({ group, canEdit, onBack }: { group: Group; canEdit: boolean; onBack: () => void }) {
   const { t, lang, fmtNumber, fmtDateTime } = useT(messages)
   const qc = useQueryClient()
-  const [older, setOlder] = useState<GroupMessage[]>([])
+  // Every message seen since the thread was opened: a new one pushes an old one off the newest page.
+  const [byId, setById] = useState<Record<string, GroupMessage>>({})
+  const keep = (list: GroupMessage[]) => setById(prev => ({ ...prev, ...Object.fromEntries(list.map(m => [m.id, m])) }))
+  const firstPage = useRef(true)
   const [hasOlder, setHasOlder] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [text, setText] = useState('')
@@ -89,12 +92,10 @@ function Thread({ group, canEdit, onBack }: { group: Group; canEdit: boolean; on
   const { data, isLoading, error, refetch } = useQuery<{ messages: GroupMessage[]; has_more: boolean }>(
     ['wa-group-messages', group.id],
     () => axios.get(`/api/wa-groups/${group.id}/messages`).then(r => r.data),
-    { refetchInterval: 8000, onSuccess: d => { if (!older.length) setHasOlder(d.has_more); qc.invalidateQueries('wa-groups') } },
+    { refetchInterval: 8000, onSuccess: d => { keep(d.messages); if (firstPage.current) { firstPage.current = false; setHasOlder(d.has_more) } qc.invalidateQueries('wa-groups') } },
   )
-  const msgs = useMemo(() => {
-    const seen = new Set<string>()
-    return [...older, ...(data?.messages || [])].filter(m => (seen.has(m.id) ? false : (seen.add(m.id), true)))
-  }, [older, data])
+  const msgs = useMemo(() => Object.values({ ...Object.fromEntries((data?.messages || []).map(m => [m.id, m])), ...byId })
+    .sort((a, b) => a.created_at.localeCompare(b.created_at)), [byId, data])
   const lastId = msgs[msgs.length - 1]?.id
   useEffect(() => { const el = scrollRef.current; if (el) el.scrollTop = el.scrollHeight }, [lastId])
 
@@ -104,7 +105,7 @@ function Thread({ group, canEdit, onBack }: { group: Group; canEdit: boolean; on
     setLoadingOlder(true)
     try {
       const r = await axios.get(`/api/wa-groups/${group.id}/messages`, { params: { before: first.created_at } })
-      setOlder(prev => [...(r.data.messages || []), ...prev])
+      keep(r.data.messages || [])
       setHasOlder(!!r.data.has_more)
     } catch (e) { toast.error(groupsError(e)) } finally { setLoadingOlder(false) }
   }
@@ -161,7 +162,7 @@ function Thread({ group, canEdit, onBack }: { group: Group; canEdit: boolean; on
                     {m.content && <p className="whitespace-pre-wrap break-words text-sm leading-relaxed" dir="auto">{m.content}</p>}
                     <p className={cn('mt-1 text-[10.5px] text-muted', out ? 'text-end' : 'text-start')} title={fmtDateTime(m.created_at)}>
                       <time dateTime={m.created_at} className="tabular">{clockTime(m.created_at, lang)}</time>
-                      {m.status === 'failed' && <span className="ms-1 text-danger">!</span>}
+                      {m.status === 'failed' && <span className="ms-1.5 font-medium text-danger">{t('st_failed')}</span>}
                     </p>
                   </div>
                 </div>

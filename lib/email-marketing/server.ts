@@ -1,11 +1,13 @@
-// Email marketing (#108) — server side: settings, audiences, sending runner,
-// tracking and provider events. Every query is scoped to the account owner.
+// Email marketing (#108) — server side: settings, audiences, tracking and
+// provider events (campaigns are sent by ./runner.ts). Every query is scoped to the account owner.
 // Pure rules live in ./core.ts, ./blocks.ts and ./rfm.ts.
 import { createHmac, randomBytes } from 'crypto'
 import { supabaseAdmin } from '@/lib/supabase'
+import { isAccountSuspended } from '@/lib/account-state'
 import { appBaseUrl } from '@/lib/email'
 import { getJwtSecret } from '@/lib/security'
-import { applySegmentConditions, cleanSegmentConditions } from '@/lib/segments'
+import { applySegmentConditions, cleanSegmentConditions, type SegmentCondition } from '@/lib/segments'
+import { applyAudienceLimit, idsInAccess, type RecordAccess } from '@/lib/governance/scope'
 import { decryptSecret, encryptSecret } from '@/lib/secret-box'
 import { translate } from '@/lib/i18n-local'
 import { LIFECYCLE_STAGES } from '@/lib/crm/core'
@@ -16,12 +18,13 @@ import {
   normEmail, openConfig, sendEmail, type EmailProviderConfig, type OutgoingEmail, type SendResult,
 } from '@/lib/channels/email-transport'
 import footerMessages from '@/locales/dashboard/channels/email-footer'
-import { cleanBlocks, extractLinks, renderEmail, textEmailBlocks, type Block } from './blocks'
+import { applyMerge, cleanBlocks, extractLinks, renderEmail, textEmailBlocks, type Block } from './blocks'
 import { computeRfm, countBuckets, RFM_BUCKETS, type RfmBucket } from './rfm'
 import {
-  audienceComplete, batchSize, listUnsubscribeHeaders, monthStart, nextRetry, remainingThisMonth, signToken, singleSendBlock,
+  audienceComplete, listUnsubscribeHeaders, monthStart, signToken, singleSendBlock,
   type AudienceSpec, type ProviderEvent, type SingleSendBlock, type TrackToken,
 } from './core'
+import { textArray } from '@/lib/pg-filter'
 
 export type DB = ReturnType<typeof supabaseAdmin>
 export type Lang = 'en' | 'ar' | 'fr' | 'tr'
@@ -91,6 +94,8 @@ export interface CampaignRow {
   language: Lang; blocks: Block[]; audience: AudienceSpec; status: string; scheduled_at: string | null
   started_at: string | null; completed_at: string | null; link_urls: string[]; total: number; last_error: string | null
   created_at: string; updated_at: string
+  /** The whole audience was stored (migration 563); null = the next run stores it (again). */
+  enqueued_at?: string | null
 }
 
 export function footerText(lang: Lang, company: string) {
@@ -118,12 +123,9 @@ export function buildMessage(c: Pick<CampaignRow, 'id' | 'subject' | 'preheader'
     openPixelUrl: trackRef ? openUrl(token(trackRef)) : null,
     merge: { name: recipient.name, email: recipient.email },
   })
-  const subject = c.subject.replace(/\{\{\s*(first_name|name)\s*(?:\|\s*([^}]{0,40}))?\}\}/g, (_m, k: string, fb?: string) => {
-    const n = String(recipient.name || '').trim()
-    return (k === 'first_name' ? n.split(/\s+/)[0] : n) || (fb || '').trim()
-  })
+  const subject = applyMerge(c.subject, { name: recipient.name, email: recipient.email }).trim()
   return {
-    to: recipient.email, toName: recipient.name, subject: subject || c.subject, html, text,
+    to: recipient.email, toName: recipient.name, subject: subject || String(s.company_name || '').trim() || '—', html, text,
     headers: listUnsubscribeHeaders(oneClickUrl(unsubToken)),
     meta: recipient.id ? { wabek_r: recipient.id, wabek_c: c.id } : recipient.singleSendId ? { wabek_s: recipient.singleSendId } : undefined,
     fromName: c.from_name,
@@ -145,7 +147,7 @@ const MAX_AUDIENCE = 50000
 async function suppressedSet(db: DB, ownerId: string): Promise<Set<string>> {
   const out = new Set<string>()
   for (let from = 0; from < 200000; from += PAGE) {
-    const { data, error } = await db.from('email_mkt_suppressions').select('email').eq('user_id', ownerId).range(from, from + PAGE - 1)
+    const { data, error } = await db.from('email_mkt_suppressions').select('email').eq('user_id', ownerId).order('email').range(from, from + PAGE - 1)
     if (error) throw error
     for (const r of data || []) out.add(String(r.email).toLowerCase())
     if (!data || data.length < PAGE) break
@@ -160,7 +162,7 @@ export async function rfmRows(db: DB, ownerId: string) {
     const { data, error } = await db.from('commerce_orders').select('contact_id, total, created_at')
       .eq('user_id', ownerId).not('contact_id', 'is', null)
       .or('payment_status.eq.paid,status.in.(paid,shipped,delivered)')
-      .order('created_at', { ascending: true }).range(from, from + PAGE - 1)
+      .order('created_at', { ascending: true }).order('id').range(from, from + PAGE - 1)
     if (error) {
       // Commerce not migrated on this server: no RFM data.
       if (/commerce_orders/.test(error.message || '')) return []
@@ -172,23 +174,32 @@ export async function rfmRows(db: DB, ownerId: string) {
   return computeRfm(orders)
 }
 
-export async function rfmSummary(db: DB, ownerId: string): Promise<Record<RfmBucket, number>> {
-  return countBuckets(await rfmRows(db, ownerId))
+export async function rfmSummary(db: DB, ownerId: string, access: RecordAccess): Promise<Record<RfmBucket, number>> {
+  const rows = await rfmRows(db, ownerId)
+  const seen = new Set(await idsInAccess(access, 'contact', rows.map(r => r.contact_id)))
+  return countBuckets(rows.filter(r => seen.has(r.contact_id)))
 }
+
+/** The segment of the audience was deleted (or its rules can no longer be read). */
+export class SegmentGone extends Error {}
 
 /**
  * Contacts of an audience who may receive marketing email: a valid email,
  * not opted out, not blocked, not suppressed; one row per email address.
  */
-export async function resolveAudience(db: DB, ownerId: string, spec: AudienceSpec, opts: { limit?: number } = {}): Promise<AudienceContact[]> {
+export async function resolveAudience(db: DB, ownerId: string, spec: AudienceSpec, opts: { limit?: number; mustExist?: boolean } = {}): Promise<AudienceContact[]> {
   if (!audienceComplete(spec)) return []
   const limit = Math.min(opts.limit ?? MAX_AUDIENCE, MAX_AUDIENCE)
-  let segment = null as { conditions: unknown; operator: string } | null
+  let segment = null as { conditions: SegmentCondition[]; operator: string } | null
   if (spec.type === 'segment') {
     const { data, error } = await db.from('contact_segments').select('conditions, operator').eq('user_id', ownerId).eq('id', spec.segment_id!).maybeSingle()
     if (error) throw error
-    if (!data) return []
-    segment = data as { conditions: unknown; operator: string }
+    const conditions = data ? cleanSegmentConditions(data.conditions) : null
+    if (!data || !conditions) {
+      if (opts.mustExist) throw new SegmentGone()
+      return []
+    }
+    segment = { conditions, operator: data.operator }
   }
   let rfmIds: string[] | null = null
   if (spec.type === 'rfm') {
@@ -203,10 +214,10 @@ export async function resolveAudience(db: DB, ownerId: string, spec: AudienceSpe
   const base = () => {
     let q = db.from('contacts').select('id, name, email')
       .eq('user_id', ownerId).eq('is_blocked', false).eq('opted_out', false).not('email', 'is', null)
-    if (spec.type === 'tags' && spec.tags?.length) q = spec.tag_operator === 'all' ? q.contains('tags', spec.tags) : q.overlaps('tags', spec.tags)
+    if (spec.type === 'tags' && spec.tags?.length) q = spec.tag_operator === 'all' ? q.contains('tags', textArray(spec.tags)) : q.overlaps('tags', textArray(spec.tags))
     if (spec.type === 'lifecycle' && spec.stages?.length) q = q.in('lifecycle_stage', spec.stages)
-    if (segment) q = applySegmentConditions(q, cleanSegmentConditions(segment.conditions) || [], segment.operator)
-    return q
+    if (segment) q = applySegmentConditions(q, segment.conditions, segment.operator)
+    return applyAudienceLimit(q, spec.limit)
   }
   const take = (rows: { id: string; name: string | null; email: string | null }[]) => {
     for (const r of rows) {
@@ -221,14 +232,14 @@ export async function resolveAudience(db: DB, ownerId: string, spec: AudienceSpe
 
   if (rfmIds) {
     for (let i = 0; i < rfmIds.length; i += 200) {
-      const { data, error } = await base().in('id', rfmIds.slice(i, i + 200))
+      const { data, error } = await base().in('id', rfmIds.slice(i, i + 200)).order('id')
       if (error) throw error
       if (take((data || []) as never)) break
     }
     return out
   }
   for (let from = 0; from < MAX_AUDIENCE * 2; from += PAGE) {
-    const { data, error } = await base().order('created_at', { ascending: true }).range(from, from + PAGE - 1)
+    const { data, error } = await base().order('created_at', { ascending: true }).order('id').range(from, from + PAGE - 1)
     if (error) throw error
     if (take((data || []) as never)) break
     if (!data || data.length < PAGE) break
@@ -307,6 +318,7 @@ export async function sendMarketingEmail(db: DB, p: {
     if (p.track) await recordSingleSendFailure(db, { ownerId: p.ownerId, source: p.track.journeyId ? 'journey' : 'other', email: email || p.email, subject: p.subject, contactId: p.track.contactId, track: p.track, code })
     return { ok: false, code }
   }
+  if (await isAccountSuspended(p.ownerId)) return refuse('account_suspended')
   const early = singleSendBlock({ ...base, limit: -1 })
   if (early) return refuse(early)
   const { data: sup, error: supErr } = await db.from('email_mkt_suppressions').select('id').eq('user_id', p.ownerId).eq('email', email!).limit(1)
@@ -419,11 +431,16 @@ export type SuppressionReason = 'unsubscribed' | 'bounced' | 'complained' | 'man
 export async function suppress(db: DB, ownerId: string, email: string, reason: SuppressionReason, campaignId: string | null = null, note: string | null = null) {
   const e = normEmail(email)
   if (!e) return
-  // An existing reason is kept (a manual entry stays manual; first cause wins).
-  await db.from('email_mkt_suppressions').upsert(
+  // An existing reason is kept (a manual entry stays manual; first cause wins) …
+  const { error } = await db.from('email_mkt_suppressions').upsert(
     { user_id: ownerId, email: e, reason, campaign_id: campaignId, note },
     { onConflict: 'user_id,email', ignoreDuplicates: true },
   )
+  if (error) throw error
+  // … except "unsubscribed", which the customer can lift: a complaint, a bounce or the business cannot be lifted that way.
+  if (reason === 'unsubscribed') return
+  const { error: uErr } = await db.from('email_mkt_suppressions').update({ reason, note }).eq('user_id', ownerId).eq('email', e).eq('reason', 'unsubscribed')
+  if (uErr) throw uErr
 }
 
 // ── Tracking ─────────────────────────────────────────────────────────────────
@@ -431,8 +448,9 @@ export async function suppress(db: DB, ownerId: string, email: string, reason: S
 interface RecipientRow { id: string; user_id: string; campaign_id: string; email: string; status: string; opened_at: string | null; clicked_at: string | null; open_count: number; click_count: number; unsubscribed_at: string | null }
 
 async function recipientById(db: DB, id: string): Promise<RecipientRow | null> {
-  const { data } = await db.from('email_mkt_recipients')
+  const { data, error } = await db.from('email_mkt_recipients')
     .select('id, user_id, campaign_id, email, status, opened_at, clicked_at, open_count, click_count, unsubscribed_at').eq('id', id).maybeSingle()
+  if (error) throw error
   return (data as RecipientRow | null) || null
 }
 
@@ -509,11 +527,12 @@ export async function unsubscribe(t: TrackToken): Promise<{ ownerId: string; ema
     const r = await recipientById(db, t.r)
     if (!r) return null
     const now = new Date().toISOString()
+    // The block first: it is what counts, the rest is for the report.
+    await suppress(db, r.user_id, r.email, 'unsubscribed', r.campaign_id)
     if (!r.unsubscribed_at) {
       await db.from('email_mkt_recipients').update({ unsubscribed_at: now, status: r.status === 'sent' ? 'unsubscribed' : r.status, updated_at: now }).eq('id', r.id)
       await logEvent(db, { user_id: r.user_id, campaign_id: r.campaign_id, recipient_id: r.id, type: 'unsubscribe' })
     }
-    await suppress(db, r.user_id, r.email, 'unsubscribed', r.campaign_id)
     return { ownerId: r.user_id, email: r.email }
   }
   if (t.u && t.e) {
@@ -527,7 +546,7 @@ export async function unsubscribe(t: TrackToken): Promise<{ ownerId: string; ema
 }
 
 /** What the unsubscribe page shows: the brand and the masked address. */
-export async function unsubscribeInfo(t: TrackToken): Promise<{ ownerId: string; email: string; suppressed: boolean } | null> {
+export async function unsubscribeInfo(t: TrackToken): Promise<{ ownerId: string; email: string; suppressed: boolean; reason: SuppressionReason | null } | null> {
   const db = supabaseAdmin()
   let ownerId: string | null = null, email: string | null = null
   if (t.r) {
@@ -535,8 +554,9 @@ export async function unsubscribeInfo(t: TrackToken): Promise<{ ownerId: string;
     if (r) { ownerId = r.user_id; email = r.email }
   } else if (t.u && t.e) { ownerId = t.u; email = normEmail(t.e) }
   if (!ownerId || !email) return null
-  const { data } = await db.from('email_mkt_suppressions').select('id').eq('user_id', ownerId).eq('email', email).maybeSingle()
-  return { ownerId, email, suppressed: !!data }
+  const { data, error } = await db.from('email_mkt_suppressions').select('reason').eq('user_id', ownerId).eq('email', email).maybeSingle()
+  if (error) throw error
+  return { ownerId, email, suppressed: !!data, reason: (data?.reason as SuppressionReason | undefined) || null }
 }
 
 export function maskEmail(email: string): string {
@@ -546,12 +566,17 @@ export function maskEmail(email: string): string {
   return `${keep}${'•'.repeat(Math.max(2, Math.min(6, local.length - keep.length)))}@${domain}`
 }
 
-/** Re-subscribe from the unsubscribe page (only an 'unsubscribed' suppression is lifted). */
-export async function resubscribe(t: TrackToken): Promise<boolean> {
+/**
+ * Re-subscribe from the unsubscribe page. Only an 'unsubscribed' suppression is
+ * lifted; 'blocked' = the address bounced, complained or was blocked by the business.
+ */
+export async function resubscribe(t: TrackToken): Promise<'ok' | 'blocked' | null> {
   const info = await unsubscribeInfo(t)
-  if (!info) return false
-  await supabaseAdmin().from('email_mkt_suppressions').delete().eq('user_id', info.ownerId).eq('email', info.email).eq('reason', 'unsubscribed')
-  return true
+  if (!info) return null
+  if (info.reason && info.reason !== 'unsubscribed') return 'blocked'
+  const { error } = await supabaseAdmin().from('email_mkt_suppressions').delete().eq('user_id', info.ownerId).eq('email', info.email).eq('reason', 'unsubscribed')
+  if (error) throw error
+  return 'ok'
 }
 
 // ── Provider events ──────────────────────────────────────────────────────────
@@ -629,135 +654,6 @@ async function markSingleSend(db: DB, ownerId: string, ref: { id?: string | null
   } catch (e) {
     console.warn('[email-marketing] single send event:', (e as Error)?.message)
   }
-}
-
-// ── Runner (cron, every 5 minutes) ───────────────────────────────────────────
-
-const PER_RUN = 150          // emails per campaign per run
-const TIME_BUDGET_MS = 22000 // stay well inside the function timeout
-
-/** Recipient update that still works before migration 388 (drops error_code then). */
-async function updateRecipient(db: DB, id: string, patch: Record<string, unknown>) {
-  const { error } = await db.from('email_mkt_recipients').update(patch).eq('id', id)
-  if (error && isMissingDbObject(error) && 'error_code' in patch) {
-    const rest = { ...patch }
-    delete rest.error_code
-    await db.from('email_mkt_recipients').update(rest).eq('id', id)
-  }
-}
-
-async function failCampaign(db: DB, id: string, error: string) {
-  await db.from('email_mkt_campaigns').update({ status: 'failed', last_error: error, completed_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', id)
-}
-
-/** Freeze the audience of a campaign that is starting. */
-export async function enqueueRecipients(db: DB, c: CampaignRow): Promise<number> {
-  const people = await resolveAudience(db, c.user_id, c.audience)
-  for (let i = 0; i < people.length; i += 500) {
-    const rows = people.slice(i, i + 500).map(p => ({ user_id: c.user_id, campaign_id: c.id, contact_id: p.contact_id, email: p.email, name: p.name }))
-    const { error } = await db.from('email_mkt_recipients').upsert(rows, { onConflict: 'campaign_id,email', ignoreDuplicates: true })
-    if (error) throw error
-  }
-  return people.length
-}
-
-export async function runEmailMarketing(): Promise<{ started: number; sent: number; failed: number; completed: number; paused: number }> {
-  const db = supabaseAdmin()
-  const t0 = Date.now()
-  const out = { started: 0, sent: 0, failed: 0, completed: 0, paused: 0 }
-  const nowIso = () => new Date().toISOString()
-
-  // 1. Due scheduled campaigns → sending (the claim is atomic on status).
-  const { data: due, error: dueErr } = await db.from('email_mkt_campaigns').select('*')
-    .eq('status', 'scheduled').lte('scheduled_at', nowIso()).order('scheduled_at').limit(20)
-  if (dueErr) throw dueErr
-  for (const c of (due || []) as CampaignRow[]) {
-    const { data: claimed } = await db.from('email_mkt_campaigns')
-      .update({ status: 'sending', started_at: nowIso(), updated_at: nowIso(), link_urls: extractLinks(cleanBlocks(c.blocks)) })
-      .eq('id', c.id).eq('status', 'scheduled').select('*').maybeSingle()
-    if (!claimed) continue
-    try {
-      const plan = await getChPlan(c.user_id)
-      if (!plan.features.allow_email_marketing) { await failCampaign(db, c.id, 'plan_feature'); continue }
-      const s = await loadSettings(db, c.user_id)
-      if (!readyToSend(s)) { await failCampaign(db, c.id, 'not_configured'); continue }
-      const total = await enqueueRecipients(db, claimed as CampaignRow)
-      await db.from('email_mkt_campaigns').update({ total, updated_at: nowIso() }).eq('id', c.id)
-      out.started++
-    } catch (e) {
-      console.error('[email-marketing] start failed:', (e as Error)?.message)
-      await failCampaign(db, c.id, 'start_failed')
-    }
-  }
-
-  // 2. Send batches of campaigns that are sending (or paused by the monthly cap).
-  const remainingBy = new Map<string, number>()
-  const { data: active, error: actErr } = await db.from('email_mkt_campaigns').select('*')
-    .in('status', ['sending', 'paused_limit']).order('started_at').limit(20)
-  if (actErr) throw actErr
-  for (const c of (active || []) as CampaignRow[]) {
-    if (Date.now() - t0 > TIME_BUDGET_MS) break
-    try {
-      const plan = await getChPlan(c.user_id)
-      if (!plan.features.allow_email_marketing) { await failCampaign(db, c.id, 'plan_feature'); continue }
-      const s = await loadSettings(db, c.user_id)
-      const provider = providerOf(s)
-      if (!s || !provider) { await failCampaign(db, c.id, 'not_configured'); continue }
-      // One allowance per account for the whole run (several campaigns may share it).
-      if (!remainingBy.has(c.user_id)) remainingBy.set(c.user_id, remainingThisMonth(plan.limits.max_email_sends_month, await sentThisMonth(db, c.user_id)))
-      const remaining = remainingBy.get(c.user_id)!
-      const n = batchSize(remaining, PER_RUN)
-      if (n === 0) {
-        if (c.status !== 'paused_limit') { await db.from('email_mkt_campaigns').update({ status: 'paused_limit', updated_at: nowIso() }).eq('id', c.id); out.paused++ }
-        continue
-      }
-      if (c.status === 'paused_limit') await db.from('email_mkt_campaigns').update({ status: 'sending', updated_at: nowIso() }).eq('id', c.id)
-
-      const { data: batch, error: bErr } = await db.rpc('email_mkt_claim_batch', { p_campaign: c.id, p_limit: n })
-      if (bErr) throw bErr
-      const rows = (batch || []) as { id: string; email: string; name: string | null; attempts: number }[]
-      // Suppressed after the audience was frozen (unsubscribed from another campaign …)
-      const { data: sup } = rows.length
-        ? await db.from('email_mkt_suppressions').select('email').eq('user_id', c.user_id).in('email', rows.map(r => r.email))
-        : { data: [] }
-      const blocked = new Set((sup || []).map(x => String(x.email)))
-      for (const r of rows) {
-        if (blocked.has(r.email)) {
-          await updateRecipient(db, r.id, { status: 'skipped', error: 'suppressed', error_code: 'suppressed', updated_at: nowIso() })
-          continue
-        }
-        if (Date.now() - t0 > TIME_BUDGET_MS) {
-          // Out of time: give the row back untouched for the next run.
-          await db.from('email_mkt_recipients').update({ status: 'queued', attempts: Math.max(0, r.attempts - 1), updated_at: nowIso() }).eq('id', r.id)
-          continue
-        }
-        const res = await sendOne(provider, buildMessage(c, s, { id: r.id, email: r.email, name: r.name }))
-        if (res.ok) {
-          await updateRecipient(db, r.id, { status: 'sent', sent_at: nowIso(), provider_message_id: res.providerMessageId, error: null, error_code: null, updated_at: nowIso() })
-          out.sent++
-          remainingBy.set(c.user_id, (remainingBy.get(c.user_id) ?? Infinity) - 1)
-        } else {
-          const retryAt = res.permanent ? null : nextRetry(r.attempts)
-          const error_code = emailErrorCode(res.error)
-          await updateRecipient(db, r.id, retryAt
-            ? { status: 'queued', next_attempt_at: retryAt.toISOString(), error: res.error, error_code, updated_at: nowIso() }
-            : { status: 'failed', error: res.error, error_code, updated_at: nowIso() })
-          if (!retryAt) out.failed++
-        }
-      }
-
-      // Done when nothing is waiting any more.
-      const { count } = await db.from('email_mkt_recipients').select('id', { count: 'exact', head: true })
-        .eq('campaign_id', c.id).in('status', ['queued', 'sending'])
-      if (!count) {
-        await db.from('email_mkt_campaigns').update({ status: 'sent', completed_at: nowIso(), updated_at: nowIso() }).eq('id', c.id).in('status', ['sending', 'paused_limit'])
-        out.completed++
-      }
-    } catch (e) {
-      console.error('[email-marketing] batch failed:', (e as Error)?.message)
-    }
-  }
-  return out
 }
 
 export const newWebhookToken = () => randomBytes(24).toString('hex')

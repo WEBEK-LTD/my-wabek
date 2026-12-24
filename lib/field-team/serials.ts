@@ -7,6 +7,10 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { hashClickIp } from '@/lib/link-safety'
 import { appBaseUrl } from '@/lib/email'
 import { makeSerials, normalizeSerial, serialUrl } from './core/serials'
+import { addDays } from '@/lib/crm-support/warranty-dates'
+import { totalPastEnd } from '@/lib/contacts-query'
+import { accountTz } from '@/lib/reports/server'
+import { dayKeyInTz, dayStartInTz } from '@/lib/tz-dates'
 import { check, type DB } from './server'
 
 export interface BatchRow { id: string; user_id: string; page_id: string; name: string; prefix: string; quantity: number; label_layout: string; notes: string | null; created_at: string }
@@ -127,33 +131,39 @@ export async function claimSerial(serial: SerialLookup | null, warrantyId: strin
 
 // ── Analytics ────────────────────────────────────────────────────────────────
 
-export async function scanAnalytics(db: DB, ownerId: string, days: number, pageId?: string | null) {
-  const since = new Date(Date.now() - days * 86400_000).toISOString()
-  let q = db.from('warranty_scans').select('outcome, country, device, created_at, page_id, batch_id').eq('user_id', ownerId).gte('created_at', since).order('created_at', { ascending: false }).limit(20000)
-  if (pageId) q = q.eq('page_id', pageId)
-  const { data, error } = await q
-  if (error) check({ data, error })
-  const rows = (data || []) as { outcome: Outcome; country: string | null; device: string | null; created_at: string; batch_id: string | null }[]
-  const count = (k: Outcome) => rows.filter(r => r.outcome === k).length
-  const tally = (key: 'country' | 'device') => {
-    const m = new Map<string, number>()
-    for (const r of rows) if (r.outcome === 'view') m.set(r[key] || 'unknown', (m.get(r[key] || 'unknown') || 0) + 1)
-    return Array.from(m.entries()).map(([k, n]) => ({ key: k, n })).sort((a, b) => b.n - a.n).slice(0, 10)
+const byCount = (o: Record<string, number>) => Object.entries(o).map(([key, n]) => ({ key, n })).sort((a, b) => b.n - a.n || a.key.localeCompare(b.key)).slice(0, 10)
+
+/** Scans of the last `days` days in the account's time zone; a year is drawn in weeks. */
+export async function scanAnalytics(db: DB, ownerId: string, days: number, pageId?: string | null, now = new Date()) {
+  const tz = await accountTz(db, ownerId)
+  const step: 'day' | 'week' = days > 90 ? 'week' : 'day'
+  const today = dayKeyInTz(now, tz)
+  // Weeks begin on Monday: the first one is taken whole.
+  const back = step === 'week' ? 52 * 7 + (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7 : days - 1
+  const s = check(await db.rpc('warranty_scan_stats', { p_user: ownerId, p_since: dayStartInTz(now, tz, back).toISOString(), p_tz: tz, p_step: step, p_page: pageId || null })) as {
+    totals: Record<Outcome, number>; countries: Record<string, number>; devices: Record<string, number>; trend: { day: string; views: number; registered: number }[]
   }
-  const byDay = new Map<string, { views: number; registered: number }>()
-  for (const r of rows) {
-    const d = r.created_at.slice(0, 10)
-    const v = byDay.get(d) || { views: 0, registered: 0 }
-    if (r.outcome === 'view') v.views++
-    if (r.outcome === 'registered') v.registered++
-    byDay.set(d, v)
-  }
-  const trend = Array.from({ length: Math.min(days, 90) }, (_, i) => {
-    const d = new Date(Date.now() - (Math.min(days, 90) - 1 - i) * 86400_000).toISOString().slice(0, 10)
-    return { day: d, ...(byDay.get(d) || { views: 0, registered: 0 }) }
+  const found = new Map(s.trend.map(d => [d.day, d]))
+  const trend = Array.from({ length: step === 'week' ? 53 : days }, (_, i) => {
+    const day = addDays(today, i * (step === 'week' ? 7 : 1) - back)
+    return found.get(day) || { day, views: 0, registered: 0 }
   })
+  const n = (k: Outcome) => s.totals[k] || 0
   return {
-    totals: { views: count('view'), registered: count('registered'), duplicate: count('duplicate'), unknown: count('unknown'), void: count('void') },
-    countries: tally('country'), devices: tally('device'), trend,
+    totals: { views: n('view'), registered: n('registered'), duplicate: n('duplicate'), unknown: n('unknown'), void: n('void') },
+    countries: byCount(s.countries), devices: byCount(s.devices), trend, trend_step: step,
   }
+}
+
+export const BATCHES_PER_PAGE = 50
+/** One page of the batches, newest first, with how many labels are registered, scanned and still printable. */
+export async function listBatches(db: DB, ownerId: string, page = 1) {
+  const { data, error, count } = await db.from('warranty_serial_batches').select('id, page_id, name, prefix, quantity, label_layout, notes, created_at', { count: 'exact' })
+    .eq('user_id', ownerId).order('created_at', { ascending: false }).order('id').range((page - 1) * BATCHES_PER_PAGE, page * BATCHES_PER_PAGE - 1)
+  const past = totalPastEnd(error)
+  if (error && past === null) check({ data, error })
+  const rows = (data || []) as { id: string }[]
+  const counts = rows.length ? check(await db.rpc('warranty_batch_counts', { p_user: ownerId, p_batches: rows.map(b => b.id) })) as { batch_id: string; registered: number; scanned: number; printable: number }[] : []
+  const of = new Map(counts.map(({ batch_id, ...c }) => [batch_id, c]))
+  return { batches: rows.map(b => ({ ...b, ...(of.get(b.id) || { registered: 0, scanned: 0, printable: 0 }) })), batches_total: past ?? (count || 0) }
 }

@@ -1,15 +1,17 @@
 // GET /api/field/contacts?q= → customers matching a name / phone (for planning visits and placing pins), with their map status.
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireField, sendError } from '@/lib/field-team/server'
+import { applyAccess, recordAccess } from '@/lib/governance/scope'
+import { searchClause } from '@/lib/contacts-query'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' })
   const ctx = await requireField(req, res, 'map')
   if (!ctx) return
   try {
-    const q = String(req.query.q || '').trim().slice(0, 60).replace(/[%,()*"'\\:]/g, ' ').trim()
-    let query = ctx.db.from('contacts').select('id, name, phone').eq('user_id', ctx.ownerId).order('updated_at', { ascending: false, nullsFirst: false }).limit(20)
-    if (q) query = query.or(`name.ilike.%${q}%,phone.ilike.%${q.replace(/\D/g, '') || q}%`)
+    const q = searchClause(String(req.query.q || '').slice(0, 60))
+    let query = applyAccess(ctx.db.from('contacts').select('id, name, phone').eq('user_id', ctx.ownerId), await recordAccess(ctx.user), 'contact').order('updated_at', { ascending: false, nullsFirst: false }).limit(20)
+    if (q) query = query.or(q)
     const { data, error } = await query
     if (error) throw error
     const ids = (data || []).map(c => c.id)

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import AdminLayout from '@/components/layout/AdminLayout'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
@@ -10,11 +10,14 @@ import { ErrorState, Notice, SecretField } from '@/components/admin/shared'
 import messages from '@/locales/admin/ai-settings'
 
 const REVIEW_FIELDS = (t: AdminT<typeof messages.en>) => [
-  { key: 'ai_review_interval_hours', label: t('reviewInterval'), def: '1', suffix: t('h'), hint: t('howOftenSchedulerRuns') },
-  { key: 'ai_inactivity_hours', label: t('inactivityThreshold'), def: '2', suffix: t('h'), hint: t('conversationCountsAsEnded') },
-  { key: 'ai_max_messages', label: t('maxMessagesAnalysed'), def: '100', suffix: '', hint: t('perConversationControlCost') },
-  { key: 'ai_daily_limit', label: t('dailyRequestLimit'), def: '500', suffix: '', hint: t('maxAiCallsPer') },
+  { key: 'ai_review_interval_hours', label: t('reviewInterval'), def: '1', min: 1, max: 168, suffix: t('h'), hint: t('howOftenSchedulerRuns') },
+  { key: 'ai_inactivity_hours', label: t('inactivityThreshold'), def: '2', min: 1, max: 168, suffix: t('h'), hint: t('conversationCountsAsEnded') },
+  { key: 'ai_max_messages', label: t('maxMessagesAnalysed'), def: '100', min: 2, max: 200, suffix: '', hint: t('perConversationControlCost') },
+  { key: 'ai_daily_limit', label: t('dailyRequestLimit'), def: '500', min: 1, max: 100_000, suffix: '', hint: t('maxAiCallsPer') },
 ]
+
+const PROVIDER_NAME: Record<string, string> = { deepseek: 'DeepSeek', openai: 'OpenAI' }
+const KEY_FIELD: Record<string, string> = { deepseek: 'ai_deepseek_api_key', openai: 'ai_openai_api_key' }
 
 export default function AISettingsPage() {
   const { t, fmtShort, fmtNumber } = useAdminT(messages)
@@ -33,14 +36,26 @@ export default function AISettingsPage() {
     for (const x of fields) f[x.key] = settings[x.key] || x.def
     return f
   }, [settings, fields])
-  useEffect(() => { setForm(initial) }, [initial])
-  const changed = Object.keys(form).filter(k => form[k] !== initial[k])
+  // One card saves on its own: what is typed in the other one stays.
+  const before = useRef(initial)
+  useEffect(() => {
+    const old = before.current
+    before.current = initial
+    setForm(f => Object.fromEntries(Object.keys(initial).map(k => [k, f[k] !== undefined && f[k] !== old[k] ? f[k] : initial[k]])))
+  }, [initial])
+  const changed = fields.map(f => f.key).filter(k => form[k] !== undefined && form[k] !== initial[k])
+  const provider = form.ai_provider || initial.ai_provider
+  const keyField = KEY_FIELD[provider] || KEY_FIELD.deepseek
+  const providerChanged = provider !== initial.ai_provider
+  const outOfRange = (f: { key: string; min: number; max: number }) => !/^\d+$/.test(form[f.key] || '') || +form[f.key] < f.min || +form[f.key] > f.max
 
   const saveMut = useMutation((body: Record<string, string>) => axios.put('/api/admin/ai-settings', body), {
     onSuccess: () => { qc.invalidateQueries('admin-ai-settings'); toast.success(t('settingsSaved')) },
     onError: e => { toast.error(apiError(e, t('failedSave'))) },
   })
   const save = (updates: Record<string, string>) => saveMut.mutate(updates)
+  // The key goes together with its provider: a key alone would be used for the other one.
+  const saveProvider = () => saveMut.mutate({ ai_provider: provider, ...(newKey ? { [keyField]: newKey } : {}) }, { onSuccess: () => { setNewKey(''); setTestResult(null) } })
 
   const testConnection = async () => {
     setTesting(true); setTestResult(null)
@@ -56,7 +71,9 @@ export default function AISettingsPage() {
   }
 
   const enabled = settings.ai_reviews_enabled === 'true'
-  const hasKey = settings.has_ai_deepseek_api_key === 'true'
+  const hasKey = settings[`has_${keyField}`] === 'true'
+  const mask = hasKey ? settings[`${keyField}_masked`] : ''
+  const platformKey = settings.key_source === 'env' // may belong to another provider than the one chosen here
   const today = new Date().toISOString().split('T')[0]
   const dailyUsage = parseInt(settings[`ai_usage_${today}`] || '0') || 0
   const monthlyUsage = parseInt(settings.ai_monthly_usage || '0') || 0
@@ -97,20 +114,20 @@ export default function AISettingsPage() {
             </Card>
 
             <Card className="space-y-4">
-              <CardHeader icon={CpuChipIcon} title={t('provider')} action={<Badge tone={hasKey ? 'success' : 'warning'} dot>{hasKey ? t('keySet') : t('noKey')}</Badge>} />
+              <CardHeader icon={CpuChipIcon} title={t('provider')} action={<Badge tone={hasKey || (platformKey && settings.key_provider === provider) ? 'success' : 'warning'} dot>{hasKey ? t('keySet') : platformKey ? `${t('platformKey')}: ${PROVIDER_NAME[settings.key_provider]}` : t('noKey')}</Badge>} />
               {isLoading ? <Skeleton lines={3} /> : (
                 <>
                   <Field label={t('aiProvider')} hint={t('deepseekDefaultSystemSupports')}>
-                    <Select value={form.ai_provider || 'deepseek'} onChange={e => setForm(f => ({ ...f, ai_provider: e.target.value }))}
-                      options={[{ value: 'deepseek', label: t('deepseekDefault') }, { value: 'openai', label: 'OpenAI' }]} />
+                    <Select value={form.ai_provider || 'deepseek'} onChange={e => { setNewKey(''); setForm(f => ({ ...f, ai_provider: e.target.value })) }}
+                      options={[{ value: 'deepseek', label: t('deepseekDefault') }, { value: 'openai', label: PROVIDER_NAME.openai }]} />
                   </Field>
-                  <Field label={t('apiKey')} hint={t('storedDatabaseNeverShown')}>
-                    <SecretField stored={hasKey ? settings.ai_deepseek_api_key_masked : ''} value={newKey || (hasKey ? settings.ai_deepseek_api_key_masked : '')}
+                  <Field label={t('apiKeyOf', { provider: PROVIDER_NAME[provider] })} hint={t('storedDatabaseNeverShown')}>
+                    <SecretField key={keyField} stored={mask} value={newKey || mask}
                       onChange={v => setNewKey(v.startsWith('••') ? '' : v)} placeholder="sk-…" />
                   </Field>
                   <div className="flex flex-wrap gap-2">
-                    {newKey && <Button icon={KeyIcon} loading={saveMut.isLoading} onClick={() => { save({ ai_deepseek_api_key: newKey }); setNewKey('') }}>{t('saveKey')}</Button>}
-                    <Button variant="secondary" icon={BoltIcon} loading={testing} onClick={testConnection}>{t('testConnection')}</Button>
+                    {(newKey || providerChanged) && <Button icon={KeyIcon} loading={saveMut.isLoading} onClick={saveProvider}>{t(newKey && !providerChanged ? 'saveKey' : 'saveProvider')}</Button>}
+                    <Button variant="secondary" icon={BoltIcon} loading={testing} disabled={!!newKey || providerChanged} onClick={testConnection}>{t('testConnection')}</Button>
                   </div>
                   {testResult && (
                     <Notice tone={testResult.success ? 'success' : 'danger'} icon={testResult.success ? CheckCircleIcon : XCircleIcon}>
@@ -127,15 +144,15 @@ export default function AISettingsPage() {
                 <>
                   <div className="grid gap-4 sm:grid-cols-2">
                     {fields.map(fl => (
-                      <Field key={fl.key} label={fl.label} hint={fl.hint}>
-                        <Input type="number" dir="ltr" min={1} value={form[fl.key] || ''} onChange={e => setForm(f => ({ ...f, [fl.key]: e.target.value }))}
+                      <Field key={fl.key} label={fl.label} hint={fl.hint} error={form[fl.key] !== undefined && outOfRange(fl) ? t('numberBetween', { min: fmtNumber(fl.min), max: fmtNumber(fl.max) }) : undefined}>
+                        <Input type="number" dir="ltr" min={fl.min} max={fl.max} value={form[fl.key] || ''} onChange={e => setForm(f => ({ ...f, [fl.key]: e.target.value }))}
                           endAdornment={fl.suffix ? <span className="text-xs text-muted">{fl.suffix}</span> : undefined} />
                       </Field>
                     ))}
                   </div>
                   <div className="flex items-center justify-end gap-2 border-t border-line-soft pt-4">
-                    {changed.length > 0 && <Button variant="ghost" onClick={() => setForm(initial)}>{t('discard')}</Button>}
-                    <Button loading={saveMut.isLoading} disabled={!changed.length} onClick={() => save(Object.fromEntries(changed.map(k => [k, form[k]])))}>{t('save')}</Button>
+                    {changed.length > 0 && <Button variant="ghost" onClick={() => setForm(f => ({ ...initial, ai_provider: f.ai_provider }))}>{t('discard')}</Button>}
+                    <Button loading={saveMut.isLoading} disabled={!changed.length || fields.some(outOfRange)} onClick={() => save(Object.fromEntries(changed.map(k => [k, form[k]])))}>{t('save')}</Button>
                   </div>
                 </>
               )}

@@ -451,6 +451,13 @@
           "file_en": "en/api/send-message.md"
         },
         {
+          "slug": "api/numbers-status-opt-out",
+          "title_ar": "الأرقام وحالة الرسالة وإلغاء الاشتراك",
+          "title_en": "Numbers, message status and opt-out",
+          "file_ar": "ar/api/numbers-status-opt-out.md",
+          "file_en": "en/api/numbers-status-opt-out.md"
+        },
+        {
           "slug": "api/list-contacts",
           "title_ar": "عرض جهات الاتصال",
           "title_en": "List contacts",

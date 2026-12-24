@@ -2,7 +2,8 @@
 // in with their WhatsApp number + a code sent on WhatsApp, then see only
 // their own orders, invoices, quotes, tickets, appointments, warranties,
 // shared files, loyalty points and profile. Mobile first, LTR + RTL, light + dark.
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { symbolOrder } from '@/lib/symbol-order'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { GetServerSideProps } from 'next'
 import Head from 'next/head'
 import axios from 'axios'
@@ -15,6 +16,7 @@ import { Badge, Button, Card, EmptyState, Field, Input, Skeleton, Switch, Textar
 import { useT } from '@/lib/i18n-local'
 import { LANGUAGES, setStoredLang, whenLangLoaded } from '@/lib/i18n'
 import messages from '@/locales/public/portal'
+import { moneyTotals } from '@/lib/crm-qw/logic'
 import { inkOn, maskPhone, type PortalSection, type SectionMap } from '@/lib/portal/core'
 
 type M = typeof messages.en
@@ -31,6 +33,7 @@ type Row = Record<string, any>
 interface Data {
   profile: { name: string | null; phone: string; email: string | null; opted_out: boolean } | null
   orders?: Row[]; invoices?: Row[]; quotes?: Row[]; tickets?: Row[]; appointments?: Row[]; warranties?: Row[]; files?: Row[]; loyalty?: Row | null
+  privacy_email?: string | null
 }
 type View = 'home' | Exclude<PortalSection, 'profile'> | 'profile'
 
@@ -55,7 +58,7 @@ function useMoney() {
   const { locale } = useT(messages)
   return useCallback((v: number | null | undefined, cur: string | null | undefined) => {
     if (v === null || v === undefined) return '—'
-    try { return new Intl.NumberFormat(locale, { style: 'currency', currency: cur || 'USD', maximumFractionDigits: 2 }).format(v) } catch { return `${v} ${cur || ''}` }
+    try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency: cur || 'USD', maximumFractionDigits: 2 }).format(v)) } catch { return `${v} ${cur || ''}` }
   }, [locale])
 }
 
@@ -266,6 +269,7 @@ function TicketThread({ slug, id, business, onBack, onChanged }: { slug: string;
   const [error, setError] = useState(false)
   const [body, setBody] = useState('')
   const [busy, setBusy] = useState(false)
+  const [sendError, setSendError] = useState<'rate_limited' | 'generic' | null>(null)
   const load = useCallback(() => {
     setError(false)
     axios.get(`${apiBase(slug)}/tickets/${id}`).then(r => setData(r.data)).catch(() => setError(true))
@@ -274,8 +278,13 @@ function TicketThread({ slug, id, business, onBack, onChanged }: { slug: string;
   const send = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!body.trim()) return
-    setBusy(true)
-    try { const r = await axios.post(`${apiBase(slug)}/tickets/${id}`, { body }); setData(r.data); setBody(''); onChanged() } catch { setError(true) } finally { setBusy(false) }
+    setBusy(true); setSendError(null)
+    try { const r = await axios.post(`${apiBase(slug)}/tickets/${id}`, { body }); setData(r.data); setBody(''); onChanged() } catch (err) {
+      const code = errCode(err)?.code
+      // Closed in the meantime: the thread shows it, with what to do.
+      if (code === 'closed') load()
+      else setSendError(code === 'rate_limited' ? 'rate_limited' : 'generic')
+    } finally { setBusy(false) }
   }
   return (
     <div className="flex flex-col gap-4">
@@ -306,6 +315,7 @@ function TicketThread({ slug, id, business, onBack, onChanged }: { slug: string;
             {data.ticket.status === 'closed' ? <p className="rounded-xl bg-surface-2 px-3 py-2 text-sm text-muted">{t('closed_note')}</p> : (
               <form onSubmit={send} className="flex flex-col gap-2">
                 <Textarea rows={3} maxLength={5000} value={body} placeholder={t('reply_ph')} aria-label={t('reply_ph')} onChange={e => setBody(e.target.value)} dir="auto" />
+                {sendError && <p role="alert" className="rounded-xl bg-danger-bg px-3 py-2 text-sm text-danger">{t(sendError === 'rate_limited' ? 'err_rate_limited' : 'err_not_sent')}</p>}
                 <div className="flex justify-end"><Button type="submit" loading={busy} disabled={!body.trim()}>{t('reply')}</Button></div>
               </form>
             )}
@@ -462,7 +472,7 @@ function Loyalty({ data, brand }: { data: Row | null | undefined; brand: string 
   )
 }
 
-function Profile({ slug, data, onSaved }: { slug: string; data: Data['profile']; onSaved: (p: Data['profile']) => void }) {
+function Profile({ slug, data, privacyEmail, onSaved }: { slug: string; data: Data['profile']; privacyEmail?: string | null; onSaved: (p: Data['profile']) => void }) {
   const { t } = useT(messages)
   const [f, setF] = useState({ name: data?.name || '', email: data?.email || '' })
   const [busy, setBusy] = useState(false)
@@ -487,6 +497,7 @@ function Profile({ slug, data, onSaved }: { slug: string; data: Data['profile'];
       <Card className="flex flex-col gap-3">
         <h3 className="font-semibold text-ink">{t('consent_title')}</h3>
         <Switch checked={!data.opted_out} disabled={busy} onChange={v => void save({ marketing: v })} label={t('consent_marketing')} description={t('consent_desc')} />
+        {privacyEmail && <p className="border-t border-line-soft pt-3 text-sm text-muted">{t('privacy_contact')} <a dir="ltr" href={`mailto:${privacyEmail}`} className="font-medium text-link hover:text-link-hover">{privacyEmail}</a></p>}
       </Card>
     </div>
   )
@@ -497,11 +508,12 @@ function Home({ data, sections, brand, go }: { data: Data; sections: SectionMap;
   const money = useMoney()
   const openOrders = (data.orders || []).filter(o => !['delivered', 'cancelled', 'returned'].includes(o.status))
   const toPay = (data.orders || []).filter(o => o.pay_url)
+  const owed = moneyTotals(toPay.map(o => ({ currency: o.currency, amount: o.total - o.amount_paid })))
   const openTickets = (data.tickets || []).filter(x => !['resolved', 'closed'].includes(x.status))
   const next = (data.appointments || []).filter(a => Date.parse(a.starts_at) >= Date.now() && ['pending', 'confirmed', 'pending_payment'].includes(a.status)).sort((a, b) => a.starts_at.localeCompare(b.starts_at))[0]
   const tiles: { show: boolean; icon: React.ElementType; label: string; value: string; view: View }[] = [
     { show: sections.orders, icon: ShoppingBagIcon, label: t('sum_orders'), value: fmtNumber(openOrders.length), view: 'orders' },
-    { show: sections.orders, icon: CreditCardIcon, label: t('sum_to_pay'), value: toPay.length ? money(toPay.reduce((s, o) => s + (o.total - o.amount_paid), 0), toPay[0].currency) : t('none'), view: 'orders' },
+    { show: sections.orders, icon: CreditCardIcon, label: t('sum_to_pay'), value: owed.length ? owed.map(m => money(m.amount, m.currency)).join(' + ') : t('none'), view: 'orders' },
     { show: sections.tickets, icon: LifebuoyIcon, label: t('sum_tickets'), value: fmtNumber(openTickets.length), view: 'tickets' },
     { show: sections.appointments, icon: CalendarDaysIcon, label: t('sum_next'), value: next ? `${fmtDate(next.starts_at)} · ${fmtTime(next.starts_at)}` : t('none'), view: 'appointments' },
     { show: sections.loyalty, icon: GiftIcon, label: t('points_label'), value: fmtNumber(data.loyalty?.points_balance ?? 0), view: 'loyalty' },
@@ -543,6 +555,9 @@ export default function PortalPage({ portal }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [portal?.default_language])
 
+  // Another language must not load the page again: the code step and a reply being written would be lost.
+  const text = useRef(t)
+  text.current = t
   const load = useCallback(async (quiet = false) => {
     if (!portal) return
     if (!quiet) setState('loading')
@@ -550,9 +565,9 @@ export default function PortalPage({ portal }: Props) {
       const r = await axios.get(`${apiBase(portal.slug)}/me`)
       setData(r.data); setState('ready')
     } catch (e) {
-      if (statusOf(e) === 401) { if (quiet) setNotice(t('err_signed_out')); setData(null); setState('signed_out') } else setState('error')
+      if (statusOf(e) === 401) { if (quiet) setNotice(text.current('err_signed_out')); setData(null); setState('signed_out') } else setState('error')
     }
-  }, [portal, t])
+  }, [portal])
   useEffect(() => { void load() }, [load])
 
   const sections = portal?.sections
@@ -643,7 +658,7 @@ export default function PortalPage({ portal }: Props) {
               {view === 'warranties' && <Warranties rows={data.warranties || []} />}
               {view === 'files' && <Files slug={portal.slug} rows={data.files || []} />}
               {view === 'loyalty' && <Loyalty data={data.loyalty} brand={brand} />}
-              {view === 'profile' && <Profile slug={portal.slug} data={data.profile} onSaved={p => setData(d => (d ? { ...d, profile: p } : d))} />}
+              {view === 'profile' && <Profile slug={portal.slug} data={data.profile} privacyEmail={data.privacy_email} onSaved={p => setData(d => (d ? { ...d, profile: p } : d))} />}
             </main>
           </div>
         )}

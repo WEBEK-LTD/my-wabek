@@ -32,13 +32,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (path[1] === '$metadata') { res.setHeader('Content-Type', 'application/xml; charset=utf-8'); return res.status(200).send(odataMetadata()) }
       const def = datasetDef(path[1])
       if (!def || path.length > 2) return res.status(404).json({ error: { code: 'not_found', message: 'Unknown entity set' } })
-      const { rows } = await datasetRows(ctx.db, ctx.userId, def.key as DatasetKey, range)
+      const { rows } = await datasetRows(ctx.db, ctx.userId, def.key as DatasetKey, range, ctx.records)
       const extra = `${qs(req, 'from') ? `&from=${encodeURIComponent(range.from)}` : ''}${qs(req, 'to') ? `&to=${encodeURIComponent(range.to)}` : ''}`
       return res.status(200).json(odataPage(base, def.key, rows, { top: qs(req, '$top'), skip: qs(req, '$skip') }, extra))
     }
     const def = datasetDef(path[0])
     if (!def || path.length > 1) return res.status(404).json({ error: 'Unknown dataset', code: 'not_found' })
-    const { rows, currency, timezone } = await datasetRows(ctx.db, ctx.userId, def.key as DatasetKey, range)
+    const { rows, currency, timezone } = await datasetRows(ctx.db, ctx.userId, def.key as DatasetKey, range, ctx.records)
     if (qs(req, 'format') === 'csv') {
       res.setHeader('Content-Type', 'text/csv; charset=utf-8')
       res.setHeader('Content-Disposition', `inline; filename="${def.key}-${range.from}_${range.to}.csv"`)

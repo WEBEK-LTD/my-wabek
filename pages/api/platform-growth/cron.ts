@@ -2,6 +2,7 @@
 // Auth: `x-cron-secret` header only.
 //   1. trial jobs: day-10 / day-13 reminders, conversions, expiry → Free (lib/platform-growth/trial/server)
 //   2. marketplace: expired one-time install tokens are cleared (lib/platform-growth/marketplace/server)
+//   3. marketplace: installs whose app never fetched its key get a new offer
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireCron } from '@/lib/security'
 import { supabaseAdmin } from '@/lib/supabase'
@@ -17,5 +18,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const mp = await import('@/lib/platform-growth/marketplace/server') as { cleanupExpiredInstallTokens?: (db: ReturnType<typeof supabaseAdmin>) => Promise<unknown> }
     out.marketplace_tokens = mp.cleanupExpiredInstallTokens ? await mp.cleanupExpiredInstallTokens(db) : 'skipped'
   } catch (e) { out.marketplace_tokens = { error: (e as Error)?.message || 'failed' } }
+  try {
+    const { reconnectInstalls } = await import('@/lib/platform-growth/marketplace/server')
+    out.marketplace_reconnect = await reconnectInstalls(db)
+  } catch (e) { out.marketplace_reconnect = { error: (e as Error)?.message || 'failed' } }
   return res.status(200).json(out)
 }

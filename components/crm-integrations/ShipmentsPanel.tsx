@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import { useQuery } from 'react-query'
@@ -12,6 +12,7 @@ import {
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/crm-integrations/connectors'
 import { getProvider } from '@/lib/integrations/registry'
+import { CrmErrorState } from '@/components/crm-support/StateViews'
 import { STAGE_TONE, errMessage, type PublicConnection } from './shared'
 
 type Key = keyof typeof messages.en
@@ -49,7 +50,7 @@ export function ShipmentsPanel({ carriers, locked, loadingCarriers, canEdit, con
   const [creating, setCreating] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [stopping, setStopping] = useState<ShipmentRow | null>(null)
-  const { data, isLoading, refetch } = useQuery(['crm-shipments', page, q, connectionId],
+  const { data, isLoading, isError, error, refetch } = useQuery(['crm-shipments', page, q, connectionId],
     () => axios.get('/api/integrations/shipments', { params: { page, q: q || undefined, connection_id: connectionId } }).then(r => r.data as { shipments: ShipmentRow[]; total: number; page_size: number }),
     { keepPreviousData: true, enabled: !locked, retry: 1 })
   const carrierById = new Map(carriers.map(c => [c.id, c]))
@@ -85,6 +86,8 @@ export function ShipmentsPanel({ carriers, locked, loadingCarriers, canEdit, con
       </div>
       {isLoading || loadingCarriers ? (
         <div className="space-y-2 px-5 pb-5 sm:px-6"><Skeleton className="h-10" /><Skeleton className="h-10" /><Skeleton className="h-10" /></div>
+      ) : isError ? (
+        <div className="px-5 pb-6 sm:px-6"><CrmErrorState size="sm" error={error} onRetry={() => refetch()} /></div>
       ) : !data?.shipments.length ? (
         <div className="px-5 pb-6 sm:px-6">
           <EmptyState size="sm" icon={TruckIcon} title={q ? t('no_results') : t('sh_empty_title')}
@@ -140,6 +143,8 @@ export function ShipmentsPanel({ carriers, locked, loadingCarriers, canEdit, con
   )
 }
 
+const EMPTY: Record<string, string> = { weight_kg: '', pieces: '1', country: '' }
+
 export function NewShipmentModal({ open, carriers, order, onClose, onDone }: {
   open: boolean
   carriers: PublicConnection[]
@@ -150,11 +155,14 @@ export function NewShipmentModal({ open, carriers, order, onClose, onDone }: {
   const { t } = useT(messages)
   const [mode, setMode] = useState<'create' | 'track'>('create')
   const [carrierId, setCarrierId] = useState('')
-  const [f, setF] = useState<Record<string, string>>({ weight_kg: '1', pieces: '1', country: '' })
+  const [f, setF] = useState<Record<string, string>>(EMPTY)
   const [notify, setNotify] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [bad, setBad] = useState<string[]>([])
+  // What was typed belongs to one order: the next one starts empty.
+  const orderId = order?.id
+  useEffect(() => { setF(EMPTY); setMode('create'); setNotify(true); setError(null); setBad([]) }, [orderId])
   const carrier = carriers.find(c => c.id === (carrierId || carriers[0]?.id))
   const def = carrier ? getProvider(carrier.provider) : undefined
   const canCreate = !!def?.capabilities.includes('create_awb')
@@ -174,7 +182,7 @@ export function NewShipmentModal({ open, carriers, order, onClose, onDone }: {
           }
       await axios.post('/api/integrations/shipments', body)
       toast.success(effMode === 'track' ? t('ns_tracking_started') : t('ns_created'))
-      setF({ weight_kg: '1', pieces: '1', country: '' })
+      setF(EMPTY)
       onDone()
     } catch (e) {
       const fields = (e as { response?: { data?: { fields?: string[] } } })?.response?.data?.fields
@@ -227,7 +235,7 @@ export function NewShipmentModal({ open, carriers, order, onClose, onDone }: {
         </fieldset>
         {effMode === 'create' && (
           <div className="grid gap-4 sm:grid-cols-3">
-            <Field label={t('ns_weight')}><Input dir="ltr" type="number" min={0.1} step={0.1} value={f.weight_kg} onChange={set('weight_kg')} /></Field>
+            <Field label={t('ns_weight')}><Input dir="ltr" type="number" min={0.1} step={0.1} value={f.weight_kg} placeholder={String(carrier?.settings?.default_weight_kg || 1)} onChange={set('weight_kg')} /></Field>
             <Field label={t('ns_pieces')}><Input dir="ltr" type="number" min={1} step={1} value={f.pieces} onChange={set('pieces')} /></Field>
             <Field label={t('ns_cod')} hint={fromOrder ? t('ns_cod_hint_order') : t('ns_cod_hint')}><Input dir="ltr" type="number" min={0} step={0.01} value={f.cod_amount || ''} onChange={set('cod_amount')} /></Field>
           </div>

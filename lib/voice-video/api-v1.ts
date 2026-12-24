@@ -10,10 +10,11 @@ import {
 } from '@/lib/api-key-auth'
 import { planAccess, type DB } from './server'
 import type { VvAccess } from './plan'
+import { apiRecordAccess, type RecordAccess } from '@/lib/governance/scope'
 
 const ipLimiter = rateLimitAsync({ maxRequests: 300, windowMs: 60_000 })
 
-export async function v1Auth(req: NextApiRequest, res: NextApiResponse, feature: 'voice' | 'video'): Promise<{ db: DB; userId: string; access: VvAccess } | null> {
+export async function v1Auth(req: NextApiRequest, res: NextApiResponse, feature: 'voice' | 'video'): Promise<{ db: DB; userId: string; access: VvAccess; records: RecordAccess } | null> {
   if (handleCors(req, res)) return null
   if (!(await ipLimiter(req, res))) return null
   const auth = await authenticateApiKey(req, { allowJwt: true, route: feature === 'voice' ? '/api/v1/voice' : '/api/v1/ai-videos' })
@@ -30,7 +31,7 @@ export async function v1Auth(req: NextApiRequest, res: NextApiResponse, feature:
     res.status(403).json({ error: 'Your plan does not include this feature', code: 'plan_feature', feature: f, upgrade_required: true })
     return null
   }
-  return { db: supabaseAdmin(), userId: auth.userId, access }
+  return { db: supabaseAdmin(), userId: auth.userId, access, records: await apiRecordAccess(auth) }
 }
 
 /** Public shape of a call (no internal state / provider URLs). */

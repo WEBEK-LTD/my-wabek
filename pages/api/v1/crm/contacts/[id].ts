@@ -4,7 +4,9 @@ import { FIELD_KEY_RE, isContactSource, isLifecycleStage, isUuidLike, normalizeF
 import { recordContactSource } from '@/lib/crm/source'
 import { crmDbError, isAccountPerson, setLifecycle, str } from '@/lib/crm/server'
 import { publicContact, v1Crm } from '@/lib/crm/v1'
-import { apiRecordScope, rowInScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
+import { apiOutOfScope } from '@/lib/governance/scope'
+import { phoneVariants } from '@/lib/wa-smart-send'
+import { isApiPhone, phoneDigits } from '@/lib/api-params'
 
 /**
  * GET   /api/v1/crm/contacts/:idOrPhone → { contact, fields }
@@ -25,14 +27,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!ctx) return
   const { db, ownerId } = ctx
   const key = str(req.query.id)
-  const phone = key.replace(/\D/g, '')
   let q = db.from('contacts').select('*').eq('user_id', ownerId)
-  q = isUuidLike(key) ? q.eq('id', key) : q.eq('phone', phone)
-  if (!isUuidLike(key) && (phone.length < 5 || phone.length > 20)) return res.status(404).json({ error: 'Contact not found', code: 'not_found' })
-  const { data: contact, error } = await q.maybeSingle()
+  q = isUuidLike(key) ? q.eq('id', key) : q.in('phone', phoneVariants(phoneDigits(key)))
+  if (!isUuidLike(key) && !isApiPhone(key)) return res.status(404).json({ error: 'Contact not found', code: 'not_found' })
+  const { data: found, error } = await q.order('created_at').limit(1)
+  const contact = found?.[0]
   if (error) return crmDbError(res, error, 'v1 contact')
-  if (!contact) return res.status(404).json({ error: 'Contact not found', code: 'not_found' })
-  if (!rowInScope(await apiRecordScope(ctx.auth), contact, SCOPE_COLUMNS.contact)) return res.status(404).json({ error: 'Contact not found', code: 'not_found' })
+  if (!contact || await apiOutOfScope(ctx.auth, 'contact', contact.id)) return res.status(404).json({ error: 'Contact not found', code: 'not_found' })
 
   const { data: defs, error: dErr } = await db.from('crm_field_definitions').select('key, label, type, options, currency').eq('user_id', ownerId).order('position')
   if (dErr) return crmDbError(res, dErr, 'v1 fields')
@@ -44,7 +45,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const patch: Record<string, unknown> = {}
     if (b.owner_id !== undefined) {
-      if (b.owner_id && !(await isAccountPerson(db, ownerId, b.owner_id))) return res.status(400).json({ error: 'Invalid owner_id', code: 'invalid_owner' })
+      if (b.owner_id && b.owner_id !== contact.owner_id && !(await isAccountPerson(db, ownerId, b.owner_id))) return res.status(400).json({ error: 'Invalid owner_id', code: 'invalid_owner' })
       patch.owner_id = b.owner_id
     }
     if (b.fields) {

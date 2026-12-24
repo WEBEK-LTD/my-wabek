@@ -6,18 +6,22 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { useI18n } from '@/i18n'
 import { api } from '@/lib/api'
 import { useApi } from '@/lib/useApi'
+import { useMorePages } from '@/lib/paged'
 import { useFeatures } from '@/lib/features'
 import { C } from '@/lib/theme'
 import { journeySteps, type JEdge, type JNode } from '@/lib/sales/logic'
 import { hasSalesKey, useSalesT, type SalesKey } from '@/i18n/sales'
 import { Avatar, Badge, Btn, Card, Chips, Ltr, Segmented, T, useToast } from '@/components/ui'
-import { useRunner } from '@/components/CrmKit'
+import { SearchBox, useDebounced, useRunner } from '@/components/CrmKit'
+import { MoreButton } from '@/components/ops/OpsKit'
 import { Icon, type IconName } from '@/components/Icon'
-import { AreaScreen, Grid, Kpi } from '@/components/SalesKit'
+import { AreaScreen, Grid, Kpi, Note } from '@/components/SalesKit'
+import { usePhone } from '@/lib/usePhone'
 
-interface Journey { id: string; name: string; description: string | null; status: 'draft' | 'active' | 'paused' | 'archived'; published_version: number | null; draft_graph: { nodes: JNode[]; edges: JEdge[] } | null; enrolled_total: number; converted_total: number }
+interface Journey { id: string; name: string; description: string | null; status: 'draft' | 'active' | 'paused' | 'archived'; published_version: number | null; draft_graph: { nodes: JNode[]; edges: JEdge[] } | null; published_graph?: { nodes: JNode[]; edges: JEdge[] } | null; enrolled_total: number; converted_total: number }
 interface Stats { version: number; nodes: Record<string, { entered?: number; converted?: number; exited?: number; failed?: number; waiting?: number }>; totals: Record<string, number> }
 interface Enr { id: string; contact_id: string | null; phone: string | null; status: string; current_node: string | null; entered_at: string; finished_at: string | null; last_error: string | null; contact_name: string | null }
+type People = { enrolments: Enr[]; next_cursor?: string | null }
 type Tab = 'map' | 'people'
 type EStatus = 'active' | 'waiting' | 'completed' | 'converted' | 'exited' | 'failed'
 const TONE = { active: 'success', paused: 'warning', draft: 'neutral', archived: 'neutral' } as const
@@ -34,6 +38,7 @@ function detail(n: JNode, n2s: (v: number) => string, st: ReturnType<typeof useS
 }
 
 export default function JourneyDetail() {
+  const { who } = usePhone()
   const { id } = useLocalSearchParams<{ id: string }>()
   const { fmtNumber, fmtRelative, isRTL } = useI18n()
   const st = useSalesT()
@@ -42,18 +47,24 @@ export default function JourneyDetail() {
   const { run, busy } = useRunner(toast)
   const [tab, setTab] = useState<Tab>('map')
   const [es, setEs] = useState<EStatus>('active')
-  const j = useApi<{ journey: Journey }>(id ? `/api/journeys/${id}` : null)
+  const j = useApi<{ journey: Journey; lapsed?: boolean }>(id ? `/api/journeys/${id}` : null)
   const s = useApi<Stats>(id ? `/api/journeys/${id}/stats` : null)
-  const e = useApi<{ enrolments: Enr[] }>(id && tab === 'people' ? `/api/journeys/${id}/enrolments` : null, { query: { status: es } })
+  const [find, setFind] = useState('')
+  const q = useDebounced(find.trim())
+  const e = useApi<People>(id && tab === 'people' ? `/api/journeys/${id}/enrolments` : null, { query: { status: es, q: q || undefined } })
+  const list = useMorePages<People>(`${id}:${es}:${q}`, e.data, last => (!e.loading && last.next_cursor ? api<People>(`/api/journeys/${id}/enrolments`, { query: { status: es, q: q || undefined, cursor: last.next_cursor } }) : null))
+  const people = list.all.flatMap(p => p.enrolments)
   const jr = j.data?.journey
-  const steps = useMemo(() => journeySteps(jr?.draft_graph?.nodes || [], jr?.draft_graph?.edges || []), [jr])
+  // The steps people walk through now; the draft may be ahead of them (older servers send only the draft).
+  const graph = jr?.published_graph || jr?.draft_graph
+  const steps = useMemo(() => journeySteps(graph?.nodes || [], graph?.edges || []), [graph])
   const nodeName = (nid: string | null) => { const n = steps.find(x => x.id === nid)?.node; return n ? n.label || (hasSalesKey(`jn_t_${n.type.replace(/\./g, '_')}`) ? st(`jn_t_${n.type.replace(/\./g, '_')}` as SalesKey) : n.type) : '' }
   const tot = s.data?.totals || {}
   const canEdit = can({ feature: 'allow_journeys', perm: 'journeys', need: 'edit' })
 
   return (
     <AreaScreen title={jr?.name || st('jn_title')} subtitle={jr?.description || undefined} area={st('jn_title')}
-      loading={j.loading && !j.data} error={!j.data ? j.error : null} onRetry={j.reload} refreshing={j.refreshing} onRefresh={() => { j.refresh(); s.refresh(); e.refresh() }}>
+      loading={j.loading && !j.data} error={!j.data ? j.error : null} onRetry={j.reload} refreshing={j.refreshing} onRefresh={() => { list.reset(); j.refresh(); s.refresh(); e.refresh() }}>
       {jr ? (
         <>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -65,6 +76,7 @@ export default function JourneyDetail() {
                 onPress={() => void run('st', () => api(`/api/journeys/${jr.id}/status`, { method: 'POST', body: { status: jr.status === 'active' ? 'paused' : 'active' } }), jr.status === 'active' ? st('jn_paused_ok') : st('jn_resumed'), j.silentReload)} />
             ) : null}
           </View>
+          {j.data?.lapsed ? <Note icon="alert" text={st('jn_lapsed')} /> : null}
           <Grid>
             <Kpi label={st('jn_in_now')} value={fmtNumber((tot.active || 0) + (tot.waiting || 0))} />
             <Kpi label={st('jn_enrolled')} value={fmtNumber(jr.enrolled_total || 0)} />
@@ -74,6 +86,7 @@ export default function JourneyDetail() {
           <Segmented<Tab> value={tab} onChange={setTab} items={[{ key: 'map', label: st('jn_map') }, { key: 'people', label: st('jn_people') }]} />
           {tab === 'map' ? (
             <Card>
+              {jr.published_graph === null && steps.length ? <View style={{ gap: 4, marginBottom: 12, alignItems: 'flex-start' }}><Badge label={st('jn_draft')} /><T size={12.5} color={C.muted}>{st('jn_draft_note')}</T></View> : null}
               {steps.length === 0 ? <T size={13} color={C.muted}>{st('jn_no_steps')}</T> : steps.map((x, i) => {
                 const ns = s.data?.nodes[x.id]
                 const d = detail(x.node, fmtNumber, st)
@@ -106,9 +119,10 @@ export default function JourneyDetail() {
               <View style={{ marginHorizontal: -16 }}>
                 <Chips<EStatus> value={es} onChange={setEs} items={(['active', 'waiting', 'completed', 'converted', 'exited', 'failed'] as EStatus[]).map(k => ({ key: k, label: st(`jn_e_${k}` as SalesKey), count: tot[k] || undefined }))} />
               </View>
+              <SearchBox value={find} onChange={setFind} placeholder={st('jn_search')} />
               <Card padded={false}>
-                {(e.data?.enrolments || []).length === 0 ? <T size={13} color={C.muted} style={{ padding: 14 }}>{e.loading ? '…' : st('jn_no_people')}</T> : e.data!.enrolments.map((x, i) => {
-                  const name = x.contact_name || (x.phone ? `+${x.phone}` : '—')
+                {people.length === 0 ? <T size={13} color={C.muted} style={{ padding: 14 }}>{e.loading ? '…' : st('jn_no_people')}</T> : people.map((x, i) => {
+                  const name = who(x.contact_name, x.phone)
                   return (
                     <Pressable key={x.id} accessibilityRole="button" accessibilityLabel={name} disabled={!x.contact_id}
                       onPress={() => x.contact_id && router.push({ pathname: '/contact/[id]', params: { id: x.contact_id } })}
@@ -122,6 +136,7 @@ export default function JourneyDetail() {
                   )
                 })}
               </Card>
+              {list.all[list.all.length - 1]?.next_cursor ? <MoreButton onPress={() => void list.loadMore()} loading={list.loading} /> : null}
             </>
           )}
         </>

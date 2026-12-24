@@ -31,6 +31,8 @@ export interface MessageRow {
   /** Recipient of an outbound message (messages.to_phone, 009); dropped by the fallback insert. */
   to_phone?: string | null
   meta?: Record<string, unknown>
+  /** When it was written, for a message that arrived late (default: now). */
+  created_at?: string
   /** Unified inbox (lib/channels, migration 250): set only for non-WhatsApp messages. */
   channel?: string
   channel_account_id?: string | null
@@ -83,6 +85,7 @@ export async function insertMessage(row: MessageRow): Promise<{ id: string; erro
     media_filename: row.media_filename ?? null,
     ...(row.campaign_id ? { campaign_id: row.campaign_id } : {}),
     ...(row.to_phone ? { to_phone: row.to_phone } : {}),
+    ...(row.created_at ? { created_at: row.created_at } : {}),
     ...(row.meta ? { meta: row.meta } : {}),
     ...(row.channel && row.channel !== 'whatsapp' ? { channel: row.channel, channel_account_id: row.channel_account_id ?? null } : {}),
   }
@@ -114,6 +117,7 @@ export async function insertMessage(row: MessageRow): Promise<{ id: string; erro
       status:        row.status,
       media_url:     row.media_url ?? null,
       ...(row.campaign_id ? { campaign_id: row.campaign_id } : {}),
+      ...(row.created_at ? { created_at: row.created_at } : {}),
       ...(row.meta ? { meta: row.meta } : {}),
       ...(row.channel && row.channel !== 'whatsapp' ? { channel: row.channel, channel_account_id: row.channel_account_id ?? null } : {}),
     }

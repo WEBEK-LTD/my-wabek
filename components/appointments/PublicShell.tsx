@@ -1,24 +1,21 @@
 // Standalone branded frame for the public CRM scheduling pages (booking,
 // manage, queue, events). Accent colour = the account's brand_color.
-import React, { useMemo } from 'react'
+import { symbolOrder } from '@/lib/symbol-order'
+import React, { useEffect, useMemo } from 'react'
 import Head from 'next/head'
 import { ExclamationTriangleIcon, LinkSlashIcon, ArrowPathIcon } from '@heroicons/react/24/outline'
 import { Button, Card, Skeleton, cn } from '@/components/ui'
 import { useT, localeFor } from '@/lib/i18n-local'
-import { LANGUAGES, setStoredLang, whenLangLoaded } from '@/lib/i18n'
+import { LANGUAGES, isLangChosen, isLangCode, rememberLangChosen, setStoredLang, whenLangLoaded } from '@/lib/i18n'
 import messages from '@/locales/public/appointments'
+import { inkOn } from '@/lib/portal/core'
 
 export interface PublicBusiness { name?: string | null; logo_url?: string | null; brand_color?: string | null; timezone?: string | null }
 
 const HEX = /^#[0-9a-fA-F]{6}$/
 
 /** Dark or white text on a hex background (WCAG relative luminance). */
-export function onColor(hex: string): string {
-  if (!HEX.test(hex)) return '#04282C'
-  const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
-  const L = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
-  return L > 0.36 ? '#04282C' : '#FFFFFF'
-}
+export const onColor = inkOn
 
 export function accentVars(color?: string | null): React.CSSProperties {
   const c = color && HEX.test(color) ? color : '#12B5BE'
@@ -70,10 +67,10 @@ export function usePublicFormat(tz?: string | null) {
     const wd = (o: Intl.DateTimeFormatOptions) => { try { return new Intl.DateTimeFormat(locale, { ...o, timeZone: 'UTC' }) } catch { return new Intl.DateTimeFormat('en-GB', { ...o, timeZone: 'UTC' }) } }
     const keyWeekday = wd({ weekday: 'short' })
     const keyDayNum = wd({ day: 'numeric' })
-    const keyMonth = wd({ month: 'short' })
+    const keyRange = wd({ day: 'numeric', month: 'long' })
     const keyLong = wd({ weekday: 'long', day: 'numeric', month: 'long' })
     const money = (amount: number, currency?: string | null) => {
-      try { return new Intl.NumberFormat(locale, { style: 'currency', currency: currency || 'USD' }).format(amount) } catch { return `${amount} ${currency || ''}`.trim() }
+      try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency: currency || 'USD' }).format(amount)) } catch { return `${amount} ${currency || ''}`.trim() }
     }
     const asDate = (k: string) => new Date(k + 'T12:00:00Z')
     return {
@@ -82,9 +79,11 @@ export function usePublicFormat(tz?: string | null) {
       full: (v: string | number | Date) => full.format(new Date(v)),
       /** "YYYY-MM-DD" of an instant in the business time zone. */
       dayKey: (v: string | number | Date) => dayKeyFmt.format(new Date(v)),
-      keyWeekday: (k: string) => keyWeekday.format(asDate(k)),
+      /** Short day name for a narrow column; Arabic has no shorter form than the name without its article. */
+      keyWeekday: (k: string) => { const n = keyWeekday.format(asDate(k)); return lang === 'ar' ? n.replace(/^ال/, '') : n },
       keyDayNum: (k: string) => keyDayNum.format(asDate(k)),
-      keyMonth: (k: string) => keyMonth.format(asDate(k)),
+      /** "23 – 29 December" */
+      keyRange: (a: string, b: string) => { try { return keyRange.formatRange(asDate(a), asDate(b)) } catch { return `${keyRange.format(asDate(a))} – ${keyRange.format(asDate(b))}` } },
       keyLong: (k: string) => keyLong.format(asDate(k)),
       money,
       number: (n: number) => new Intl.NumberFormat(locale).format(n),
@@ -116,16 +115,34 @@ export function usePublicError() {
   }
 }
 
+/** The server refused the phone number (the message then belongs at the field). */
+export function isPhoneError(e: unknown): boolean {
+  const d = (e as { response?: { data?: { code?: string; fields?: string[] } } })?.response?.data
+  return d?.code === 'invalid_phone' || !!d?.fields?.includes('phone')
+}
+
+/** The visitor's own ticket, remembered on this device only. */
+export const ownTicket = {
+  get(key: string): string | null { try { return window.localStorage.getItem(`wabek:${key}`) } catch { return null } },
+  set(key: string, value: string) { try { window.localStorage.setItem(`wabek:${key}`, value) } catch { /* private mode */ } },
+  forget(key: string) { try { window.localStorage.removeItem(`wabek:${key}`) } catch { /* private mode */ } },
+}
+
 export const httpStatus = (e: unknown) => (e as { response?: { status?: number } })?.response?.status
+
+const switchLang = (code: string) => whenLangLoaded(code, () => {
+  setStoredLang(code)
+  window.dispatchEvent(new CustomEvent('langchange', { detail: code }))
+})
+
+/** The language the page's record is in (order, courier), until the visitor picks one. */
+export function useRecordLang(code: string | null | undefined) {
+  useEffect(() => { if (code && isLangCode(code) && !isLangChosen()) switchLang(code) }, [code])
+}
 
 function LanguageSwitch() {
   const { t, lang } = useT(messages)
-  const change = (code: string) => {
-    whenLangLoaded(code, () => {
-      setStoredLang(code)
-      window.dispatchEvent(new CustomEvent('langchange', { detail: code }))
-    })
-  }
+  const change = (code: string) => { rememberLangChosen(); switchLang(code) }
   return (
     <label className="relative inline-flex items-center">
       <span className="sr-only">{t('language')}</span>
@@ -162,7 +179,7 @@ export function PublicShell({ business, title, children, wide }: { business?: Pu
                 {name.trim().charAt(0).toUpperCase()}
               </span>
             ) : null}
-            <span className="truncate text-[15px] font-semibold text-ink">{name}</span>
+            <span className="truncate text-[15px] font-semibold text-ink" dir="auto">{name}</span>
           </div>
           <LanguageSwitch />
         </div>
@@ -224,11 +241,12 @@ export function SlotPicker({ days, loading, selectedDay, onSelectDay, selected, 
   const arrow = 'flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-line bg-surface text-ink transition hover:border-line-strong disabled:opacity-40'
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-3">
         <button type="button" className={arrow} onClick={onPrev} disabled={!canPrev || loading} aria-label={t('prev_week')}>
-          <span aria-hidden="true" className="rtl:rotate-180">‹</span>
+          <span aria-hidden="true">‹</span>
         </button>
-        <div className="grid flex-1 grid-cols-7 gap-1.5">
+        <p className="min-w-0 flex-1 text-center text-sm font-semibold text-ink">{days.length ? f.keyRange(days[0].date, days[days.length - 1].date) : ''}</p>
+        <div className="order-last grid w-full grid-cols-7 gap-1 sm:gap-1.5">
           {loading && !days.length ? Array.from({ length: 7 }, (_, i) => <Skeleton key={i} className="h-[68px] w-full rounded-xl" />) : days.map(d => {
             const active = d.date === selectedDay
             const has = d.slots.length > 0
@@ -236,21 +254,20 @@ export function SlotPicker({ days, loading, selectedDay, onSelectDay, selected, 
               <button
                 key={d.date} type="button" onClick={() => onSelectDay(d.date)} aria-pressed={active}
                 className={cn(
-                  'flex min-w-0 flex-col items-center gap-0.5 rounded-xl border px-0.5 py-2 text-center transition',
+                  'flex min-w-0 flex-col items-center gap-0.5 rounded-xl border px-0 py-2 text-center transition',
                   active ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)] shadow-card' : 'border-line bg-surface hover:border-line-strong',
                   !has && !active && 'opacity-50',
                 )}
               >
-                <span className={cn('truncate text-[11px] font-medium uppercase', active ? '' : 'text-muted')}>{f.keyWeekday(d.date)}</span>
+                <span className={cn('max-w-full truncate text-[10px] font-medium uppercase sm:text-[11px]', active ? '' : 'text-muted')}>{f.keyWeekday(d.date)}</span>
                 <span className="text-lg font-bold leading-none tabular-nums">{f.keyDayNum(d.date)}</span>
-                <span className={cn('truncate text-[10px]', active ? '' : 'text-muted')}>{f.keyMonth(d.date)}</span>
                 <span aria-hidden="true" className={cn('mt-0.5 h-1.5 w-1.5 rounded-full', has ? (active ? 'bg-[var(--on-accent)]' : 'bg-[var(--accent)]') : 'bg-transparent')} />
               </button>
             )
           })}
         </div>
         <button type="button" className={arrow} onClick={onNext} disabled={loading} aria-label={t('next_week')}>
-          <span aria-hidden="true" className="rtl:rotate-180">›</span>
+          <span aria-hidden="true">›</span>
         </button>
       </div>
       {day && <p className="text-sm font-semibold text-ink">{f.keyLong(day.date)}</p>}

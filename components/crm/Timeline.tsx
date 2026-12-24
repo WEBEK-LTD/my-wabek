@@ -2,7 +2,7 @@
 // stage changes, deals, merges) with type filters and "show older".
 import React, { useMemo, useState } from 'react'
 import Link from 'next/link'
-import { useInfiniteQuery } from 'react-query'
+import { useInfiniteQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import {
   ArrowDownLeftIcon, ArrowUpRightIcon, ArrowsRightLeftIcon, BriefcaseIcon, CheckCircleIcon, CursorArrowRaysIcon, FlagIcon,
@@ -12,8 +12,8 @@ import { Badge, Button, EmptyState, Skeleton, Tabs, cn } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
 import { useT } from '@/lib/i18n-local'
 import dict from '@/locales/dashboard/crm/profile'
-import { NoteCard } from './Notes'
-import { PriorityBadge, crmErrorText, useCrmT, type CrmKey, type Person } from './shared'
+import { NoteCard, notesChanged } from './Notes'
+import { PriorityBadge, StageBadge, crmErrorText, useCrmT, type Person } from './shared'
 
 type Key = keyof typeof dict.en
 
@@ -57,6 +57,7 @@ export function Timeline({ contactId, people, me, canEdit, isManager, hasDeals }
 }) {
   const { t, fmtDate, fmtTime, fmtDateTime } = useT(dict)
   const { t: tc } = useCrmT()
+  const qc = useQueryClient()
   const [filter, setFilter] = useState<Filter>('all')
   const q = useInfiniteQuery<{ events: TimelineEvent[]; next_before: string | null; hidden: { messages: boolean } }>(
     ['crm-timeline', contactId, filter],
@@ -113,7 +114,7 @@ export function Timeline({ contactId, people, me, canEdit, isManager, hasDeals }
       case 'note':
         return e.note ? (
           <NoteCard note={{ ...e.note, created_at: e.at }} people={people} me={me} canEdit={canEdit} isManager={isManager}
-            onChanged={() => q.refetch()} />
+            onChanged={() => notesChanged(qc, contactId)} />
         ) : null
       case 'task':
       case 'task_done':
@@ -130,15 +131,15 @@ export function Timeline({ contactId, people, me, canEdit, isManager, hasDeals }
         title = t('ev_lifecycle')
         body = e.lifecycle ? (
           <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm">
-            {e.lifecycle.from && <Badge tone="neutral" size="sm">{tc(`stage_${e.lifecycle.from}` as CrmKey)}</Badge>}
+            {e.lifecycle.from && <StageBadge stage={e.lifecycle.from} size="sm" />}
             {e.lifecycle.from && <span className="text-muted rtl:-scale-x-100" aria-hidden="true">→</span>}
-            <Badge tone="violet" size="sm">{tc(`stage_${e.lifecycle.to}` as CrmKey)}</Badge>
+            <StageBadge stage={e.lifecycle.to} size="sm" />
             <span className="text-xs text-muted">· {t(`reason_${e.lifecycle.reason}` as Key)}{e.lifecycle.by ? ` · ${t('history_by', { name: e.lifecycle.by })}` : ''}</span>
           </p>
         ) : null
         break
       case 'merge':
-        title = t('ev_merge', { name: e.merged?.name || (e.merged?.phone ? `+${e.merged.phone}` : '—') })
+        title = t('ev_merge', { name: `\u2068${e.merged?.name || (e.merged?.phone ? `+${e.merged.phone}` : '—')}\u2069` })
         body = e.merged?.by ? <p className="mt-0.5 text-xs text-muted">{t('history_by', { name: e.merged.by })}</p> : null
         break
       case 'deal':

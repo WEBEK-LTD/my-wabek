@@ -26,6 +26,7 @@ test('WABEK and gateway codes, any case', () => {
   assert.equal(failureReason('OPTED_OUT'), 'opted_out')
   assert.equal(failureReason('blocked'), 'blocked_contact')
   assert.equal(failureReason('budget_cap'), 'budget_cap')
+  assert.equal(failureReason('account_suspended'), 'account_suspended')
   assert.equal(failureReason('NO_INSTANCE'), 'no_instance')
   assert.equal(failureReason('MISSING_TO'), 'validation')
   assert.equal(failureReason('invalid_phone'), 'invalid_recipient')
@@ -40,6 +41,9 @@ test('WhatsApp Web errors: classified from the bridge message', () => {
   assert.equal(waWebErrorCode('[wa-web] POST /instance/x/send failed (400): Instance not connected'), 'wa_web_disconnected')
   assert.equal(waWebErrorCode('Instance not found and restore failed: No saved credentials'), 'wa_web_disconnected')
   assert.equal(waWebErrorCode('WA Web server unreachable: fetch failed'), 'wa_web_unreachable')
+  assert.equal(waWebErrorCode('[wa-web] POST /instance/x/send failed (502): Server error 502'), 'wa_web_unreachable')
+  assert.equal(waWebErrorCode('WA Web server did not answer'), 'wa_web_timeout')
+  assert.equal(waWebErrorCode('Instance not found and restore failed: WA Web server did not answer'), 'wa_web_disconnected')
   assert.equal(waWebErrorCode('rate-overlimit'), 'wa_web_rate_limit')
   assert.equal(waWebErrorCode('The number is not on WhatsApp'), 'wa_web_not_on_whatsapp')
   assert.equal(waWebErrorCode('boom'), 'wa_web_failed')
@@ -47,6 +51,7 @@ test('WhatsApp Web errors: classified from the bridge message', () => {
   assert.equal(failureReason('wa_web_rate_limit'), 'rate_limit')
   assert.equal(failureReason('wa_web_not_on_whatsapp'), 'not_on_whatsapp')
   assert.equal(failureReason('wa_web_failed'), 'unknown')
+  assert.equal(failureReason('wa_web_timeout'), 'not_confirmed')
 })
 
 test('message text is used when the code is missing or unknown', () => {

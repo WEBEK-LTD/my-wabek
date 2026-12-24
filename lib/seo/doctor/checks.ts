@@ -488,6 +488,30 @@ export function settingsIssues(ctx: SiteContext): DoctorIssue[] {
   return out
 }
 
+const SETTING_CHECKS = new Set(['settings_corrupted', 'org_name_missing', 'org_legal_missing', 'org_email_missing', 'org_logo_missing', 'og_default_broken', 'title_template_invalid', 'stale_default', 'lang_defaults_missing', 'tracked_keywords'])
+
+/**
+ * The fix of a scanned issue as it is needed now, or null when the settings
+ * changed since the scan: a fix of an old scan must not empty the share image
+ * or fill a field that somebody has set in the meantime.
+ */
+export function currentFix(issue: DoctorIssue, settings: DoctorSettings): FixSpec | null {
+  if (!issue.fix || !issue.safe) return null
+  if (SETTING_CHECKS.has(issue.check)) {
+    const now = settingsIssues({ settings } as SiteContext).find(i => i.id === issue.id)
+    return now?.safe && now.fix ? now.fix : null
+  }
+  if (issue.fix.type === 'set_seo_field' && issue.fix.field === 'og_image') {
+    const og = str(repairSettingsObject(settings.seo).value.og_image)
+    return og && String(issue.params?.url || '').endsWith(og) ? issue.fix : null
+  }
+  if (issue.fix.type === 'add_redirect') {
+    const from = issue.fix.from
+    return (settingsArray(settings.redirects) as { from?: unknown }[]).some(r => r?.from === from) ? null : issue.fix
+  }
+  return issue.fix
+}
+
 /* ── all together ── */
 
 export function runChecks(ctx: SiteContext): DoctorIssue[] {

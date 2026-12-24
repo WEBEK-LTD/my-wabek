@@ -12,8 +12,11 @@ import {
   AreaChart, Badge, Button, Card, CardHeader, DataTable, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, StatCard, Tabs, cn,
 } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
-import { LockedCard, NotReadyCard, RangeTabs, errorCode, errorText, rangeDates, useMoney, type RangeId } from '@/components/crm-qw/Shared'
+import { LockedCard, MoneyTotals, NotReadyCard, RangeTabs, errorCode, errorText, useMoney, type RangeId } from '@/components/crm-qw/Shared'
+import type { Money } from '@/lib/crm-qw/logic'
+import { CurrencyField } from '@/components/CurrencyField'
 import { useT } from '@/lib/i18n-local'
+import currencyText from '@/locales/dashboard/currency'
 import messages from '@/locales/dashboard/crm-quick-wins/ads'
 import common from '@/locales/dashboard/crm-quick-wins/common'
 
@@ -21,7 +24,7 @@ type M = typeof messages.en
 
 interface Row {
   key: string; kind: 'ad' | 'post' | 'link' | 'campaign' | 'channel'; label: string; sub: string | null; channel?: string | null
-  leads: number; conversions: number; revenue: number; cost: number
+  leads: number; conversions: number; revenueTotals: Money[]; costTotals: Money[]
   conversionRate: number | null; cpl: number | null; cpa: number | null; roas: number | null; roi: number | null
 }
 interface Report {
@@ -29,7 +32,7 @@ interface Report {
   totals: Row; rows: Row[]; daily: { date: string; ads: number; links: number }[]; unattributedLeads: number
   meta: { ad_account_id: string; has_token: boolean }; settings: { currency: string; conversion: 'confirmed_or_paid' | 'paid' }
 }
-interface Cost { id: string; source_key: string; period_start: string; period_end: string; amount: number; currency: string | null; origin: string; note: string | null }
+interface Cost { id: string; source_key: string; period_start: string; period_end: string; amount: number; currency: string | null; origin: string; note: string | null; label: string | null }
 
 const KIND_ICON = { ad: MegaphoneIcon, post: PresentationChartLineIcon, link: LinkIcon, campaign: ChartBarIcon, channel: CursorArrowRaysIcon }
 
@@ -50,7 +53,7 @@ function CostModal({ open, onClose, currency, from, to }: { open: boolean; onClo
   const { t } = useT(messages)
   const { t: tc } = useT(common)
   const qc = useQueryClient()
-  const { data } = useQuery<{ ads: { ad_id: string; ad_name: string | null; campaign_id: string | null; campaign_name: string | null }[]; links: { id: string; name: string }[] }>('crm-ad-costs-sources', () => axios.get('/api/crm/ads/costs').then(r => r.data), { enabled: open })
+  const { data } = useQuery<{ ads: { ad_id: string; ad_name: string | null; campaign_id: string | null; campaign_name: string | null }[]; links: { id: string; name: string }[] }>('crm-ad-costs-sources', () => axios.get('/api/crm/ads/costs?sources=1').then(r => r.data), { enabled: open })
   const [type, setType] = useState<'ad' | 'campaign' | 'link'>('ad')
   const [f, setF] = useState({ ad_id: '', ad_name: '', campaign_id: '', link_id: '', from, to, amount: '', currency, note: '' })
   React.useEffect(() => { if (open) setF(s => ({ ...s, from, to, currency: s.currency || currency })) }, [open, from, to, currency])
@@ -89,7 +92,7 @@ function CostModal({ open, onClose, currency, from, to }: { open: boolean; onClo
         </div>
         <div className="grid grid-cols-[1fr_110px] gap-3">
           <Field label={t('f_amount')} required><Input type="number" dir="ltr" min={0} step="0.01" value={f.amount} onChange={e => setF(s => ({ ...s, amount: e.target.value }))} /></Field>
-          <Field label={t('f_currency')}><Input dir="ltr" maxLength={3} placeholder="USD" value={f.currency} onChange={e => setF(s => ({ ...s, currency: e.target.value.toUpperCase() }))} /></Field>
+          <CurrencyField label={t('f_currency')} placeholder="USD" value={f.currency} onChange={v => setF(s => ({ ...s, currency: v }))} />
         </div>
         <Field label={t('f_note')}><Input value={f.note} maxLength={300} onChange={e => setF(s => ({ ...s, note: e.target.value }))} /></Field>
       </form>
@@ -99,7 +102,7 @@ function CostModal({ open, onClose, currency, from, to }: { open: boolean; onClo
 
 /* ── Meta connection ──────────────────────────────────────────────────────── */
 
-function MetaModal({ open, onClose, report, from, to, canEdit }: { open: boolean; onClose: () => void; report?: Report; from: string; to: string; canEdit: boolean }) {
+function MetaModal({ open, onClose, report, days, canEdit }: { open: boolean; onClose: () => void; report?: Report; days: RangeId; canEdit: boolean }) {
   const { t } = useT(messages)
   const { t: tc } = useT(common)
   const money = useMoney()
@@ -111,12 +114,13 @@ function MetaModal({ open, onClose, report, from, to, canEdit }: { open: boolean
   React.useEffect(() => {
     if (open && report) { setAccount(report.meta?.ad_account_id || ''); setToken(''); setConversion(report.settings?.conversion || 'confirmed_or_paid'); setCurrency(report.settings?.currency || '') }
   }, [open, report])
-  const errMap = { meta_token_invalid: t('err_meta_token'), meta_account_invalid: t('err_meta_account'), meta_not_connected: t('err_meta_not_connected') }
+  const { t: tCur } = useT(currencyText)
+  const errMap = { meta_token_invalid: t('err_meta_token'), meta_account_invalid: t('err_meta_account'), meta_not_connected: t('err_meta_not_connected'), invalid_currency: tCur('invalid') }
   const save = useMutation((clear?: boolean) => axios.put('/api/crm/settings', { section: 'ads', settings: { conversion, currency }, meta: clear ? { clear: true } : { ad_account_id: account, token } }), {
     onSuccess: () => { qc.invalidateQueries('crm-ads-report'); setToken(''); toast.success(tc('saved')) },
     onError: (e: unknown) => void toast.error(errorText(e, errMap, tc('save_failed'))),
   })
-  const sync = useMutation(() => axios.post('/api/crm/ads/meta-sync', { from, to }), {
+  const sync = useMutation(() => axios.post('/api/crm/ads/meta-sync', { days: Number(days) }), {
     onSuccess: (r) => { qc.invalidateQueries('crm-ads-report'); qc.invalidateQueries('crm-ad-costs'); toast.success(t('meta_synced', { ads: r.data.ads, spend: money(r.data.spend, r.data.currency) })) },
     onError: (e: unknown) => void toast.error(errorText(e, errMap, tc('action_failed'))),
   })
@@ -138,7 +142,7 @@ function MetaModal({ open, onClose, report, from, to, canEdit }: { open: boolean
         <Field label={t('meta_token')} hint={report?.meta?.has_token ? t('meta_token_saved') : undefined}><Input dir="ltr" type="password" autoComplete="new-password" value={token} placeholder={report?.meta?.has_token ? '••••••••' : 'EAAG…'} onChange={e => setToken(e.target.value)} /></Field>
         <div className="grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
           <Field label={t('conversion_label')}><Select value={conversion} onChange={e => setConversion(e.target.value as typeof conversion)} options={[{ value: 'confirmed_or_paid', label: t('conv_confirmed_or_paid') }, { value: 'paid', label: t('conv_paid') }]} /></Field>
-          <Field label={t('report_currency')}><Input dir="ltr" maxLength={3} placeholder="USD" value={currency} onChange={e => setCurrency(e.target.value.toUpperCase())} /></Field>
+          <CurrencyField label={t('report_currency')} placeholder="USD" value={currency} onChange={setCurrency} disabled={!canEdit} />
         </div>
       </fieldset>
     </Modal>
@@ -147,12 +151,20 @@ function MetaModal({ open, onClose, report, from, to, canEdit }: { open: boolean
 
 /* ── Spend entries ────────────────────────────────────────────────────────── */
 
-function CostsCard({ canEdit, onAdd, labelFor }: { canEdit: boolean; onAdd: () => void; labelFor: (key: string) => string }) {
-  const { t, fmtDate } = useT(messages)
+function CostsCard({ canEdit, onAdd }: { canEdit: boolean; onAdd: () => void }) {
+  const { t, fmtDate, fmtNumber } = useT(messages)
   const { t: tc } = useT(common)
   const money = useMoney()
   const qc = useQueryClient()
-  const { data, isLoading, isError, refetch } = useQuery<{ costs: Cost[] }>('crm-ad-costs', () => axios.get('/api/crm/ads/costs').then(r => r.data))
+  const [origin, setOrigin] = useState<'all' | 'manual' | 'meta_api'>('all')
+  const [page, setPage] = useState(0)
+  const { data, isLoading, isError, refetch } = useQuery<{ costs: Cost[]; total: number; page: number; pageSize: number }>(['crm-ad-costs', origin, page],
+    () => axios.get('/api/crm/ads/costs', { params: { origin: origin === 'all' ? undefined : origin, page } }).then(r => r.data), { keepPreviousData: true })
+  const pages = data ? Math.ceil(data.total / data.pageSize) : 1
+  const labelFor = (c: Cost) => {
+    const [kind, ...id] = c.source_key.split(':')
+    return c.label || (kind === 'link' ? t('deleted_link') : `${t(`kind_${kind}` as keyof M)} ${id.join(':')}`)
+  }
   const del = useMutation((id: string) => axios.delete(`/api/crm/ads/costs?id=${id}`), {
     onSuccess: () => { qc.invalidateQueries('crm-ad-costs'); qc.invalidateQueries('crm-ads-report'); toast.success(t('cost_deleted')) },
     onError: (e: unknown) => void toast.error(errorText(e, {}, tc('action_failed'))),
@@ -160,16 +172,29 @@ function CostsCard({ canEdit, onAdd, labelFor }: { canEdit: boolean; onAdd: () =
   return (
     <Card padding="none">
       <CardHeader title={t('costs_title')} icon={BanknotesIcon} divider action={canEdit ? <Button size="sm" variant="secondary" icon={PlusIcon} onClick={onAdd}>{t('add_cost')}</Button> : undefined} />
+      <div className="px-5 py-3 sm:px-6">
+        <Tabs variant="pills" size="sm" value={origin} onChange={v => { setOrigin(v as typeof origin); setPage(0) }} aria-label={t('costs_col_origin')}
+          tabs={[{ id: 'all', label: t('origin_all') }, { id: 'manual', label: t('origin_manual') }, { id: 'meta_api', label: t('origin_meta_api') }]} />
+      </div>
       {isError ? <LoadError onRetry={() => refetch()} /> : (
-        <DataTable<Cost> rows={data?.costs?.slice(0, 50)} loading={isLoading} rowKey={c => c.id} minWidth={560} caption={t('costs_title')} dense
-          empty={<EmptyState size="sm" icon={BanknotesIcon} title={t('costs_empty')} description={t('costs_empty_desc')} />}
+        <DataTable<Cost> rows={data?.costs} loading={isLoading} rowKey={c => c.id} minWidth={560} caption={t('costs_title')} dense
+          empty={<EmptyState size="sm" icon={BanknotesIcon} title={t(origin === 'all' ? 'costs_empty' : 'costs_empty_filter')} description={origin === 'all' ? t('costs_empty_desc') : undefined} />}
           columns={[
-            { key: 'src', header: t('costs_col_source'), cell: c => <span className="block max-w-[260px] truncate text-ink">{labelFor(c.source_key)}</span> },
+            { key: 'src', header: t('costs_col_source'), cell: c => <span className="block max-w-[260px] truncate text-ink">{labelFor(c)}</span> },
             { key: 'period', header: t('costs_col_period'), cell: c => <span className="tabular text-[13px] text-muted">{c.period_start === c.period_end ? fmtDate(c.period_start) : `${fmtDate(c.period_start)} – ${fmtDate(c.period_end)}`}</span> },
             { key: 'amount', header: t('costs_col_amount'), align: 'end', cell: c => <span className="tabular font-semibold text-ink">{money(c.amount, c.currency)}</span> },
             { key: 'origin', header: t('costs_col_origin'), hideBelow: 'sm', cell: c => <Badge size="sm" tone={c.origin === 'meta_api' ? 'info' : 'neutral'}>{t(`origin_${c.origin}` as keyof M)}</Badge> },
             ...(canEdit ? [{ key: 'x', header: <span className="sr-only">{tc('delete')}</span>, align: 'end' as const, cell: (c: Cost) => c.origin === 'manual' ? <Button size="icon-sm" variant="ghost" icon={TrashIcon} aria-label={tc('delete')} onClick={() => del.mutate(c.id)} /> : null }] : []),
           ]} />
+      )}
+      {data && pages > 1 && (
+        <div className="flex items-center justify-between gap-3 border-t border-line px-5 py-3 sm:px-6">
+          <p className="text-xs text-muted">{tc('page_of', { page: fmtNumber(data.page + 1), pages: fmtNumber(pages) })}</p>
+          <div className="flex gap-2">
+            <Button size="sm" variant="secondary" disabled={data.page === 0} onClick={() => setPage(data.page - 1)}>{tc('prev')}</Button>
+            <Button size="sm" variant="secondary" disabled={data.page + 1 >= pages} onClick={() => setPage(data.page + 1)}>{tc('next')}</Button>
+          </div>
+        </div>
       )}
     </Card>
   )
@@ -187,18 +212,11 @@ export default function AdsPage() {
   const [group, setGroup] = useState<'source' | 'campaign' | 'channel'>('source')
   const [costOpen, setCostOpen] = useState(false)
   const [metaOpen, setMetaOpen] = useState(false)
-  const { from, to } = rangeDates(range)
-  const { data, isLoading, isError, refetch, error } = useQuery<Report>(['crm-ads-report', from, to, group],
-    () => axios.get('/api/crm/ads/report', { params: { from, to, group } }).then(r => r.data), { keepPreviousData: true, retry: false })
+  const { data, isLoading, isError, refetch, error } = useQuery<Report>(['crm-ads-report', range, group],
+    () => axios.get('/api/crm/ads/report', { params: { days: range, group } }).then(r => r.data), { keepPreviousData: true, retry: false })
   const cur = data?.currency || ''
   const tot = data?.totals
   const labels = useMemo(() => (data?.daily || []).map(d => new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }).format(new Date(`${d.date}T12:00:00`))), [data?.daily, locale])
-  const labelFor = (key: string) => {
-    const r = data?.rows.find(x => x.key === key)
-    if (r) return srcLabel(r)
-    const [kind, ...rest] = key.split(':')
-    return `${t(`kind_${kind}` as keyof M)} ${rest.join(':')}`
-  }
   const notReady = errorCode(error) === 'not_migrated'
   const roiTone = (v: number | null) => (v === null ? 'text-muted' : v >= 0 ? 'text-success' : 'text-danger')
 
@@ -226,9 +244,9 @@ export default function AdsPage() {
             <div className="grid gap-3.5 [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]">
               <StatCard loading={isLoading} icon={UserPlusIcon} label={t('kpi_leads')} value={fmtNumber(tot?.leads ?? 0)} sub={t('kpi_leads_sub')} sparkline={(data?.daily || []).map(d => d.ads + d.links)} />
               <StatCard loading={isLoading} icon={ShoppingCartIcon} label={t('kpi_conversions')} value={fmtNumber(tot?.conversions ?? 0)} sub={tot?.conversionRate !== null && tot ? t('kpi_conversion_rate', { n: fmtNumber(tot.conversionRate) }) : undefined} subTone="success" />
-              <StatCard loading={isLoading} icon={CheckBadgeIcon} label={t('kpi_revenue')} value={money(tot?.revenue ?? 0, cur)} sub={t('kpi_revenue_sub')} />
-              <StatCard loading={isLoading} icon={BanknotesIcon} label={t('kpi_spend')} value={money(tot?.cost ?? 0, cur)} sub={tot?.cpl !== null && tot ? t('kpi_spend_sub', { cpl: money(tot.cpl, cur) }) : t('kpi_spend_none')} />
-              <StatCard loading={isLoading} icon={ChartBarIcon} label={t('kpi_roas')} value={tot?.roas !== null && tot ? `${fmtNumber(tot.roas)}×` : '—'} sub={tot?.roi !== null && tot ? t('kpi_roi', { n: fmtNumber(tot.roi) }) : t('kpi_spend_none')} subTone={tot?.roi !== null && tot ? (tot.roi >= 0 ? 'success' : 'danger') : 'muted'} />
+              <StatCard loading={isLoading} icon={CheckBadgeIcon} label={t('kpi_revenue')} value={<MoneyTotals totals={tot?.revenueTotals} currency={cur} />} sub={t('kpi_revenue_sub')} />
+              <StatCard loading={isLoading} icon={BanknotesIcon} label={t('kpi_spend')} value={<MoneyTotals totals={tot?.costTotals} currency={cur} />} sub={tot && tot.cpl !== null ? t('kpi_spend_sub', { cpl: money(tot.cpl, tot.costTotals[0].currency) }) : tot?.costTotals.length ? undefined : t('kpi_spend_none')} />
+              <StatCard loading={isLoading} icon={ChartBarIcon} label={t('kpi_roas')} value={tot?.roas !== null && tot ? `${fmtNumber(tot.roas)}×` : '—'} sub={tot?.roi !== null && tot ? t('kpi_roi', { n: fmtNumber(tot.roi) }) : tot?.costTotals.length ? t('kpi_roas_mixed') : t('kpi_spend_none')} subTone={tot?.roi !== null && tot ? (tot.roi >= 0 ? 'success' : 'danger') : 'muted'} />
             </div>
 
             <Card>
@@ -261,21 +279,22 @@ export default function AdsPage() {
                   { key: 'leads', header: t('col_leads'), align: 'end', cell: r => <span className="tabular font-semibold text-ink">{fmtNumber(r.leads)}</span> },
                   { key: 'conv', header: t('col_conversions'), align: 'end', cell: r => <span className="tabular text-ink">{fmtNumber(r.conversions)}</span> },
                   { key: 'rate', header: t('col_rate'), align: 'end', hideBelow: 'md', cell: r => <span className="tabular text-muted">{r.conversionRate === null ? '—' : `${fmtNumber(r.conversionRate)}%`}</span> },
-                  { key: 'rev', header: t('col_revenue'), align: 'end', cell: r => <span className="tabular text-ink">{money(r.revenue, cur)}</span> },
-                  { key: 'cost', header: t('col_spend'), align: 'end', cell: r => <span className="tabular text-muted">{r.cost ? money(r.cost, cur) : '—'}</span> },
-                  { key: 'cpl', header: t('col_cpl'), align: 'end', hideBelow: 'lg', cell: r => <span className="tabular text-muted">{r.cpl === null ? '—' : money(r.cpl, cur)}</span> },
+                  { key: 'rev', header: t('col_revenue'), align: 'end', cell: r => <span className="tabular text-ink"><MoneyTotals totals={r.revenueTotals} currency={cur} /></span> },
+                  { key: 'cost', header: t('col_spend'), align: 'end', cell: r => <span className="tabular text-muted">{r.costTotals.length ? <MoneyTotals totals={r.costTotals} currency={cur} /> : '—'}</span> },
+                  { key: 'cpl', header: t('col_cpl'), align: 'end', hideBelow: 'lg', cell: r => <span className="tabular text-muted">{r.cpl === null ? '—' : money(r.cpl, r.costTotals[0].currency)}</span> },
                   { key: 'roas', header: t('col_roas'), align: 'end', hideBelow: 'md', cell: r => <span className="tabular text-ink">{r.roas === null ? '—' : `${fmtNumber(r.roas)}×`}</span> },
                   { key: 'roi', header: t('col_roi'), align: 'end', cell: r => <span className={cn('tabular font-semibold', roiTone(r.roi))}>{r.roi === null ? '—' : `${r.roi > 0 ? '+' : ''}${fmtNumber(r.roi)}%`}</span> },
                 ]} />
+              <p className="border-t border-line px-5 py-3 text-xs text-muted sm:px-6">{t(data?.settings?.conversion === 'paid' ? 'sales_rule_paid' : 'sales_rule')}</p>
               {!!data?.unattributedLeads && <p className="border-t border-line px-5 py-3 text-xs text-muted sm:px-6">{t('unattributed', { n: fmtNumber(data.unattributedLeads) })}</p>}
             </Card>
 
-            <CostsCard canEdit={canEdit} onAdd={() => setCostOpen(true)} labelFor={labelFor} />
+            <CostsCard canEdit={canEdit} onAdd={() => setCostOpen(true)} />
           </>
         )}
       </div>
-      <CostModal open={costOpen} onClose={() => setCostOpen(false)} currency={cur} from={from} to={to} />
-      <MetaModal open={metaOpen} onClose={() => setMetaOpen(false)} report={data} from={from} to={to} canEdit={canEdit} />
+      <CostModal open={costOpen} onClose={() => setCostOpen(false)} currency={cur} from={data?.from || ''} to={data?.to || ''} />
+      <MetaModal open={metaOpen} onClose={() => setMetaOpen(false)} report={data} days={range} canEdit={canEdit} />
     </DashboardLayout>
   )
 }

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { useQuery } from 'react-query'
 import axios from 'axios'
 import { CheckIcon, UsersIcon } from '@heroicons/react/24/outline'
-import { Field, Select, Skeleton, Tabs, cn } from '@/components/ui'
+import { Field, SearchInput, Select, Skeleton, Tabs, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/channels/email-editor'
 import listMessages from '@/locales/dashboard/channels/email-marketing'
@@ -24,6 +24,8 @@ export interface AudienceOptions {
 export const useAudienceOptions = () =>
   useQuery<AudienceOptions>('email-mkt-audience', () => axios.get('/api/email-marketing/audience').then(r => r.data), { staleTime: 60000 })
 
+/** More than this many: the others by search. */
+const SHOWN_TAGS = 40
 const TYPES: AudienceType[] = ['all', 'segment', 'tags', 'lifecycle', 'rfm']
 
 function Chip({ on, onClick, children, disabled }: { on: boolean; onClick: () => void; children: React.ReactNode; disabled?: boolean }) {
@@ -60,6 +62,13 @@ export function AudiencePicker({ value, onChange, disabled, onCount }: { value: 
 
   const toggle = (list: string[] | undefined, v: string) => (list || []).includes(v) ? (list || []).filter(x => x !== v) : [...(list || []), v]
   const o = opts.data
+  // The tags that are chosen first, whatever their place in the list; the rest by search.
+  const [find, setFind] = useState('')
+  const chosen = value.tags || []
+  const others = (o?.tags || []).filter(x => !chosen.includes(x.tag))
+  const found = others.filter(x => x.tag.toLowerCase().includes(find.trim().toLowerCase()))
+  const tags = [...chosen.map(tag => ({ tag, count: o?.tags.find(x => x.tag === tag)?.count ?? null })), ...found.slice(0, SHOWN_TAGS)]
+  const segmentGone = value.type === 'segment' && !!value.segment_id && !!o && !o.segments.some(s => s.id === value.segment_id)
 
   return (
     <div className="flex flex-col gap-4">
@@ -72,25 +81,28 @@ export function AudiencePicker({ value, onChange, disabled, onCount }: { value: 
       {opts.isLoading && value.type !== 'all' ? <Skeleton lines={2} /> : (
         <>
           {value.type === 'segment' && (o?.segments.length ? (
-            <Field label={t('aud_segment')}>
-              <Select value={value.segment_id || ''} disabled={disabled} placeholder={t('aud_pick_segment')}
+            <Field label={t('aud_segment')} error={segmentGone ? t('aud_segment_gone') : undefined}>
+              <Select value={segmentGone ? '' : value.segment_id || ''} disabled={disabled} placeholder={t('aud_pick_segment')}
                 onChange={e => onChange({ type: 'segment', segment_id: e.target.value || undefined })}
                 options={o.segments.map(s => ({ value: s.id, label: s.name }))} />
             </Field>
           ) : <p className="text-sm text-muted">{t('aud_no_segments')}</p>)}
 
-          {value.type === 'tags' && (o?.tags.length ? (
+          {value.type === 'tags' && (o?.tags.length || chosen.length ? (
             <div className="flex flex-col gap-3">
               <Tabs size="sm" variant="segmented" value={value.tag_operator || 'any'} aria-label={t('aud_tags')}
                 onChange={v => !disabled && onChange({ ...value, tag_operator: v === 'all' ? 'all' : 'any' })}
                 tabs={[{ id: 'any', label: t('aud_tag_any') }, { id: 'all', label: t('aud_tag_all') }]} />
+              {others.length > SHOWN_TAGS && <SearchInput value={find} onChange={setFind} placeholder={t('aud_tag_search')} aria-label={t('aud_tag_search')} className="sm:max-w-xs" />}
               <div className="flex flex-wrap gap-2">
-                {o.tags.map(x => (
+                {tags.map(x => (
                   <Chip key={x.tag} disabled={disabled} on={(value.tags || []).includes(x.tag)} onClick={() => onChange({ ...value, tags: toggle(value.tags, x.tag) })}>
-                    <bdi>{x.tag}</bdi><span className="text-xs text-muted">{fmtNumber(x.count)}</span>
+                    <bdi>{x.tag}</bdi>{x.count !== null && <span className="text-xs text-muted">{fmtNumber(x.count)}</span>}
                   </Chip>
                 ))}
               </div>
+              {found.length > SHOWN_TAGS && <p className="text-xs text-muted">{t('aud_tag_more', { n: fmtNumber(found.length - SHOWN_TAGS) })}</p>}
+              {find.trim() && !found.length && <p className="text-xs text-muted">{t('aud_tag_none')}</p>}
             </div>
           ) : <p className="text-sm text-muted">{t('aud_no_tags')}</p>)}
 
@@ -125,7 +137,7 @@ export function AudiencePicker({ value, onChange, disabled, onCount }: { value: 
             {!audienceComplete(value) ? t('aud_incomplete') : counting && !count ? t('aud_counting') : count ? (count.n ? t('aud_count', { n: fmtNumber(count.n) }) : t('aud_count_none')) : '—'}
           </p>
           {count && count.sample.length > 0 && (
-            <p className="mt-0.5 truncate text-xs text-muted">{t('aud_sample', { list: count.sample.map(s => s.name || s.email).join(', ') })}</p>
+            <p className="mt-0.5 truncate text-xs text-muted">{t('aud_sample', { list: count.sample.map(s => `\u2068${s.name || s.email}\u2069`).join(', ') })}</p>
           )}
         </div>
       </div>

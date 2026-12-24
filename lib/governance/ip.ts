@@ -87,7 +87,7 @@ export function ipInList(ip: string, list: readonly string[]): boolean {
  * Cleans a posted allow-list: trims, drops duplicates, rejects invalid
  * entries. Returns the entries or the first invalid one.
  */
-export function normalizeAllowlist(input: unknown): { ok: true; list: string[] } | { ok: false; invalid: string } {
+export function normalizeAllowlist(input: unknown): { ok: true; list: string[] } | { ok: false; invalid: string; tooMany?: true } {
   const arr = Array.isArray(input) ? input : typeof input === 'string' ? input.split(/[\s,;]+/) : []
   const seen = new Set<string>()
   const list: string[] = []
@@ -99,7 +99,7 @@ export function normalizeAllowlist(input: unknown): { ok: true; list: string[] }
     seen.add(s)
     list.push(s)
   }
-  if (list.length > MAX_ALLOWLIST_ENTRIES) return { ok: false, invalid: list[MAX_ALLOWLIST_ENTRIES] }
+  if (list.length > MAX_ALLOWLIST_ENTRIES) return { ok: false, invalid: '', tooMany: true }
   return { ok: true, list }
 }
 

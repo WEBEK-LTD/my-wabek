@@ -96,6 +96,10 @@ async function runTest(provider: PlatformProviderId): Promise<TestResult> {
       const j = await safeJson(r)
       return r.ok && j?.ok ? { ok: true, code: 'service_ok' } : { ok: false, code: `http_${r.status}` }
     }
+    case 'google_play': {
+      const { testGooglePlayAccess } = await import('@/lib/store-iap/google-play-api')
+      return testGooglePlayAccess()
+    }
     default:
       return { ok: false, code: 'no_test' }
   }

@@ -8,7 +8,7 @@ slug: guides/google-sheets
 
 # Google Sheets sync
 
-Keep a spreadsheet up to date with your **contacts**, **deals** or **orders**. Each sync writes one tab: a header row, then one row per record (up to 20 000), replacing what was there. Your other tabs are never touched.
+Keep a spreadsheet up to date with your **contacts**, **deals** or **orders**. Each sync writes one tab: a header row, then one row per record (the newest 20,000, oldest first), replacing what was there. Your other tabs are never touched.
 
 > **Note:** Google Sheets sync is available on the **Pro** (5 syncs) and **Business** (unlimited) plans. Open it from **Integrations → Zapier, Make & Sheets**.
 
@@ -23,7 +23,7 @@ Keys and tokens are stored encrypted and are never shown again. *Disconnect* del
 
 ## Create a sync
 
-*New sync* → name, data (contacts, deals or orders), the spreadsheet's link, the tab name (created if missing) and the schedule (**every hour** or **every day**). WABEK checks that it can open the spreadsheet before saving. *Run now* exports immediately.
+*New sync* → name, data (contacts, deals or orders), the spreadsheet's link, the tab name (created if missing) and the schedule (**every hour** or **every day**). WABEK checks that it can open the spreadsheet before saving. *Run now* exports immediately. Hourly syncs run shortly after each full hour; a daily sync keeps its hour, also after you ran it by hand.
 
 | Data | Columns |
 |---|---|

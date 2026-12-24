@@ -1,5 +1,4 @@
 import React, { useEffect } from 'react'
-import axios from 'axios'
 import Head from 'next/head'
 import Link from 'next/link'
 import {
@@ -9,8 +8,7 @@ import { Logo } from '@/components/ui'
 import { cn } from '@/components/ui/utils'
 import { LanguageMenu, ThemeToggle } from '@/components/layout/AppShell'
 import { useWhiteLabel } from '@/hooks/useWhiteLabel'
-import { useAuthStore } from '@/lib/store'
-import { setStoredLang, whenLangLoaded } from '@/lib/i18n'
+import { changeLanguage } from '@/lib/change-language'
 import { useTranslation } from '@/hooks/useTranslation'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/auth'
@@ -39,22 +37,6 @@ export function AuthLayout({ title, children, width = 'sm' }: AuthLayoutProps) {
   const { t: tShell } = useTranslation()
   const { brandName, customLogo } = useWhiteLabel()
   const brand = brandName || 'WABEK'
-
-  // A signed-in visitor's profile language wins over the device choice, so
-  // the switcher updates the profile too (same as the dashboard switcher).
-  const user = useAuthStore(s => s.user)
-  const setUser = useAuthStore(s => s.setUser)
-  const changeLang = (code: string) => {
-    // Switch once the dictionary is loaded (right away when it already is).
-    whenLangLoaded(code, () => {
-      setStoredLang(code)
-      window.dispatchEvent(new CustomEvent('langchange', { detail: code }))
-      if (user) {
-        setUser({ ...user, language: code })
-        axios.put('/api/settings/profile', { language: code }).catch(() => {})
-      }
-    })
-  }
 
   // Keep <html lang/dir> on the effective language (profile → device).
   useEffect(() => {
@@ -112,7 +94,7 @@ export function AuthLayout({ title, children, width = 'sm' }: AuthLayoutProps) {
               <Logo href="/" size={34} src={customLogo} name={brandName} />
             </div>
             <div className="flex items-center gap-1">
-              <LanguageMenu t={tShell} lang={lang} onChange={changeLang} />
+              <LanguageMenu t={tShell} lang={lang} onChange={c => changeLanguage(c)} />
               <ThemeToggle t={tShell} />
             </div>
           </div>

@@ -20,7 +20,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if ('status' in b) {
     if (!STATUSES.includes(String(b.status))) return fail(res, 400, 'invalid_status', 'Invalid status')
     update.status = b.status
-    if (b.status === 'approved') update.approved_at = new Date().toISOString()
+    if (b.status === 'approved') {
+      // The approval date is the day of the approval, not of the last "Save".
+      const { data: cur, error: curErr } = await db.from('affiliate_profiles').select('status').eq('id', id).maybeSingle()
+      if (curErr) return dbFail(res, 'admin affiliate lookup', curErr)
+      if (cur?.status !== 'approved') update.approved_at = new Date().toISOString()
+    }
   }
   if ('rate_override_pct' in b) {
     if (b.rate_override_pct === null || b.rate_override_pct === '') update.rate_override_pct = null

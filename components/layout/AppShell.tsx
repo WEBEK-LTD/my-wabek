@@ -4,16 +4,19 @@ import { useRouter } from 'next/router'
 import { Dialog, Transition } from '@headlessui/react'
 import {
   Bars3Icon, XMarkIcon, MagnifyingGlassIcon, LockClosedIcon, SunIcon, MoonIcon,
-  LanguageIcon, ChevronUpDownIcon, ArrowTopRightOnSquareIcon, ChevronLeftIcon,
+  LanguageIcon, ChevronUpDownIcon, ArrowTopRightOnSquareIcon, ChevronLeftIcon, Squares2X2Icon,
 } from '@heroicons/react/24/outline'
 import { cn } from '@/components/ui/utils'
 import { Logo } from '@/components/ui/Logo'
 import { Tabs } from '@/components/ui/Tabs'
+import { Modal } from '@/components/ui/Modal'
 import { Avatar } from '@/components/ui/Avatar'
 import { Dropdown, DropdownItem } from '@/components/ui/Dropdown'
 import { useTheme } from '@/hooks/useTheme'
+import { useDialogLayer } from '@/hooks/useDialogLayer'
 import { LANGUAGES } from '@/lib/i18n'
 import { NavSection, NavItem, isItemActive, isItemLocked, isItemVisible } from './nav'
+import { NAV_GROUPS } from './nav-groups'
 
 type T = (key: string, fallback?: string) => string
 
@@ -116,7 +119,7 @@ export interface AccountCardProps {
 export function AccountCard({ name, email, subtitle, avatarSrc, items, label }: AccountCardProps) {
   return (
     <Dropdown
-      label={label}
+      label={`${label}: ${name}`}
       placement="top"
       align="start"
       width="w-[238px]"
@@ -124,7 +127,7 @@ export function AccountCard({ name, email, subtitle, avatarSrc, items, label }: 
       triggerClassName="w-full rounded-[14px] border border-white/10 bg-white/[0.07] p-3 text-start transition-colors hover:bg-white/[0.11] focus-visible:outline-[#8BE07A]"
       header={
         <div className="min-w-0">
-          <p className="truncate text-sm font-medium text-ink">{name}</p>
+          <p className="truncate text-sm font-medium text-ink" dir="auto">{name}</p>
           {email && <p className="truncate text-xs text-muted" dir="ltr">{email}</p>}
         </div>
       }
@@ -133,8 +136,8 @@ export function AccountCard({ name, email, subtitle, avatarSrc, items, label }: 
         <>
           <Avatar name={name} src={avatarSrc} size="md" />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="truncate text-sm text-[#EAF7F5]">{name}</span>
-            <span className="truncate text-xs text-deep-muted">{subtitle}</span>
+            <span className="truncate text-sm text-[#EAF7F5]" dir="auto">{name}</span>
+            <span className="truncate text-xs text-deep-muted" dir="auto">{subtitle}</span>
           </span>
           <ChevronUpDownIcon className="h-4 w-4 shrink-0 text-deep-muted" aria-hidden="true" />
         </>
@@ -278,16 +281,47 @@ export function SubNav({ section, activeItem, features, isWix, t }: {
   isWix?: boolean
   t: T
 }) {
+  const [all, setAll] = useState(false)
   if (!section) return null
   const ctx = { features, isWix }
   const items = section.items.filter(i => isItemVisible(i, ctx))
   if (items.length < 2) return null
+  const groups = NAV_GROUPS[section.id]?.map(g => ({ title: t(g.labelKey), items: g.hrefs.flatMap(h => items.filter(i => i.href === h)) })).filter(g => g.items.length) || [{ title: '', items }]
   return (
-    <div className="sticky top-0 z-20 border-b border-line bg-canvas/90 px-3 backdrop-blur-md sm:px-5 lg:px-8">
+    <div className="sticky top-0 z-20 flex items-center gap-1 border-b border-line bg-canvas/90 px-3 backdrop-blur-md sm:px-5 lg:px-8">
+      {items.length > 10 && (
+        <>
+          <button type="button" onClick={() => setAll(true)} aria-haspopup="dialog" title={t('shell_all_pages')}
+            className="flex h-8 shrink-0 items-center gap-1.5 rounded-btn border border-line bg-surface px-2.5 text-[13px] font-medium text-body transition hover:border-line-strong hover:text-ink">
+            <Squares2X2Icon className="h-4 w-4" aria-hidden="true" />
+            <span className="sr-only sm:not-sr-only">{t('shell_all_pages')}</span>
+          </button>
+          <Modal open={all} onClose={() => setAll(false)} size="full" title={t(section.labelKey)} description={t('shell_all_pages')}>
+            <div className={groups.length > 1 ? 'columns-2 gap-x-2 sm:gap-x-8 lg:columns-3 xl:columns-4' : ''}>
+              {groups.map(g => (
+                <section key={g.title} className="mb-6 break-inside-avoid">
+                  {g.title && <h3 className="mb-1.5 px-2.5 text-xs font-semibold text-muted">{g.title}</h3>}
+                  <ul className={g.title ? '' : 'grid gap-x-4 sm:grid-cols-2 lg:grid-cols-3'}>
+                    {g.items.map(i => (
+                      <li key={i.href}>
+                        <Link href={i.href} onClick={() => setAll(false)} aria-current={i.href === activeItem?.href ? 'page' : undefined}
+                          className={cn('flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm transition hover:bg-surface-3', i.href === activeItem?.href ? 'bg-chip font-semibold text-brand-ink' : 'text-ink')}>
+                          {t(i.labelKey)}
+                          {isItemLocked(i, ctx) && <LockClosedIcon className="h-3.5 w-3.5 shrink-0 text-warning" aria-label={t('shell_locked')} />}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
+          </Modal>
+        </>
+      )}
       <Tabs
         aria-label={t('shell_section_nav')}
         value={activeItem?.href || ''}
-        className="border-b-0"
+        className="min-w-0 flex-1 border-b-0"
         tabs={items.map(i => ({
           id: i.href,
           href: i.href,
@@ -342,6 +376,8 @@ export function CommandPalette({ open, onClose, sections, features, isWix, t, di
     return all.filter(r => `${r.label} ${r.section} ${r.href}`.toLowerCase().includes(term))
   }, [all, q])
 
+  const layer = useDialogLayer(open)
+
   useEffect(() => { if (open) { setQ(''); setIdx(0) } }, [open])
   useEffect(() => { setIdx(0) }, [q])
 
@@ -354,7 +390,7 @@ export function CommandPalette({ open, onClose, sections, features, isWix, t, di
 
   return (
     <Transition appear show={open} as={Fragment}>
-      <Dialog as="div" className="relative z-modal" onClose={onClose} initialFocus={inputRef} dir={dir}>
+      <Dialog as="div" {...layer} className="relative z-modal" onClose={onClose} initialFocus={inputRef} dir={dir}>
         <Transition.Child as={Fragment} enter="ease-out duration-150" enterFrom="opacity-0" enterTo="opacity-100" leave="ease-in duration-100" leaveFrom="opacity-100" leaveTo="opacity-0">
           <div className="fixed inset-0 bg-overlay/50 backdrop-blur-[3px]" aria-hidden="true" />
         </Transition.Child>
@@ -450,6 +486,7 @@ export interface ShellFrameProps {
 export function ShellFrame({ dir, lang, t, sidebar, topbar, subnav, banner, notice, bleed, children }: ShellFrameProps) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
+  const navLayer = useDialogLayer(open)
 
   useEffect(() => {
     const close = () => setOpen(false)
@@ -473,7 +510,7 @@ export function ShellFrame({ dir, lang, t, sidebar, topbar, subnav, banner, noti
       <aside className="hidden w-sidebar shrink-0 lg:block">{sidebar('static', () => {})}</aside>
 
       <Transition show={open} as={Fragment}>
-        <Dialog as="div" className="relative z-overlay lg:hidden" onClose={setOpen} dir={dir}>
+        <Dialog as="div" {...navLayer} className="relative z-overlay lg:hidden" onClose={setOpen} dir={dir}>
           <Transition.Child as={Fragment} enter="transition-opacity duration-200" enterFrom="opacity-0" enterTo="opacity-100" leave="transition-opacity duration-150" leaveFrom="opacity-100" leaveTo="opacity-0">
             <div className="fixed inset-0 bg-overlay/60 backdrop-blur-[2px]" aria-hidden="true" />
           </Transition.Child>

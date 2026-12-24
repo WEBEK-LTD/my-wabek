@@ -19,7 +19,9 @@ slug: security/api-keys
 
 - تُقارن المفاتيح بطريقة ثابتة الزمن.
 - يتطلب الوصول إلى API (`/api/v1/*` و`/api/gateway/whatsapp`) باقة تشمله؛ وإلا تُرفض الطلبات بالحالة `403` والرمز `plan_no_api`.
-- إدارة المفاتيح وعرضها متاحة لصاحب الحساب فقط، لا لأعضاء الفريق.
+- يستطيع صاحب الحساب ومشرفو الفريق والأعضاء الذين لديهم صلاحية تعديل **التكاملات ومفاتيح API والـ Webhooks** إنشاء المفاتيح المسمّاة وإلغاءها. أما المفتاح الافتراضي فلا يراه ولا يستبدله إلا صاحب الحساب.
+- يرتبط المفتاح بمن أنشأه. ما دام عضو الفريق موقوفًا تُرفض مفاتيحه، وتعود إلى العمل عند إعادة تفعيله. وعند إزالة عضو، أو عندما تفقد وكالة وصولها إلى مساحة عملك، تُلغى مفاتيحه.
+- تُرفض مفاتيح الحساب الموقوف بالحالة `401`.
 - لكل حساب فرعي مفاتيحه الخاصة، ولا يصل مفتاح حساب إلى بيانات حساب آخر.
 
 > **ملاحظة:** لأن المفتاح الافتراضي قابل للإظهار، نوصي باستخدام **مفاتيح مسمّاة** في التكاملات، والاحتفاظ بالمفتاح الافتراضي للاختبار فقط.
@@ -30,11 +32,12 @@ slug: security/api-keys
 
 | الصلاحية | تسمح بـ |
 |---|---|
-| `send` | `POST /api/v1/send`، و`GET /api/v1/message-status`، و`GET /api/v1/instances`، و`POST /api/v1/whmcs-webhook`، و`/api/gateway/whatsapp`، و`/api/webhooks/trigger` |
+| `send` | `POST /api/v1/send`، و`GET /api/v1/message-status`، و`GET /api/v1/instances`، و`POST /api/v1/whmcs-webhook`، و`/api/gateway/whatsapp`، و`/api/webhooks/trigger`، و`/api/webhooks/wix` |
 | `contacts:read` | `GET /api/v1/contacts` |
 | `contacts:write` | `POST /api/v1/contacts`، و`POST /api/v1/contacts-opt-out` (وتشمل `contacts:read`) |
 | `otp` | `POST /api/v1/otp`، و`POST /api/v1/otp-verify` |
 | `crm:read` / `crm:write` | طلبات `GET` / بقية الطلبات على `/api/v1/crm/*` ([واجهة إدارة المبيعات](/docs/api/crm-deals))؛ و`crm:write` تشمل `crm:read`؛ وتفتح `crm:read` أيضًا موجزات ذكاء الأعمال للقراءة فقط `/api/v1/reports/*` ([واجهة التقارير](/docs/api/reports)) |
+| `hooks` | إنشاء اشتراكات الـ Webhook وعرضها وحذفها (يستخدمها Zapier وMake) |
 
 القيمة القديمة `contacts` تمنح `contacts:read` و`contacts:write` معًا. والطلب بمفتاح لا يملك الصلاحية يُرفض بالحالة `403`:
 

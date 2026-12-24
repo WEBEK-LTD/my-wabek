@@ -20,7 +20,7 @@ import { aiComplete, parseAiJson, PRODUCT_BRIEF } from '../ai'
 import { focusKeyword, KEYWORD_MAP } from '../keywords'
 import { applyChanges, FIX_KEYS, metaProblems, planFix, templateMeta, type FixState } from './fixes'
 import { crawlTargets, finishScan, planTargets, probeSite } from './scan'
-import type { DoctorSettings } from './checks'
+import { currentFix, type DoctorSettings } from './checks'
 import type { DoctorIssue, DoctorScan, DoctorTarget, FixHistoryEntry, FixPlan, FixSpec, PageRecord } from './types'
 
 export const DOCTOR_KEYS = { job: 'seo_doctor_job', last: 'seo_doctor_last_scan', scans: 'seo_doctor_scans', history: 'seo_doctor_history' } as const
@@ -121,8 +121,12 @@ export async function stepJob(budgetMs = 18000): Promise<{ progress: JobProgress
     const ordered: PageRecord[] = []
     for (const t of batch) { const r = byKey.get(`${t.path}|${t.lang}|${t.kind}`); if (!r) break; ordered.push(r) }
     store(job, ordered)
+    const from = job.cursor
     job.cursor += ordered.length
     job.updatedAt = new Date().toISOString()
+    // Stopped, replaced or moved on by another run meanwhile: this batch is dropped.
+    const now = await currentJob()
+    if (!now || now.id !== job.id || now.cursor !== from) return { progress: now ? progress(now) : null }
     await saveKey(DOCTOR_KEYS.job, job)
     return { progress: progress(job) }
   }
@@ -130,6 +134,8 @@ export async function stepJob(budgetMs = 18000): Promise<{ progress: JobProgress
   const pages = unpack(job)
   const probes = await probeSite(job.origin, job.siteUrl, pages, deadline)
   const [{ settings, gscConnected }, prevMap] = await Promise.all([loadDoctorSettings(), loadKeys([DOCTOR_KEYS.last, DOCTOR_KEYS.scans])])
+  const now = await currentJob()
+  if (!now || now.id !== job.id) return { progress: now ? progress(now) : null }
   const prev = prevMap[DOCTOR_KEYS.last] as DoctorScan | undefined
   const scan = finishScan({
     id: job.id, trigger: job.trigger, origin: job.origin, siteUrl: job.siteUrl, startedAt: job.startedAt,
@@ -249,23 +255,37 @@ export async function applyFix(i: ApplyInput): Promise<{ entry?: FixHistoryEntry
   return { entry, plan }
 }
 
-/** "Fix all safe issues" of the last scan (no AI, nothing written for the owner beyond defaults). */
-export async function applySafeFixes(actor: string | null, ip?: string): Promise<{ applied: FixHistoryEntry[]; skipped: number }> {
-  const m = await loadKeys([DOCTOR_KEYS.last])
+export interface SafeFix { issue: DoctorIssue; spec: FixSpec; preview: FixPlan['preview'] }
+
+/** The safe fixes of the last scan that are still needed, with what each would change (nothing is written). */
+export async function listSafeFixes(): Promise<{ fixes: SafeFix[]; skipped: number }> {
+  const [m, state, { settings }, config] = await Promise.all([loadKeys([DOCTOR_KEYS.last]), loadFixState(), loadDoctorSettings(), loadSeoConfig()])
   const scan = m[DOCTOR_KEYS.last] as DoctorScan | undefined
-  const issues: DoctorIssue[] = (scan?.issues || []).filter(i => i.fix && i.safe)
-  const applied: FixHistoryEntry[] = []
+  const fixes: SafeFix[] = []
   let skipped = 0
   // One fix per distinct spec (several issues can share it).
   const seen = new Set<string>()
-  for (const issue of issues) {
+  for (const issue of (scan?.issues || []).filter(i => i.fix && i.safe)) {
     const key = JSON.stringify(issue.fix)
     if (seen.has(key)) continue
     seen.add(key)
-    const r = await applyFix({ spec: issue.fix!, issueId: issue.id, check: issue.check, actor, ip, source: 'bulk' })
-    if (r.entry) applied.push(r.entry); else skipped++
+    const spec = currentFix(issue, settings)
+    const plan = spec && planFix(state, spec, undefined, config.siteUrl)
+    if (!plan || plan.error || plan.noop) skipped++
+    else fixes.push({ issue, spec: spec!, preview: plan.preview })
   }
-  return { applied, skipped }
+  return { fixes, skipped }
+}
+
+/** "Fix all safe issues" of the last scan (no AI, nothing written for the owner beyond defaults). */
+export async function applySafeFixes(actor: string | null, ip?: string): Promise<{ applied: FixHistoryEntry[]; skipped: number }> {
+  const { fixes, skipped } = await listSafeFixes()
+  const applied: FixHistoryEntry[] = []
+  for (const { issue, spec } of fixes) {
+    const r = await applyFix({ spec, issueId: issue.id, check: issue.check, actor, ip, source: 'bulk' })
+    if (r.entry) applied.push(r.entry)
+  }
+  return { applied, skipped: skipped + fixes.length - applied.length }
 }
 
 export async function undoFix(historyId: string, actor: string | null, ip?: string, force = false): Promise<{ ok: boolean; conflicts?: number; entry?: FixHistoryEntry }> {

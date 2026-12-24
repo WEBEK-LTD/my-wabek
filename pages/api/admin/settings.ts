@@ -2,7 +2,8 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireAdmin } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { logAction, getClientIp } from '@/lib/middleware'
-import { isReservedSettingKey, redactSecrets, restoreRedacted } from '@/lib/settings'
+import { clearSettingsCache, isReservedSettingKey, redactSecrets, restoreRedacted } from '@/lib/settings'
+import { settingProblem } from '@/lib/setting-limits'
 import { SEO_OBJECT_KEYS, settingsObject } from '@/lib/seo/settings-repair'
 
 const KEY_RE = /^[a-z0-9_]{1,64}$/
@@ -22,10 +23,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
 
   if (req.method === 'GET') {
-    const { data } = await db.from('system_settings').select('key, value')
+    const { data, error } = await db.from('system_settings').select('key, value')
       .not('key', 'like', 'magic_login_%')
       .not('key', 'like', 'meta_oauth_%')
+      // One row per message to a Wix shopper: they would fill the 1,000 rows of an answer and hide settings.
+      .not('key', 'like', 'wix_sent_%')
+      .not('key', 'like', 'wix_booking_start_%')
       .order('key')
+    // An empty form would be saved over what is stored.
+    if (error) {
+      console.error('[admin settings] load failed:', error.message)
+      return res.status(500).json({ error: 'Failed to load settings' })
+    }
     const settings: Record<string, unknown> = {}
     for (const row of data || []) {
       if (isReservedSettingKey(row.key)) continue
@@ -41,9 +50,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     const keys = Object.keys(updates).filter(k => KEY_RE.test(k) && !isReservedSettingKey(k))
-    const { data: existingRows } = keys.length
+    // Nothing is saved when one value is wrong.
+    const wrong = keys.filter(k => settingProblem(k, (updates as Record<string, unknown>)[k]))
+    if (wrong.length) return res.status(400).json({ error: 'Invalid data', code: 'setting_invalid', fields: wrong })
+
+    const { data: existingRows, error: readErr } = keys.length
       ? await db.from('system_settings').select('key, value').in('key', keys)
-      : { data: [] as { key: string; value: unknown }[] }
+      : { data: [] as { key: string; value: unknown }[], error: null }
+    if (readErr) {
+      console.error('[admin settings] load failed:', readErr.message)
+      return res.status(500).json({ error: 'Failed to save settings' })
+    }
     const existing = new Map((existingRows || []).map(r => [r.key, r.value]))
 
     const changed: string[] = []
@@ -73,6 +90,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
       changed.push(key)
     }
+    clearSettingsCache()
 
     if (changed.length) {
       await logAction({ userId: user.userId, action: 'admin_settings_update', resource: 'system_settings', details: { keys: changed }, ipAddress: getClientIp(req) })

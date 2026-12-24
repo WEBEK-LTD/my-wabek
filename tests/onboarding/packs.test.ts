@@ -6,7 +6,7 @@ import { automationNodes, emptySnapshot, mergeLifecycleLabels, planPack, summari
 import { automationFlowSchema } from '../../lib/automation-engine'
 import { sanitizeFieldDefinition } from '../../lib/crm/core'
 
-const ALL: PackCaps = { crm: true, maxPipelines: -1, crmCustomers: true, maxFields: -1, maxQuickReplies: 0, automation: true, appointments: true, knowledgeBase: true, maxArticles: -1 }
+const ALL: PackCaps = { crm: true, maxPipelines: -1, crmCustomers: true, maxFields: -1, maxQuickReplies: -1, automation: true, appointments: true, knowledgeBase: true, maxArticles: -1 }
 const FREE: PackCaps = { crm: true, maxPipelines: 1, crmCustomers: false, maxFields: 0, maxQuickReplies: 10, automation: false, appointments: false, knowledgeBase: false, maxArticles: 0 }
 
 test('every industry pack is registered and valid', () => {

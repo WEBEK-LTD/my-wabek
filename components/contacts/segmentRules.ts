@@ -3,6 +3,7 @@
  * /api/segments/preview understand (fields: tags, name, phone, opted_out,
  * is_blocked; one operator per field). Labels live in locales/dashboard/segments.
  */
+import { toLatinDigits } from '@/lib/bot-text'
 import type messages from '@/locales/dashboard/segments'
 
 export type SegmentField = 'tags' | 'name' | 'phone' | 'opted_out' | 'is_blocked' | 'rfm_segment' | 'churn_risk'
@@ -75,8 +76,8 @@ export function valueLabel(c: SegmentCondition, t: SegmentT) {
   return c.value
 }
 
-/** A condition is complete when it has a value (boolean fields always do). */
-export const isComplete = (c: SegmentCondition) => isBooleanField(c.field) || isChoiceField(c.field) || !!c.value.trim()
+/** A condition is complete when it has a value (boolean fields always do), a phone rule at least one digit. */
+export const isComplete = (c: SegmentCondition) => isBooleanField(c.field) || isChoiceField(c.field) || (c.field === 'phone' ? /\d/.test(toLatinDigits(c.value)) : !!c.value.trim())
 
 /**
  * Segments are rule-based, so contacts cannot be "put into" one directly.

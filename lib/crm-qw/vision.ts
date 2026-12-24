@@ -33,39 +33,38 @@ export async function visionProvider(): Promise<Provider | null> {
   return null
 }
 
+/** What the model says about one image, as text (JSON was asked for). */
+export async function askVision(p: Provider, q: { model: string; system: string; ask: string; image: { base64: string; mime: string }; detail: 'high' | 'low'; maxTokens: number }): Promise<string> {
+  if (p.kind === 'openai') {
+    const { data } = await axios.post(`${p.baseURL}/chat/completions`, {
+      model: q.model, temperature: 0, max_tokens: q.maxTokens, response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: q.system },
+        { role: 'user', content: [
+          { type: 'text', text: q.ask },
+          { type: 'image_url', image_url: { url: `data:${q.image.mime};base64,${q.image.base64}`, detail: q.detail } },
+        ] },
+      ],
+    }, { headers: { Authorization: `Bearer ${p.apiKey}` }, timeout: 45000 })
+    return String(data?.choices?.[0]?.message?.content || '')
+  }
+  const { data } = await axios.post('https://api.anthropic.com/v1/messages', {
+    model: q.model, system: q.system,
+    // Current Claude models think first, and that counts as output: same settings as lib/ai-crm/provider.ts.
+    max_tokens: q.maxTokens + 2048, output_config: { effort: 'low' }, fallbacks: 'default',
+    messages: [{ role: 'user', content: [
+      { type: 'image', source: { type: 'base64', media_type: q.image.mime, data: q.image.base64 } },
+      { type: 'text', text: `${q.ask} Answer with the JSON object only.` },
+    ] }],
+  }, { headers: { 'x-api-key': p.apiKey, 'anthropic-version': '2023-06-01', 'anthropic-beta': 'server-side-fallback-2026-07-01' }, timeout: 45000 })
+  return (data?.content || []).filter((b: { type: string }) => b.type === 'text').map((b: { text: string }) => b.text).join('')
+}
+
 export async function readReceiptImage(image: { base64: string; mime: string }): Promise<VisionResult> {
   const p = await visionProvider()
   if (!p) return { extraction: null, model: '', error: 'ai_not_configured' }
   try {
-    let out = ''
-    if (p.kind === 'openai') {
-      const { data } = await axios.post(`${p.baseURL}/chat/completions`, {
-        model: p.model,
-        temperature: 0,
-        max_tokens: 400,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: RECEIPT_PROMPT },
-          { role: 'user', content: [
-            { type: 'text', text: 'Read this receipt.' },
-            { type: 'image_url', image_url: { url: `data:${image.mime};base64,${image.base64}`, detail: 'high' } },
-          ] },
-        ],
-      }, { headers: { Authorization: `Bearer ${p.apiKey}` }, timeout: 45000 })
-      out = String(data?.choices?.[0]?.message?.content || '')
-    } else {
-      const { data } = await axios.post('https://api.anthropic.com/v1/messages', {
-        model: p.model,
-        max_tokens: 400,
-        system: RECEIPT_PROMPT,
-        messages: [{ role: 'user', content: [
-          { type: 'image', source: { type: 'base64', media_type: image.mime, data: image.base64 } },
-          { type: 'text', text: 'Read this receipt. Answer with the JSON object only.' },
-        ] }],
-      }, { headers: { 'x-api-key': p.apiKey, 'anthropic-version': '2023-06-01' }, timeout: 45000 })
-      out = (data?.content || []).filter((b: { type: string }) => b.type === 'text').map((b: { text: string }) => b.text).join('')
-    }
-    const extraction = parseReceiptJson(out)
+    const extraction = parseReceiptJson(await askVision(p, { model: p.model, system: RECEIPT_PROMPT, ask: 'Read this receipt.', image, detail: 'high', maxTokens: 400 }))
     return { extraction, model: p.model, error: extraction ? undefined : 'unparseable' }
   } catch (e: unknown) {
     const err = e as { response?: { status?: number }; message?: string }

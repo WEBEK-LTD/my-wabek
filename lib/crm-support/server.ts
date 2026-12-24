@@ -8,6 +8,7 @@ import { supabaseAdmin } from '../supabase'
 import { isMissingDbObject } from '../db-compat'
 import { effectivePermissions, levelAllows } from '../team-permissions'
 import { DEFAULT_BUSINESS_HOURS, parseBusinessHours, type BusinessHours } from './sla'
+import { validTimeZone } from '../tz-dates'
 
 export type CrmFeature =
   | 'allow_helpdesk' | 'allow_csat' | 'allow_knowledge_base'
@@ -133,11 +134,12 @@ export const DEFAULT_SETTINGS: HelpdeskSettings = {
   maintenance_reminder_text: null,
 }
 
-export function normalizeSettings(row: Record<string, unknown> | null | undefined): HelpdeskSettings {
-  if (!row) return { ...DEFAULT_SETTINGS }
+/** `accountTz`: the time zone of business hours that were never saved, or were saved without one. */
+export function normalizeSettings(row: Record<string, unknown> | null | undefined, accountTz = 'UTC'): HelpdeskSettings {
+  if (!row) return { ...DEFAULT_SETTINGS, business_hours: { ...DEFAULT_BUSINESS_HOURS, timezone: accountTz } }
   const out = { ...DEFAULT_SETTINGS } as Record<string, unknown>
   for (const k of Object.keys(DEFAULT_SETTINGS)) if (row[k] !== undefined && row[k] !== null) out[k] = row[k]
-  out.business_hours = parseBusinessHours(row.business_hours) || DEFAULT_BUSINESS_HOURS
+  out.business_hours = parseBusinessHours(row.business_hours, accountTz) || { ...DEFAULT_BUSINESS_HOURS, timezone: accountTz }
   out.status_messages = row.status_messages && typeof row.status_messages === 'object' ? row.status_messages : {}
   return out as unknown as HelpdeskSettings
 }
@@ -146,7 +148,11 @@ export function normalizeSettings(row: Record<string, unknown> | null | undefine
 export async function getHelpdeskSettings(ownerId: string): Promise<HelpdeskSettings> {
   const { data, error } = await supabaseAdmin().from('helpdesk_settings').select('*').eq('user_id', ownerId).maybeSingle()
   if (error && !isMissingDbObject(error)) console.error('[crm] settings load failed:', error.message)
-  return normalizeSettings(data as Record<string, unknown> | null)
+  const row = data as Record<string, unknown> | null
+  if (validTimeZone((row?.business_hours as { timezone?: unknown } | null | undefined)?.timezone)) return normalizeSettings(row)
+  const { data: u } = await supabaseAdmin().from('users').select('timezone').eq('id', ownerId).maybeSingle()
+  const tz = (u as { timezone?: unknown } | null)?.timezone
+  return normalizeSettings(row, validTimeZone(tz) ? tz : 'UTC')
 }
 
 /** Upsert some settings columns for an account. */
@@ -184,4 +190,15 @@ export async function isAccountPerson(ownerId: string, personId: string): Promis
 /** Public base URL of the app (links sent to customers). */
 export function appBaseUrl(): string {
   return (process.env.NEXT_PUBLIC_APP_URL || process.env.URL || 'https://waabek.com').replace(/\/$/, '')
+}
+
+/** Name shown to signers: the AI assistant's company name, else the account name. */
+export async function businessName(ownerId: string): Promise<string> {
+  try {
+    const { data } = await supabaseAdmin().from('ai_settings').select('company_name').eq('user_id', ownerId).not('company_name', 'is', null).limit(1)
+    const n = (data?.[0] as { company_name?: string } | undefined)?.company_name?.trim()
+    if (n) return n.slice(0, 120)
+  } catch { /* optional */ }
+  const { data: u } = await supabaseAdmin().from('users').select('name, email').eq('id', ownerId).maybeSingle()
+  return String(u?.name || u?.email || 'WABEK').slice(0, 120)
 }

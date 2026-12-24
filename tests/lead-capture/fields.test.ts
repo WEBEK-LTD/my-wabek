@@ -85,3 +85,11 @@ test('welcome message fills the name', () => {
   assert.equal(welcomeMessage('Hi {name}, thanks for reaching out!', 'Sara'), 'Hi Sara, thanks for reaching out!')
   assert.equal(welcomeMessage('Hi {name}, thanks!', null), 'Hi, thanks!')
 })
+
+test('Arabic and Persian digits, and yes/no in the language of the account', () => {
+  assert.equal(normalizePhone('+٩٦٦ ٥٠ ١٢٣ ٤٥٦٧'), '966501234567')
+  assert.equal(normalizePhone('۰۰۹۸۹۱۲۳۴۵۶۷۸۹'), '989123456789')
+  const r = validateSubmission(fields.map(f => (f.key === 'terms' ? { ...f, map: 'note' as const } : f)), { name: 'س', phone: '+٢٠١٠٠١٢٣٤٥٦٧', budget: '١٬٥٠٠٫٥', service: 'Repair', terms: true }, defs, { yes: 'نعم', no: 'لا' })
+  assert.ok(r.ok)
+  if (r.ok) assert.deepEqual([r.result.contact.phone, r.result.variables.budget, r.result.notes], ['201001234567', '1500.50', ['I agree: نعم']])
+})

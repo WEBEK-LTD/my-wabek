@@ -6,7 +6,7 @@ import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
   ArrowTopRightOnSquareIcon, ChatBubbleLeftRightIcon, ClipboardDocumentIcon, ClockIcon, GlobeAltIcon, KeyIcon, LinkIcon, PaintBrushIcon,
-  PhoneIcon, Squares2X2Icon, UserGroupIcon, UsersIcon,
+  ExclamationTriangleIcon, PhoneIcon, Squares2X2Icon, UserGroupIcon, UsersIcon,
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
@@ -16,6 +16,7 @@ import { apiError } from '@/components/analytics/format'
 import { NotReadyGate, UpgradeGate } from '@/components/portal/Gate'
 import { useT } from '@/lib/i18n-local'
 import { LANGUAGES } from '@/lib/i18n'
+import { sendErrorText } from '@/lib/send-error-text'
 import messages from '@/locales/dashboard/extension-portal/portal'
 import common from '@/locales/dashboard/extension-portal/common'
 import { inkOn, PORTAL_SECTIONS, type PortalSection } from '@/lib/portal/core'
@@ -29,6 +30,7 @@ interface Overview {
   access: { allowed: boolean }; migrated: boolean; settings?: Settings; available_sections?: Record<PortalSection, boolean>; portal_url?: string | null
   instances?: { id: string; display_name: string | null; phone_number: string | null; status: string | null }[]
   stats?: { active_sessions: number; logins_30d: number }
+  code_problem?: { at: string; count: number; reason: string; error: string | null; templates: string[] } | null
 }
 interface Activity {
   activity: { id: string; kind: string; created_at: string; contact: { name: string | null; phone: string } | null }[]
@@ -67,6 +69,22 @@ function Preview({ f }: { f: Settings }) {
         <span className="mt-1 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold" style={{ background: f.brand_color, color: ink }}>
           <ChatBubbleLeftRightIcon className="h-3.5 w-3.5" aria-hidden="true" />{t('preview_signin')}
         </span>
+      </div>
+    </div>
+  )
+}
+
+/** Customers see "code sent" whatever happens, so the account has to hear that nothing arrives. */
+function CodeProblem({ p }: { p: NonNullable<Overview['code_problem']> }) {
+  const { t, lang, fmtNumber, fmtRelative } = useT(messages)
+  const why = p.reason === 'template_failed' ? t('code_template', { names: p.templates.join(', ') || '—' }) + (p.error ? ` ${sendErrorText(p.error, lang)}` : '')
+    : p.reason === 'send_failed' || p.reason === 'internal' ? sendErrorText(p.error || '', lang) : sendErrorText(p.reason, lang)
+  return (
+    <div role="status" className="flex items-start gap-3 rounded-card border border-warning/30 bg-warning-bg px-4 py-3 text-sm text-warning">
+      <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+      <div className="min-w-0">
+        <p className="font-semibold">{t('code_problem', { n: fmtNumber(p.count), when: fmtRelative(p.at) })}</p>
+        <p className="mt-0.5 break-words">{why}</p>
       </div>
     </div>
   )
@@ -212,7 +230,7 @@ function ActivityTab() {
   })
   if (q.isLoading) return <div className="grid gap-6 lg:grid-cols-2"><Card><Skeleton lines={6} /></Card><Card><Skeleton lines={6} /></Card></div>
   if (q.isError || !q.data) return <Card><LoadError onRetry={() => q.refetch()} /></Card>
-  const who = (c: { name: string | null; phone: string } | null) => c?.name || (c?.phone ? `+${c.phone.replace(/^\+/, '')}` : t('unknown_customer'))
+  const who = (c: { name: string | null; phone: string } | null) => (c?.name || c?.phone ? `\u2068${c.name || `+${c.phone.replace(/^\+/, '')}`}\u2069` : t('unknown_customer'))
   return (
     <div className="grid items-start gap-6 lg:grid-cols-2">
       <Card padding="none">
@@ -222,7 +240,7 @@ function ActivityTab() {
             {q.data.activity.map(a => (
               <li key={a.id} className="flex items-center gap-3 px-5 py-3 sm:px-6">
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-chip text-brand-ink"><UsersIcon className="h-4 w-4" aria-hidden="true" /></span>
-                <p className="min-w-0 flex-1 text-sm text-body"><b className="text-ink" dir="auto">{who(a.contact)}</b> {t(`act_${a.kind}` as 'act_login')}</p>
+                <p className="min-w-0 flex-1 text-sm text-body">{a.kind === 'code_failed' && !a.contact ? t('act_code_failed_all') : <><b className="text-ink" dir="auto">{who(a.contact)}</b> {t(`act_${a.kind}` as 'act_login')}</>}</p>
                 <time className="shrink-0 text-xs text-muted" dateTime={a.created_at}>{fmtRelative(a.created_at)}</time>
               </li>
             ))}
@@ -292,6 +310,7 @@ export default function PortalSettingsPage() {
               <StatCard label={t('stat_logins')} value={fmtNumber(o.stats?.logins_30d ?? 0)} icon={KeyIcon} />
               <StatCard label={t('stat_sections')} value={fmtNumber(shown)} icon={Squares2X2Icon} />
             </div>
+            {o.settings?.enabled && o.code_problem && <CodeProblem p={o.code_problem} />}
             {tab === 'activity' ? <ActivityTab /> : <SettingsTab o={o} />}
           </>
         )}

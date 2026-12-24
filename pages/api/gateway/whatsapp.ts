@@ -1,4 +1,4 @@
-import { smartSend, smartSendWAWeb, resolveProvider, isInWindow, checkSendAllowed } from '@/lib/wa-smart-send'
+import { smartSend, smartSendWAWeb, resolveProvider, isInWindow, checkSendAllowed, contactIdByPhone, CODE_TEXT } from '@/lib/wa-smart-send'
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { handleCors, rateLimitAsync, rateLimitByKey } from '@/lib/middleware'
@@ -80,13 +80,11 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     // approved Authentication template instead (never an unrelated template).
     const guard = await checkSendAllowed(userId, cleanPhone)
     if (!guard.allowed) return res.status(403).json({ error: guard.error, code: (guard.code || 'blocked').toUpperCase() })
-    const { sendOtpTemplate } = await import('@/lib/otp-template')
-    const { getSetting } = await import('@/lib/settings')
-    const otpTemplateName = await getSetting('otp_template_name', 'wabek_otp') as string
-    const otp = await sendOtpTemplate({ phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to: cleanPhone, templateName: otpTemplateName, code: otpMatch[1] })
+    const { otpTemplateName, sendOtpTemplate } = await import('@/lib/otp-template')
+    const otp = await sendOtpTemplate({ phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to: cleanPhone, templateName: await otpTemplateName(), code: otpMatch[1] })
     if (otp.sent) {
       // Store without the code itself
-      await insertMessage({ user_id: userId, instance_id: instance.id, contact_id: null, direction: 'outbound', type: 'text', content: '[OTP]', wa_message_id: otp.messageId || null, status: 'sent', to_phone: cleanPhone, meta: { source: 'api', method: 'template', template: otp.usedTemplateName, ...(auth.keyId ? { api_key_id: auth.keyId } : {}) } })
+      await insertMessage({ user_id: userId, instance_id: instance.id, contact_id: await contactIdByPhone(userId, cleanPhone), direction: 'outbound', type: 'text', content: CODE_TEXT, wa_message_id: otp.messageId || null, status: 'sent', to_phone: cleanPhone, meta: { source: 'api', method: 'template', template: otp.usedTemplateName, ...(auth.keyId ? { api_key_id: auth.keyId } : {}) } })
       result = { messageId: otp.messageId || null }
     } else {
       result = { error: 'outside_window' }

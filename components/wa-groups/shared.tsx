@@ -18,7 +18,7 @@ export interface GroupMessage {
   content: string; media_url: string | null; media_mime_type: string | null; media_filename: string | null; status: string; created_at: string
 }
 export interface SendJob {
-  id: string; text: string; media_url: string | null; media_type: string | null; group_ids: string[]
+  id: string; text: string; media_url: string | null; media_type: string | null; group_ids: string[]; results: { group_id: string; ok: boolean; error?: string }[] | null
   status: 'queued' | 'sending' | 'done' | 'failed' | 'cancelled'; total: number; sent_count: number; failed_count: number
   next_at: string; error: string | null; finished_at: string | null; created_at: string
 }
@@ -38,18 +38,22 @@ export function isPlanError(e: unknown): boolean {
 const CODES = [
   'wa_server_missing', 'not_connected', 'session_missing', 'wa_server_outdated', 'wa_server_error', 'daily_cap', 'admins_only',
   'not_in_group', 'consent_required', 'channel_not_found', 'invalid_channel', 'not_channel_admin', 'no_usable_groups', 'send_failed',
+  'rejected', 'group_not_found', 'plan_feature', 'number_removed',
 ] as const
 
-/** Translated text for an /api/wa-groups error (falls back to the shared API error text). */
-export function groupsError(e: unknown, fallback?: string): string {
-  const code = body(e)?.code
-  if (code && (CODES as readonly string[]).includes(code)) {
-    const lang = typeof document !== 'undefined' ? document.documentElement.lang : 'en'
-    const key = `err_${code}` as keyof typeof messages.en
-    const dict = (messages as unknown as Record<string, Partial<Record<string, string>>>)[lang] || messages.en
-    return dict[key] || messages.en[key]
-  }
-  return apiError(e, fallback)
+/** Translated text for a code of /api/wa-groups, '' for an unknown one. */
+export function codeText(code: string | null | undefined): string {
+  if (!code || !(CODES as readonly string[]).includes(code)) return ''
+  const lang = typeof document !== 'undefined' ? document.documentElement.lang : 'en'
+  const key = `err_${code}` as keyof typeof messages.en
+  const dict = (messages as unknown as Record<string, Partial<Record<string, string>>>)[lang] || messages.en
+  return dict[key] || messages.en[key]
 }
+
+/** Translated text for an /api/wa-groups error (falls back to the shared API error text). */
+export const groupsError = (e: unknown, fallback?: string): string => codeText(body(e)?.code) || apiError(e, fallback)
+
+/** Why a send, or a part of it, did not reach its groups; '' when the reason has no text. */
+export const sendProblem = (s: SendJob): string => codeText(s.error) || codeText((s.results || []).find(r => !r.ok)?.error)
 
 export const groupName = (g: Pick<Group, 'subject' | 'jid'>) => g.subject || g.jid.split('@')[0]

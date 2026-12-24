@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { symbolOrder } from '@/lib/symbol-order'
+import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
@@ -11,7 +12,9 @@ import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
 import { Badge, Button, Card, EmptyState, PageHeader, ProgressBar, Skeleton, Tooltip } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
-import { SchedulingGate, useApiErrorText, type SchedulingOverview } from '@/components/appointments/SchedulingGate'
+import { OfficialTemplates } from '@/components/whatsapp/OfficialTemplates'
+import { dateKeyIn, makeFormatters } from '@/components/appointments/time'
+import { SchedulingGate, TimeZoneHint, useApiErrorText, type SchedulingOverview } from '@/components/appointments/SchedulingGate'
 import { EventFormModal, type EventRecord } from '@/components/appointments/EventFormModal'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/appointments/events'
@@ -21,18 +24,20 @@ interface EventRow extends EventRecord { registered: number; checked_in: number;
 function useMoney() {
   const { locale } = useT(messages)
   return (amount: number, currency: string) => {
-    try { return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(amount) } catch { return `${amount} ${currency}` }
+    try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency }).format(amount)) } catch { return `${amount} ${currency}` }
   }
 }
 
 function EventsList({ o, canEdit }: { o: SchedulingOverview; canEdit: boolean }) {
-  const { t, fmtNumber, fmtDateTime } = useT(messages)
+  const { t, fmtNumber, locale } = useT(messages)
   const money = useMoney()
   const errText = useApiErrorText()
   const qc = useQueryClient()
   const router = useRouter()
   const [editing, setEditing] = useState<EventRecord | null | 'new'>(null)
-  const q = useQuery<{ events: EventRow[]; limit: number }>('crm-events', () => axios.get('/api/events').then(r => r.data))
+  const q = useQuery<{ events: EventRow[]; limit: number; timezone: string }>('crm-events', () => axios.get('/api/events').then(r => r.data))
+  const tz = q.data?.timezone || String(o.settings?.timezone || 'UTC')
+  const fmtDateTime = useMemo(() => makeFormatters(locale, tz), [locale, tz]).dateTime
   const save = useMutation((p: { id: string | null; body: Record<string, unknown> }) =>
     (p.id ? axios.put(`/api/events/${p.id}`, p.body) : axios.post('/api/events', p.body)).then(r => r.data), {
     onSuccess: (d: { event: EventRecord }, p) => {
@@ -45,8 +50,8 @@ function EventsList({ o, canEdit }: { o: SchedulingOverview; canEdit: boolean })
 
   const events = q.data?.events || []
   const limit = q.data?.limit ?? o.access.maxEventsMonth
-  const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0)
-  const usedThisMonth = events.filter(e => e.created_at && new Date(e.created_at) >= monthStart).length
+  const monthOf = (at: number) => dateKeyIn(at, tz).slice(0, 7)
+  const usedThisMonth = events.filter(e => e.created_at && monthOf(Date.parse(e.created_at)) === monthOf(Date.now())).length
   const atLimit = limit >= 0 && usedThisMonth >= limit
   const now = Date.now()
   const copy = (url: string) => navigator.clipboard?.writeText(url).then(() => toast.success(t('copied')), () => {})
@@ -62,7 +67,9 @@ function EventsList({ o, canEdit }: { o: SchedulingOverview; canEdit: boolean })
         )}
       </PageHeader>
 
-      {q.isError ? <Card><LoadError onRetry={() => q.refetch()} /></Card>
+      {canEdit && o.access.appointments && <TimeZoneHint timezone={tz} />}
+
+      {q.isError && !q.data ? <Card><LoadError onRetry={() => q.refetch()} /></Card>
         : q.isLoading ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{[0, 1, 2].map(i => <Card key={i}><Skeleton lines={5} /></Card>)}</div>
         : events.length === 0 ? (
           <EmptyState variant="card" icon={CalendarDaysIcon} title={t('empty_title')} description={t('empty_desc')}
@@ -78,7 +85,7 @@ function EventsList({ o, canEdit }: { o: SchedulingOverview; canEdit: boolean })
                     <div className="relative h-28 overflow-hidden bg-deep-panel">
                       {ev.cover_url
                         // eslint-disable-next-line @next/next/no-img-element
-                        ? <img src={ev.cover_url} alt="" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
+                        ? <img src={ev.cover_url} alt="" onError={e => { e.currentTarget.style.display = 'none' }} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
                         : <div aria-hidden="true" className="absolute inset-0 bg-brand-gradient opacity-30" />}
                       <div className="absolute start-3 top-3 flex flex-wrap gap-1.5">
                         {past ? <Badge size="sm" tone="neutral">{t('past')}</Badge>
@@ -116,8 +123,10 @@ function EventsList({ o, canEdit }: { o: SchedulingOverview; canEdit: boolean })
           </div>
         )}
 
+      {events.length > 0 && <OfficialTemplates area="events" />}
+
       <EventFormModal open={editing !== null} onClose={() => setEditing(null)} event={editing === 'new' ? null : editing}
-        defaultCurrency={String(o.settings?.currency || 'USD')} saving={save.isLoading}
+        defaultCurrency={String(o.settings?.currency || 'USD')} tz={tz} saving={save.isLoading}
         onSave={body => save.mutate({ id: editing && editing !== 'new' ? editing.id : null, body })} />
     </div>
   )

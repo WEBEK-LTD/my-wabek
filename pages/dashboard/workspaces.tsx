@@ -19,8 +19,8 @@ import common from '@/locales/dashboard/governance/common'
 
 type Role = 'admin' | 'agent' | 'viewer'
 interface Person { id: string; name: string; email: string; active?: boolean }
-interface Link { id: string; status: string; role: Role; label: string | null; created_at: string; expires_at: string | null; invite_email: string | null; agency: Person | null; client: Person | null }
-interface State { home: Person; current: string; agency_enabled: boolean; max_workspaces: number; clients: Link[]; agencies: Link[]; invitations: Link[]; member?: boolean }
+interface Link { id: string; status: string; expired?: boolean; role: Role; label: string | null; created_at: string; expires_at: string | null; invite_email: string | null; agency: Person | null; client: Person | null }
+interface State { home: Person; current: string; agency_enabled: boolean; max_workspaces: number; used_workspaces: number; clients: Link[]; agencies: Link[]; invitations: Link[]; member?: boolean }
 interface Stats { id: string; contacts: number; open_deals: number; open_tickets: number; messages_30d: number }
 
 const ROLES: Role[] = ['admin', 'agent', 'viewer']
@@ -69,6 +69,8 @@ export default function WorkspacesPage() {
           <Card><CrmErrorState error={q.error} onRetry={() => q.refetch()} /></Card>
         ) : q.isLoading || !d ? (
           <Card><Skeleton lines={6} /></Card>
+        ) : d.member ? (
+          <EmptyState variant="card" icon={BuildingOffice2Icon} title={t('member_title')} description={t('member_desc')} />
         ) : (
           <>
             {d.invitations.length > 0 && (
@@ -79,7 +81,7 @@ export default function WorkspacesPage() {
                     <li key={l.id} className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:px-6">
                       <div className="flex min-w-0 flex-1 items-center gap-3">
                         <Avatar name={l.agency?.name || '?'} size="sm" />
-                        <div className="min-w-0"><p className="truncate text-sm font-medium text-ink">{l.agency?.name}</p><p className="truncate text-xs text-muted" dir="ltr">{l.agency?.email}</p></div>
+                        <div className="min-w-0"><p className="truncate text-sm font-medium text-ink" dir="auto">{l.agency?.name}</p><p className="truncate text-xs text-muted" dir="ltr">{l.agency?.email}</p></div>
                       </div>
                       <Button size="sm" onClick={() => setReviewing({ id: l.id, link: l })}>{t('review')}</Button>
                     </li>
@@ -92,7 +94,7 @@ export default function WorkspacesPage() {
               <>
                 <Card padding="none">
                   <SectionHead className="px-5 pt-5 sm:px-6" title={t('clients_title')} subtitle={t('clients_desc')} icon={BuildingOffice2Icon}
-                      action={d.max_workspaces >= 0 ? <Badge size="sm">{t('limit', { used: fmtNumber(d.clients.length), max: fmtNumber(d.max_workspaces) })}</Badge> : undefined} />
+                      action={d.max_workspaces >= 0 ? <Badge size="sm">{t('limit', { used: fmtNumber(d.used_workspaces), max: fmtNumber(d.max_workspaces) })}</Badge> : undefined} />
                   {active.length === 0 ? (
                     <EmptyState size="sm" icon={BuildingOffice2Icon} title={t('clients_empty_title')} description={t('clients_empty_desc')}
                       action={<Button size="sm" icon={PlusIcon} onClick={() => setInviting(true)}>{t('invite_client')}</Button>} />
@@ -133,7 +135,7 @@ export default function WorkspacesPage() {
                           <EnvelopeIcon className="h-5 w-5 shrink-0 text-muted" aria-hidden="true" />
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-sm text-ink" dir="ltr">{l.invite_email}</p>
-                            <p className="text-xs text-muted">{l.label ? `${l.label} · ` : ''}{l.expires_at ? t('expires', { when: fmtRelative(l.expires_at) }) : ''}</p>
+                            <p className="text-xs text-muted">{l.label ? `${l.label} · ` : ''}{l.expired ? t('expired') : l.expires_at ? t('expires', { when: fmtRelative(l.expires_at) }) : ''}</p>
                           </div>
                           <Button size="sm" variant="ghost" loading={remove.isLoading && remove.variables === l.id} onClick={() => remove.mutate(l.id)}>{t('withdraw')}</Button>
                         </li>
@@ -156,7 +158,7 @@ export default function WorkspacesPage() {
                     <li key={l.id} className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:px-6">
                       <div className="flex min-w-0 flex-1 items-center gap-3">
                         <Avatar name={l.agency?.name || '?'} size="sm" />
-                        <div className="min-w-0"><p className="truncate text-sm font-medium text-ink">{l.agency?.name}</p><p className="truncate text-xs text-muted" dir="ltr">{l.agency?.email}</p></div>
+                        <div className="min-w-0"><p className="truncate text-sm font-medium text-ink" dir="auto">{l.agency?.name}</p><p className="truncate text-xs text-muted" dir="ltr">{l.agency?.email}</p></div>
                       </div>
                       <div className="flex items-center gap-2">
                         <Select size="sm" aria-label={t('access_level')} value={l.role} disabled={setRole.isLoading} onChange={e => setRole.mutate({ id: l.id, role: e.target.value as Role })}
@@ -172,7 +174,7 @@ export default function WorkspacesPage() {
         )}
       </div>
       {inviting && <InviteModal onClose={() => setInviting(false)} onDone={refresh} />}
-      {reviewing && <AcceptModal ref_={reviewing} onClose={() => { setReviewing(null); if (token) router.replace('/dashboard/workspaces', undefined, { shallow: true }) }} onDone={refresh} />}
+      {reviewing && !d?.member && <AcceptModal ref_={reviewing} onClose={() => { setReviewing(null); if (token) router.replace('/dashboard/workspaces', undefined, { shallow: true }) }} onDone={refresh} />}
       <ConfirmDialog open={!!removing} onClose={() => setRemoving(null)} onConfirm={() => { if (removing) remove.mutate(removing.id) }}
         title={t('remove_title')} description={t('remove_desc')} confirmLabel={t('remove_access')} cancelLabel={tc('cancel')} destructive loading={remove.isLoading} />
     </DashboardLayout>
@@ -198,7 +200,7 @@ function InviteModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
         <div className="flex flex-col gap-3">
           <p className="text-sm text-body">{result.emailed ? t('i_emailed') : t('i_not_emailed')}</p>
           <p className="text-sm text-muted">{t('i_link')}</p>
-          <Input dir="ltr" readOnly value={result.url}
+          <Input dir="ltr" readOnly aria-label={t('i_link')} value={result.url}
             endAdornment={<button type="button" onClick={copy} className="rounded-md p-1 text-muted hover:text-ink" aria-label={tc('copy')}><ClipboardDocumentIcon className="h-4 w-4" aria-hidden="true" /></button>} />
         </div>
       ) : (
@@ -213,20 +215,25 @@ function InviteModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
 
 function AcceptModal({ ref_, onClose, onDone }: { ref_: { token?: string; id?: string; link?: Link }; onClose: () => void; onDone: () => void }) {
   const { t } = useT(messages)
+  const { t: tc } = useT(common)
   const govError = useGovError()
   const [role, setRole] = useState<Role>('agent')
-  const preview = useQuery<{ invitation: { agency: Person | null } }>(['gov-ws-invite', ref_.token], () => axios.get('/api/governance/workspaces/accept', { params: { token: ref_.token } }).then(r => r.data), { enabled: !!ref_.token, retry: false })
+  const preview = useQuery<{ invitation: { id: string; agency: Person | null } }>(['gov-ws-invite', ref_.token], () => axios.get('/api/governance/workspaces/accept', { params: { token: ref_.token } }).then(r => r.data), { enabled: !!ref_.token, retry: false })
   const agency = ref_.link?.agency || preview.data?.invitation.agency || null
   const accept = useMutation(() => axios.post('/api/governance/workspaces/accept', { ...(ref_.token ? { token: ref_.token } : { id: ref_.id }), role }), {
     onSuccess: () => { toast.success(t('a_accepted')); onDone(); onClose() },
     onError: (e: unknown) => void toast.error(govError(e)),
   })
-  const decline = useMutation(() => ref_.id ? axios.delete(`/api/governance/workspaces/${ref_.id}`) : Promise.resolve(null), { onSuccess: () => { onDone(); onClose() } })
+  const inviteId = ref_.id || preview.data?.invitation.id
+  const decline = useMutation(() => axios.delete(`/api/governance/workspaces/${inviteId}`), {
+    onSuccess: () => { toast.success(t('a_declined')); onDone(); onClose() },
+    onError: (e: unknown) => void toast.error(govError(e)),
+  })
   const invalid = !!ref_.token && preview.isError
   return (
     <Modal open onClose={onClose} title={t('a_title')} icon={ShieldCheckIcon}
-      footer={invalid ? <Button variant="secondary" onClick={onClose}>{t('a_decline')}</Button> : <>
-        <Button variant="secondary" loading={decline.isLoading} onClick={() => decline.mutate()}>{t('a_decline')}</Button>
+      footer={invalid ? <Button variant="secondary" onClick={onClose}>{tc('close')}</Button> : <>
+        <Button variant="secondary" loading={decline.isLoading} disabled={!inviteId} onClick={() => decline.mutate()}>{t('a_decline')}</Button>
         <Button loading={accept.isLoading} disabled={!agency} onClick={() => accept.mutate()}>{t('a_accept')}</Button></>}>
       {invalid ? <p className="text-sm text-danger">{t('a_invalid')}</p>
         : !agency ? <Skeleton lines={3} />

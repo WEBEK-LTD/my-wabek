@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { symbolOrder } from '@/lib/symbol-order'
 import React, { useState, useEffect } from 'react'
 import Head from 'next/head'
 import {
@@ -10,6 +11,8 @@ import { Badge, Button, Card, CardHeader, EmptyState, Field, Logo, Spinner, Stat
 import { cn } from '@/components/ui/utils'
 import { localeFor, useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/wix-setup'
+import { planCodeOf } from '@/lib/plan-codes'
+import ContactEmail from '@/components/wix/ContactEmail'
 
 type Key = keyof typeof messages.en
 type Check = { k: Key; ok: boolean; d: Key | null; v?: Record<string, string | number>; raw?: string }
@@ -49,6 +52,8 @@ export default function WixSetupPage() {
   const [plansFailed, setPlansFailed] = useState(false)
   const [dashError, setDashError]     = useState('')
   const [openingDash, setOpeningDash] = useState(false)
+  const [linking, setLinking]         = useState(false)
+  const [linkMsg, setLinkMsg]         = useState<Key | ''>('')
   const [stats, setStats]             = useState({ messages: 0, contacts: 0, campaigns: 0 })
   const [diagLoading, setDiagLoading] = useState(false)
   const [diagResult, setDiagResult]   = useState<Check[] | null>(null)
@@ -134,7 +139,7 @@ export default function WixSetupPage() {
 
   const fmtPrice = (n: number, currency?: string) => {
     try {
-      return new Intl.NumberFormat(localeFor(lang), { style: 'currency', currency: (currency || 'USD').toUpperCase(), maximumFractionDigits: 2 }).format(Number(n) || 0)
+      return symbolOrder(new Intl.NumberFormat(localeFor(lang), { style: 'currency', currency: (currency || 'USD').toUpperCase(), maximumFractionDigits: 2 }).format(Number(n) || 0))
     } catch {
       return `${Number(n) || 0} ${(currency || 'USD').toUpperCase()}`
     }
@@ -203,6 +208,26 @@ export default function WixSetupPage() {
       window.open(`${appOrigin()}/auth/login?redirect=${encodeURIComponent(path)}`, '_blank')
     }
     setOpeningDash(false)
+  }
+
+  // The store moves to an account the merchant already has: they open the address
+  // with its one-time code there and confirm. The tab is opened first, or the
+  // browser blocks it as a pop-up.
+  const linkExisting = async () => {
+    setLinking(true)
+    setLinkMsg('')
+    const tab = window.open('', '_blank')
+    const r = await wixFetch('/api/wix/link-account', { method: 'POST' }).catch(() => null)
+    const d = await r?.json().catch(() => null)
+    if (r?.ok && d?.url) {
+      if (tab) tab.location.href = d.url
+      else window.location.href = d.url
+      setLinkMsg('link_opened')
+    } else {
+      tab?.close()
+      setLinkMsg(d?.code === 'wix_taken' ? 'link_taken' : d?.code === 'wix_plan' ? 'link_plan' : 'link_failed')
+    }
+    setLinking(false)
   }
 
   const saveTemplates = async () => {
@@ -366,6 +391,8 @@ export default function WixSetupPage() {
             )}
           </Card>
 
+          <ContactEmail headers={{ 'x-wix-instance': WIX_INSTANCE }} />
+
           <Card variant="deep" padding="lg">
             <h3 className="text-base font-semibold text-deep-ink">{t('full_title')}</h3>
             <p className="mt-1 text-sm leading-relaxed text-deep-muted">
@@ -374,7 +401,11 @@ export default function WixSetupPage() {
             {!connectedInstance && (
               <div className="mt-4 flex gap-2.5 rounded-btn bg-white/[0.07] px-3.5 py-3 text-sm leading-relaxed text-deep-ink">
                 <LightBulbIcon className="mt-0.5 h-5 w-5 shrink-0 text-brand-green" aria-hidden="true" />
-                <p>{t('have_account_a')}<strong>{t('have_account_b')}</strong>{t('have_account_c')}</p>
+                <div className="min-w-0">
+                  <p>{t('have_account')}</p>
+                  <Button size="sm" variant="on-deep" className="mt-2.5" loading={linking} onClick={linkExisting}>{t('link_existing')}</Button>
+                  {linkMsg && <p role="status" className="mt-2 text-xs">{t(linkMsg)}</p>}
+                </div>
               </div>
             )}
             <Button fullWidth size="lg" className="mt-4" iconEnd={ArrowTopRightOnSquareIcon} loading={openingDash} onClick={() => openDashboard('/dashboard')}>
@@ -447,13 +478,13 @@ export default function WixSetupPage() {
               const plan = {
                 id: p.id,
                 name: String(p.name || ''),
-                label: String(p.name || '').toLowerCase() === 'free' ? t('p_free_name') : String(p.name || ''),
+                label: planCodeOf(p) === 'free' && /^free$/i.test(String(p.name || '').trim()) ? t('p_free_name') : String(p.name || ''),
                 price: price > 0 ? fmtPrice(price, p.currency) : t('free'),
                 mo: price > 0 ? t('per_mo') : '',
                 msgs: limitText(p.max_messages_month, 'lim_msgs_unl', 'lim_msgs'),
                 feat: limitText(p.max_instances, 'lim_inst_unl', 'lim_inst'),
               }
-              const isCurrent = userPlan?.id ? userPlan.id === p.id : (userPlan?.name || 'Free').toLowerCase() === plan.name.toLowerCase()
+              const isCurrent = userPlan?.id ? userPlan.id === p.id : userPlan?.name ? userPlan.name.toLowerCase() === plan.name.toLowerCase() : planCodeOf(p) === 'free'
               return (
                 <li key={plan.id} className={cn('rounded-card border bg-surface px-4 py-3.5 shadow-card', isCurrent ? 'border-brand-teal ring-2 ring-brand-teal/20' : 'border-line')}>
                   <div className="flex items-center justify-between gap-3">

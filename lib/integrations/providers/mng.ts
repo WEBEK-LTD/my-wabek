@@ -1,9 +1,9 @@
 // MNG Kargo API (apizone.mngkargo.com.tr): IBM API Connect client id/secret
 // headers + a JWT from /mngapi/api/token (cached in credentials.access_token).
 // verify: request/response fields against the MNG Kargo API portal (standardcmdapi / standardqueryapi).
-import type { ConnectorContext, ShipmentStage, ShippingConnector, TrackingResult } from '../types'
+import type { ConnectorContext, ShipmentStage, ShippingConnector } from '../types'
 import { ConnectorError } from '../types'
-import { ensureOk, shipmentStageFromText, str } from '../util'
+import { ensureOk, shipmentStageFromText, str, trackEach } from '../util'
 
 const BASE = 'https://apizone.mngkargo.com.tr/mngapi/api'
 
@@ -66,10 +66,9 @@ export const connector: ShippingConnector = {
     return { trackingNumber: ref, trackingUrl: connector.trackingUrl(ref), raw: { ...first, orderInvoiceId: id } }
   },
 
-  async track(ctx, numbers) {
-    const out: TrackingResult[] = []
+  async track(ctx, numbers, until) {
     const headers = numbers.length ? await authed(ctx) : {}
-    for (const n of numbers) {
+    return trackEach(numbers, until, async n => {
       const r = ensureOk(await ctx.http<any>({ url: `${BASE}/standardqueryapi/trackshipment/${encodeURIComponent(n)}`, headers }), 'MNG Kargo tracking') // eslint-disable-line @typescript-eslint/no-explicit-any
       const list: any[] = Array.isArray(r.data) ? r.data : r.data ? [r.data] : [] // eslint-disable-line @typescript-eslint/no-explicit-any
       const events = list.map(e => ({
@@ -77,9 +76,8 @@ export const connector: ShippingConnector = {
         description: str(e.eventStatus || e.eventStatusEn), location: str(e.location || e.locationName) || undefined,
       })).sort((a, b) => b.at.localeCompare(a.at))
       const last = events[0]
-      out.push({ trackingNumber: n, stage: last?.stage || 'unknown', description: last?.description || '', events, deliveredAt: last?.stage === 'delivered' ? last.at : undefined })
-    }
-    return out
+      return { trackingNumber: n, stage: last?.stage || 'unknown', description: last?.description || '', events, deliveredAt: last?.stage === 'delivered' ? last.at : undefined }
+    })
   },
 
   trackingUrl: n => `https://www.mngkargo.com.tr/gonderi-takip/?takipNo=${encodeURIComponent(n)}`, // verify: public tracking URL format

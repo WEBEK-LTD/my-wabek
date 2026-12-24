@@ -73,7 +73,7 @@ export async function handleVonage(db: DB, req: NextApiRequest, rawBody: string,
       const st = String(body.status || '')
       if (!call || ['started', 'ringing', 'answered'].includes(st)) return { status: 200, ncco: [] }
       const d = await dialFinished(db, n, call, st === 'completed' ? 'completed' : st)
-      return { status: 200, ncco: d.answered ? [] : [await spoken(d.say)] }
+      return { status: 200, ncco: d.answered ? [] : d.listen ? [await spoken(d.say, true), listen()] : [await spoken(d.say)] }
     }
     case 'voicemail': {
       const call = await callByProviderId(db, 'vonage', conv)

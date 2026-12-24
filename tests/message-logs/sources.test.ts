@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   LOG_SOURCES, classifySource, maskCodes, failureSources, messageSourceFilter, preview, searchDigits, statusBucket, successRate, tabOf,
 } from '../../lib/message-logs/sources'
-import { mergePage, parseFilters } from '../../lib/message-logs/query'
+import { applyCursor, mergePage, parseCursor, parseFilters } from '../../lib/message-logs/query'
 import { csvCell, toCsv } from '../../lib/message-logs/csv'
 
 test('classifySource: raw values fold into log sources', () => {
@@ -92,6 +92,8 @@ test('parseFilters: defaults, clamps and validation', () => {
   const c = parseFilters({ cursor: '2026-12-10T10:00:00.000Z|0b5a7c3e-1111-4222-8333-944455556666' }, now)
   assert.deepEqual(c.cursor, { at: '2026-12-10T10:00:00.000Z', id: '0b5a7c3e-1111-4222-8333-944455556666' })
   assert.equal(parseFilters({ cursor: 'nope' }, now).cursor, null)
+  // It is quoted into a filter: only a timestamp passes.
+  assert.equal(parseFilters({ cursor: '2026-12-10T10:00:00Z",id.neq.0,created_at.lt."2027-01-01|0b5a7c3e-1111-4222-8333-944455556666' }, now).cursor, null)
 })
 
 test('mergePage: newest first across both lists, cursor on the last row', () => {
@@ -99,8 +101,29 @@ test('mergePage: newest first across both lists, cursor on the last row', () => 
   const b = [{ id: 'c', created_at: '2026-12-10T10:00:02Z' }, { id: 'd', created_at: '2026-12-10T10:00:01Z' }]
   const p = mergePage(a, b, 3)
   assert.deepEqual(p.rows.map(r => r.id), ['b', 'c', 'd'])
-  assert.equal(p.next, '2026-12-10T10:00:01.000Z|d')
+  assert.equal(p.next, '2026-12-10T10:00:01Z|d')
   assert.equal(mergePage(a, [], 5).next, null)
+})
+
+test('paging: rows written in the same millisecond or in one insert appear exactly once', () => {
+  const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+  // One insert of 120 rows (same microsecond) between single rows 100 µs apart.
+  const rows = Array.from({ length: 300 }, (_, i) => ({ id: uuid((i * 7919) % 100003), created_at: `2026-12-10T10:00:00.${i >= 90 && i < 210 ? '5' : String(123400 + i * 100)}+00:00` }))
+  const at = (s: string) => Number(/\.(\d+)/.exec(s)![1].padEnd(6, '0'))
+  const query = (list: typeof rows) => ({ list, or(f: string) {
+    const [, lt, eq, id] = /^created_at\.lt\."(.+)",and\(created_at\.eq\."(.+)",id\.lt\.(.+)\)$/.exec(f)!
+    return query(this.list.filter(r => at(r.created_at) < at(lt) || (at(r.created_at) === at(eq) && r.id < id)))
+  } })
+  const seen: string[] = []
+  let next: string | null = null
+  do {
+    const read = (part: typeof rows) => applyCursor(query(part), parseCursor(next)).list.sort((x, y) => at(y.created_at) - at(x.created_at) || (x.id < y.id ? 1 : -1)).slice(0, 51)
+    const page = mergePage(read(rows.filter((_, i) => i % 3)), read(rows.filter((_, i) => !(i % 3))), 50)
+    seen.push(...page.rows.map(r => r.id))
+    next = page.next
+  } while (next && seen.length <= rows.length)
+  assert.equal(seen.length, rows.length)
+  assert.equal(new Set(seen).size, rows.length)
 })
 
 test('csv: quoting, formula guard, BOM', () => {

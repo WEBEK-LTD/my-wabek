@@ -19,7 +19,7 @@ export const blogTranslations: Record<string, Record<string, string>> = {
 
 <ul>
   <li><strong>روبوتات المحادثة</strong> — مسارات محادثة آلية تنطلق عند كلمات مفتاحية أو اختيارات من قائمة</li>
-  <li><strong>الرد التلقائي بالذكاء الاصطناعي</strong> — ردود يولّدها GPT-4 وتفهم اللغة الطبيعية والسياق</li>
+  <li><strong>الرد التلقائي بالذكاء الاصطناعي</strong> — ردود يكتبها الذكاء الاصطناعي وتفهم اللغة الطبيعية والسياق</li>
   <li><strong>الحملات الجماعية</strong> — إرسال رسائل موجّهة إلى مئات أو آلاف جهات الاتصال</li>
   <li><strong>مسارات الأتمتة</strong> — تسلسلات تنطلق بناءً على تصرفات العملاء أو بعد مهلة زمنية</li>
   <li><strong>صندوق وارد الفريق</strong> — صندوق وارد مشترك يتيح لعدة موظفين التعامل مع المحادثات معًا</li>
@@ -27,13 +27,13 @@ export const blogTranslations: Record<string, Record<string, string>> = {
 
 <h2>لماذا أتمتة واتساب في 2026؟</h2>
 
-<p>الأرقام تتحدث عن نفسها:</p>
+<p>أربعة أسباب تجعل الشركات تبدأ بواتساب:</p>
 
 <ul>
-  <li><strong>معدل فتح 98%</strong> — تُقرأ رسائل واتساب خلال 3 دقائق في المتوسط</li>
-  <li><strong>معدل استجابة 45%</strong> — مقابل 6% للتسويق عبر البريد الإلكتروني</li>
-  <li><strong>خفض التكاليف بنسبة 70%</strong> — في دعم العملاء عندما تتولى الأتمتة الأسئلة المتكررة</li>
-  <li><strong>معدل تحويل أعلى بثلاثة أضعاف</strong> — مقارنةً بالبريد الإلكتروني في الرسائل الترويجية</li>
+  <li><strong>الرسائل تُقرأ</strong> — تصل في التطبيق الذي يفتحه عملاؤك طوال اليوم</li>
+  <li><strong>الرد سهل</strong> — يجيب العميل في المحادثة نفسها دون نموذج أو تسجيل دخول</li>
+  <li><strong>عمل روتيني أقل</strong> — تجيب الأتمتة عن الأسئلة التي تصل فريقك كل يوم</li>
+  <li><strong>كل شيء في مكان واحد</strong> — تبقى العروض والطلبات والدعم في محادثة واحدة</li>
 </ul>
 
 <p>ومع انتشار الذكاء الاصطناعي على نطاق واسع في 2026، أصبح العملاء يتوقعون ردودًا فورية وذكية. والشركة التي تستغرق ساعات للرد على واتساب تخسر الصفقة لصالح شركة ترد خلال ثوانٍ.</p>
@@ -46,9 +46,9 @@ export const blogTranslations: Record<string, Record<string, string>> = {
 <p>من الاستخدامات المناسبة لروبوتات المحادثة: الأسئلة الشائعة، واستفسارات الأسعار، وحجز المواعيد، والاستعلام عن حالة الطلبات، وتأهيل العملاء المحتملين.</p>
 
 <h3>2. الرد التلقائي بالذكاء الاصطناعي</h3>
-<p>يتولى الذكاء الاصطناعي كل ما لا يستطيع روبوت المحادثة التعامل معه. فعندما يسأل عميل: «اشتريت الباقة الاحترافية الشهر الماضي لكنني لا أعرف كيف أضيف أعضاء فريقي»، لن تلتقط أي كلمة مفتاحية هذا السؤال. أما GPT-4، إذا زُوّد بتعليمات نظام مناسبة عن منتجك، فسيجيب عنه بدقة.</p>
+<p>يتولى الذكاء الاصطناعي كل ما لا يستطيع روبوت المحادثة التعامل معه. فعندما يسأل عميل: «اشتريت الباقة الاحترافية الشهر الماضي لكنني لا أعرف كيف أضيف أعضاء فريقي»، لن تلتقط أي كلمة مفتاحية هذا السؤال. أما المساعد فيستطيع الإجابة عنه إذا كانت تعليماته تصف منتجك.</p>
 
-<p>الذكاء الاصطناعي في 2026 ليس مجرد صيحة عابرة. فعند إعداده جيدًا بسياق عملك، يتعامل مع 70 إلى 80% من أسئلة الدعم بدقة تضاهي موظف دعم مدرَّبًا.</p>
+<p>مقدار ما يتولاه يعتمد على ما تخبره به: كلما كانت أسعارك وسياساتك وإجاباتك أوضح، قلّت الأسئلة التي تصل إلى فريقك.</p>
 
 <h3>3. الحملات الجماعية</h3>
 <p>تتيح لك الحملات الوصول بشكل استباقي إلى قاعدة عملائك بالكامل بالإعلانات أو العروض أو التذكيرات أو التحديثات. والسر في التخصيص والتوقيت، فحملة واتساب المنفّذة جيدًا تتفوق على البريد الإلكتروني بعشرة أضعاف.</p>
@@ -107,7 +107,7 @@ export const blogTranslations: Record<string, Record<string, string>> = {
 
 <ul>
   <li><strong>Chatbots</strong> — des parcours de conversation automatisés, déclenchés par des mots-clés ou des choix dans un menu</li>
-  <li><strong>Réponse automatique IA</strong> — des réponses générées par GPT-4 qui comprennent le langage naturel et le contexte</li>
+  <li><strong>Réponse automatique IA</strong> — des réponses générées par l’IA qui comprennent le langage naturel et le contexte</li>
   <li><strong>Campagnes en masse</strong> — l'envoi de messages ciblés à des centaines ou des milliers de contacts</li>
   <li><strong>Flux d'automatisation</strong> — des séquences déclenchées par les actions des clients ou après un délai</li>
   <li><strong>Boîte de réception d'équipe</strong> — une boîte partagée pour que plusieurs agents gèrent les conversations ensemble</li>
@@ -115,13 +115,13 @@ export const blogTranslations: Record<string, Record<string, string>> = {
 
 <h2>Pourquoi automatiser WhatsApp en 2026 ?</h2>
 
-<p>Les chiffres parlent d'eux-mêmes :</p>
+<p>Quatre raisons de commencer par WhatsApp :</p>
 
 <ul>
-  <li><strong>Taux d'ouverture de 98 %</strong> — les messages WhatsApp sont lus en 3 minutes en moyenne</li>
-  <li><strong>Taux de réponse de 45 %</strong> — contre 6 % pour l'e-mailing</li>
-  <li><strong>70 % de coûts en moins</strong> — pour le support client lorsque l'automatisation traite les questions courantes</li>
-  <li><strong>Conversion 3 fois plus élevée</strong> — par rapport à l'e-mail pour les messages promotionnels</li>
+  <li><strong>Les messages sont lus</strong> — ils arrivent dans l’application que vos clients ouvrent déjà toute la journée</li>
+  <li><strong>Répondre est simple</strong> — le client répond dans la même discussion, sans formulaire ni connexion</li>
+  <li><strong>Moins de tâches répétitives</strong> — l’automatisation répond aux questions que votre équipe reçoit chaque jour</li>
+  <li><strong>Tout au même endroit</strong> — offres, commandes et support restent dans une seule conversation</li>
 </ul>
 
 <p>Avec la généralisation de l'IA en 2026, les clients attendent désormais des réponses instantanées et pertinentes. Une entreprise qui met des heures à répondre sur WhatsApp perd la vente au profit d'une autre qui répond en quelques secondes.</p>
@@ -134,9 +134,9 @@ export const blogTranslations: Record<string, Record<string, string>> = {
 <p>Les chatbots conviennent bien aux FAQ, aux demandes de tarifs, à la prise de rendez-vous, au suivi de commande et à la qualification des prospects.</p>
 
 <h3>2. La réponse automatique IA</h3>
-<p>L'IA prend en charge tout ce que le chatbot ne sait pas traiter. Quand un client écrit « J'ai acheté l'offre Pro le mois dernier mais je n'arrive pas à ajouter les membres de mon équipe », aucun mot-clé ne captera cette demande. En revanche, GPT-4, doté d'un prompt système adapté décrivant votre produit, y répondra avec précision.</p>
+<p>L'IA prend en charge tout ce que le chatbot ne sait pas traiter. Quand un client écrit « J'ai acheté l'offre Pro le mois dernier mais je n'arrive pas à ajouter les membres de mon équipe », aucun mot-clé ne captera cette demande. L’assistant, lui, peut y répondre si ses consignes décrivent votre produit.</p>
 
-<p>En 2026, l'IA n'a rien d'un gadget. Correctement configurée avec le contexte de votre entreprise, elle traite 70 à 80 % des questions de support avec une précision comparable à celle d'un agent humain formé.</p>
+<p>Ce qu’il peut prendre en charge dépend de ce que vous lui indiquez : plus vos prix, vos règles et vos réponses sont clairs, moins de questions arrivent à votre équipe.</p>
 
 <h3>3. Les campagnes en masse</h3>
 <p>Les campagnes vous permettent de toucher de manière proactive l'ensemble de votre clientèle avec des annonces, des promotions, des rappels ou des mises à jour. La clé, c'est la personnalisation et le bon timing : une campagne WhatsApp bien menée est 10 fois plus performante que l'e-mail.</p>
@@ -195,7 +195,7 @@ export const blogTranslations: Record<string, Record<string, string>> = {
 
 <ul>
   <li><strong>Sohbet botları</strong> — anahtar kelimelerle veya menü seçimleriyle tetiklenen otomatik konuşma akışları</li>
-  <li><strong>Yapay zekâ otomatik yanıtı</strong> — doğal dili ve bağlamı anlayan, GPT-4 destekli yanıtlar</li>
+  <li><strong>Yapay zekâ otomatik yanıtı</strong> — doğal dili ve bağlamı anlayan, yapay zekânın yazdığı yanıtlar</li>
   <li><strong>Toplu kampanyalar</strong> — yüzlerce ya da binlerce kişiye hedefli mesaj gönderimi</li>
   <li><strong>Otomasyon akışları</strong> — müşteri davranışlarına veya zaman gecikmelerine göre tetiklenen diziler</li>
   <li><strong>Ekip gelen kutusu</strong> — birden fazla temsilcinin konuşmaları birlikte yönetebildiği ortak gelen kutusu</li>
@@ -203,13 +203,13 @@ export const blogTranslations: Record<string, Record<string, string>> = {
 
 <h2>Neden 2026'da WhatsApp Otomasyonu?</h2>
 
-<p>Rakamlar kendini anlatıyor:</p>
+<p>İşletmelerin WhatsApp ile başlamasının dört nedeni:</p>
 
 <ul>
-  <li><strong>%98 açılma oranı</strong> — WhatsApp mesajları ortalama 3 dakika içinde okunuyor</li>
-  <li><strong>%45 yanıt oranı</strong> — e-posta pazarlamasında bu oran %6</li>
-  <li><strong>%70 maliyet düşüşü</strong> — rutin soruları otomasyon üstlendiğinde müşteri desteğinde</li>
-  <li><strong>3 kat daha yüksek dönüşüm</strong> — promosyon mesajlarında e-postaya kıyasla</li>
+  <li><strong>Mesajlar okunur</strong> — müşterilerinizin gün boyu zaten açtığı uygulamaya ulaşır</li>
+  <li><strong>Yanıtlamak kolaydır</strong> — müşteri form veya giriş olmadan aynı sohbette yanıt verir</li>
+  <li><strong>Daha az rutin iş</strong> — ekibinize her gün gelen soruları otomasyon yanıtlar</li>
+  <li><strong>Her şey tek yerde</strong> — teklifler, siparişler ve destek tek konuşmada kalır</li>
 </ul>
 
 <p>2026'da yapay zekânın yaygınlaşmasıyla müşteriler artık anında ve akıllı yanıtlar bekliyor. WhatsApp'ta yanıt vermesi saatler süren bir işletme, satışı saniyeler içinde yanıt veren rakibine kaptırıyor.</p>
@@ -222,9 +222,9 @@ export const blogTranslations: Record<string, Record<string, string>> = {
 <p>Sohbet botları için uygun kullanım alanları şunlardır: SSS, fiyat soruları, randevu planlama, sipariş durumu sorgulama ve potansiyel müşteri nitelendirme.</p>
 
 <h3>2. Yapay Zekâ Otomatik Yanıtı</h3>
-<p>Sohbet botunun karşılayamadığı her şeyi yapay zekâ üstlenir. Bir müşteri “Geçen ay Pro paketini aldım ama ekip üyelerimi nasıl ekleyeceğimi bulamıyorum” diye sorduğunda bunu hiçbir anahtar kelime yakalayamaz. Ancak ürününüzü anlatan uygun bir sistem istemiyle donatılmış GPT-4 bu soruyu doğru şekilde yanıtlar.</p>
+<p>Sohbet botunun karşılayamadığı her şeyi yapay zekâ üstlenir. Bir müşteri “Geçen ay Pro paketini aldım ama ekip üyelerimi nasıl ekleyeceğimi bulamıyorum” diye sorduğunda bunu hiçbir anahtar kelime yakalayamaz. Talimatlarında ürününüz anlatılıyorsa asistan bu soruyu yanıtlayabilir.</p>
 
-<p>2026'da yapay zekâ bir gösteriş unsuru değil. İşletmenizin bağlamıyla doğru şekilde yapılandırıldığında destek sorularının %70-80'ini, eğitimli bir destek temsilcisine denk bir doğrulukla yanıtlıyor.</p>
+<p>Ne kadarını üstlenebileceği ona ne anlattığınıza bağlıdır: fiyatlarınız, politikalarınız ve yanıtlarınız ne kadar netse ekibinize o kadar az soru gelir.</p>
 
 <h3>3. Toplu Kampanyalar</h3>
 <p>Kampanyalar; duyurular, promosyonlar, hatırlatmalar veya güncellemelerle tüm müşteri tabanınıza proaktif olarak ulaşmanızı sağlar. İşin sırrı kişiselleştirme ve zamanlamadır: iyi yürütülen bir WhatsApp kampanyası e-postadan 10 kat daha iyi sonuç verir.</p>
@@ -311,7 +311,7 @@ export const blogTranslations: Record<string, Record<string, string>> = {
 
 <p>إضافة كلمات مفتاحية بعدة لغات تعني أن روبوت المحادثة سيعمل مع العملاء الدوليين دون أي إعداد إضافي.</p>
 
-<p><strong>نصيحة احترافية:</strong> إذا تركت الكلمات المفتاحية فارغة، فسيعمل روبوت المحادثة مع كل رسالة. يفيدك ذلك إن أردت أن يكون أول رد على أي جهة اتصال جديدة، لكن تأكد من إعداد الرد التلقائي بالذكاء الاصطناعي أيضًا كخيار احتياطي.</p>
+<p><strong>نصيحة احترافية:</strong> للرد على كل رسالة، اختر مشغّل <strong>أي رسالة</strong> بدلًا من الكلمات المفتاحية. أما مسار الكلمات المفتاحية فيحتاج إلى كلمة واحدة على الأقل.</p>
 
 <h2>الخطوة 3: أضف رسالة الترحيب</h2>
 
@@ -446,7 +446,7 @@ export const blogTranslations: Record<string, Record<string, string>> = {
 
 <p>Ajouter des mots-clés en plusieurs langues permet à votre chatbot de fonctionner avec une clientèle internationale, sans aucune configuration supplémentaire.</p>
 
-<p><strong>Astuce :</strong> si vous laissez les mots-clés vides, le chatbot se déclenchera à chaque message. C'est utile si vous voulez qu'il soit la première réponse à tout nouveau contact, mais assurez-vous que la réponse automatique IA est également configurée comme solution de repli.</p>
+<p><strong>Astuce :</strong> pour répondre à chaque message, choisissez le déclencheur <strong>Tout message</strong> au lieu des mots-clés. Un scénario à mots-clés a besoin d’au moins un mot-clé.</p>
 
 <h2>Étape 3 : ajoutez votre message de bienvenue</h2>
 
@@ -581,7 +581,7 @@ En dehors de ces horaires ? Notre assistant IA peut vous aider immédiatement.</
 
 <p>Birden fazla dilde anahtar kelime eklemek, sohbet botunuzun ek bir ayar gerekmeden uluslararası müşterilerle de çalışması demektir.</p>
 
-<p><strong>Uzman ipucu:</strong> Anahtar kelimeleri boş bırakırsanız sohbet botu her mesajda tetiklenir. Botun her yeni kişiye ilk yanıtı vermesini istiyorsanız bu kullanışlıdır; ancak yedek olarak yapay zekâ otomatik yanıtının da yapılandırıldığından emin olun.</p>
+<p><strong>Uzman ipucu:</strong> Her mesaja yanıt vermek için anahtar kelimeler yerine <strong>Herhangi bir mesaj</strong> tetikleyicisini seçin. Anahtar kelimeli bir akış en az bir kelime ister.</p>
 
 <h2>3. Adım: Karşılama Mesajınızı Ekleyin</h2>
 
@@ -686,7 +686,7 @@ Mesai saatleri dışında mısınız? Yapay zekâ asistanımız size hemen yard�
     ar: `
 <p>في 2026، لم يعد دعم العملاء بالذكاء الاصطناعي ميزة تنافسية، بل أصبح توقعًا أساسيًا. فالعملاء يراسلون الشركات على واتساب وينتظرون ردًا ذكيًا ودقيقًا خلال ثوانٍ وفي أي ساعة. وتوظيف فريق دعم بشري يغطي الساعات الأربع والعشرين مكلف، وغالبًا ما يكون مستحيلًا على الشركات الصغيرة والمتوسطة.</p>
 
-<p>يجعل الرد التلقائي بالذكاء الاصطناعي في WABEK، المدعوم بنماذج GPT من OpenAI، الدعمَ الذكي على واتساب على مدار الساعة في متناول أي نشاط تجاري، من رواد الأعمال المستقلين إلى المؤسسات الكبرى.</p>
+<p>يجعل الرد التلقائي بالذكاء الاصطناعي في WABEK الدعمَ الذكي على واتساب على مدار الساعة في متناول أي نشاط تجاري، من رواد الأعمال المستقلين إلى المؤسسات الكبرى.</p>
 
 <h2>كيف يعمل الرد التلقائي بالذكاء الاصطناعي</h2>
 
@@ -701,7 +701,7 @@ Mesai saatleri dışında mısınız? Yapay zekâ asistanımız size hemen yard�
 
 <h2>كتابة تعليمات نظام فعّالة</h2>
 
-<p>تعليمات النظام (System Prompt) هي أهم جزء في إعداد الذكاء الاصطناعي. فهي تخبر GPT بهويته، وبما يقدمه نشاطك التجاري، وبالطريقة التي يتصرف بها. التعليمات المبهمة تُنتج إجابات مبهمة، والتعليمات المحددة تُنتج إجابات احترافية.</p>
+<p>تعليمات النظام (System Prompt) هي أهم جزء في إعداد الذكاء الاصطناعي. فهي تخبر المساعد بهويته، وبما يقدمه نشاطك التجاري، وبالطريقة التي يتصرف بها. التعليمات المبهمة تُنتج إجابات مبهمة، والتعليمات المحددة تُنتج إجابات احترافية.</p>
 
 <p>إليك قالبًا يمكنك تعديله بما يناسبك:</p>
 
@@ -733,17 +733,9 @@ Mesai saatleri dışında mısınız? Yapay zekâ asistanımız size hemen yard�
 
 <p>كلما كانت تعليمات النظام أكثر تحديدًا كانت النتائج أفضل. اذكر الأسعار الفعلية والسياسات الفعلية وتعليمات واضحة للمواقف الشائعة.</p>
 
-<h2>اختيار نموذج الذكاء الاصطناعي المناسب</h2>
+<h2>أي نموذج ذكاء اصطناعي يُستخدم؟</h2>
 
-<p>يدعم WABEK ثلاثة نماذج من OpenAI، لكل منها توازن مختلف بين التكلفة والأداء:</p>
-
-<ul>
-  <li><strong>GPT-3.5 Turbo</strong> — الأسرع والأقل تكلفة. يتعامل جيدًا مع أسئلة الدعم المعتادة، ويُنصح به لمعظم الشركات في البداية.</li>
-  <li><strong>GPT-4o Mini</strong> — أذكى من 3.5 بتكلفة معتدلة. أفضل في الأسئلة المعقدة والمواقف الدقيقة ودعم اللغات المتعددة.</li>
-  <li><strong>GPT-4o</strong> — النموذج الأكثر قدرة. الأفضل للأنشطة التي تهمها الجودة أكثر من التكلفة، مثل الخدمات القانونية والطبية والمالية.</li>
-</ul>
-
-<p>بالنسبة لمعظم الشركات الصغيرة والمتوسطة، يتعامل GPT-3.5 Turbo مع 90% من الأسئلة بشكل ممتاز. انتقل إلى GPT-4o Mini إذا لاحظت سوء فهم متكررًا أو ردودًا غير صحيحة.</p>
+<p>لا تحتاج إلى اختيار نموذج، فـ WABEK يشغّل الذكاء الاصطناعي لكل الحسابات. ما تتحكم فيه هو ما يصنع الفرق: التعليمات، وإجاباتك وأسعارك، والكلمات التي تحوّل المحادثة إلى فريقك.</p>
 
 <h2>إعداد كلمات التصعيد</h2>
 
@@ -756,9 +748,7 @@ Mesai saatleri dışında mısınız? Yapay zekâ asistanımız size hemen yard�
 <p>عند تفعيل التصعيد:</p>
 <ol>
   <li>يتوقف الذكاء الاصطناعي عن الرد على جهة الاتصال هذه بشكل دائم (حتى تعيد تفعيله)</li>
-  <li>تُميَّز جهة الاتصال بأولوية عالية في صندوق الوارد</li>
   <li>يصلك إشعار في لوحة التحكم</li>
-  <li>تظهر المحادثة في أعلى قائمة الدردشة المباشرة</li>
 </ol>
 
 <h2>سجل المحادثة والسياق</h2>
@@ -781,32 +771,31 @@ Mesai saatleri dışında mısınız? Yapay zekâ asistanımız size hemen yard�
   <li>🔴 أحمر — أكثر من 85% مستخدم، تقترب من الحد</li>
 </ul>
 
-<p>عند بلوغ الحد، يتوقف الذكاء الاصطناعي عن الرد ويصلك إشعار. ويُعاد ضبط العدّاد في اليوم الأول من كل شهر.</p>
+<p>عند بلوغ الحد يتوقف الذكاء الاصطناعي عن الرد حتى يُعاد ضبط العدّاد في اليوم الأول من الشهر أو تقوم بالترقية، لذا راجع الشريط من وقت لآخر.</p>
 
 <h2>التحكم في الذكاء الاصطناعي لكل جهة اتصال</h2>
 
-<p>يمكنك تعطيل الذكاء الاصطناعي لجهات اتصال محددة: انتقل إلى جهات الاتصال، وابحث عن جهة الاتصال، ثم اضغط «تعطيل الذكاء الاصطناعي». يفيد ذلك مع كبار العملاء، أو المفاوضات الجارية، أو أي شخص طلب صراحةً التواصل مع البشر فقط.</p>
+<p>يمكنك تعطيل الذكاء الاصطناعي لجهات اتصال محددة: انتقل إلى جهات الاتصال، وابحث عن جهة الاتصال، ثم أوقف <strong>الرد الآلي بالذكاء الاصطناعي</strong>. يفيد ذلك مع كبار العملاء، أو المفاوضات الجارية، أو أي شخص طلب صراحةً التواصل مع البشر فقط.</p>
 
-<h2>نتائج واقعية في 2026</h2>
-
-<p>تشير الشركات التي تستخدم الرد التلقائي بالذكاء الاصطناعي في WABEK باستمرار إلى ما يلي:</p>
+<h2>ماذا تتوقع؟</h2>
 
 <ul>
-  <li><strong>انخفاض بنسبة 68 إلى 73%</strong> في رسائل الدعم التي تتطلب ردًا بشريًا يدويًا</li>
-  <li><strong>انخفاض وقت الرد من ساعات إلى ثوانٍ</strong>، حتى في الثانية صباحًا في عطلات نهاية الأسبوع</li>
-  <li><strong>ارتفاع رضا العملاء</strong>، إذ تتفوق الردود الذكية الفورية على الردود البشرية البطيئة في استطلاعات العملاء</li>
-  <li><strong>تفرّغ فريق الدعم للمشكلات المعقدة</strong>، فبينما يتولى الذكاء الاصطناعي الأسئلة المعتادة، يركز الموظفون على التفاعلات عالية القيمة</li>
+  <li><strong>إجابة الأسئلة المتكررة خلال ثوانٍ</strong>، حتى في الثانية صباحًا في عطلة نهاية الأسبوع</li>
+  <li><strong>أسئلة متكررة أقل لفريقك</strong>، فتصله المحادثات التي تحتاج إلى شخص</li>
+  <li><strong>ردود بلغة العميل</strong>، مبنية على ما كتبته في التعليمات</li>
 </ul>
+
+<p>قِس ذلك في حسابك: قارن شهريًا بين ردود الذكاء الاصطناعي والمحادثات المحوّلة إلى فريقك.</p>
 
 <h2>ابدأ الآن</h2>
 
-<p>يستغرق الإعداد أقل من 5 دقائق. انتقل إلى لوحة التحكم ← الرد الذكي، واختر رقم واتساب، والصق تعليمات النظام، ثم فعّل الذكاء الاصطناعي. استخدم مربع الاختبار للتحقق من الردود قبل التشغيل الفعلي. ابدأ بنموذج GPT-3.5 Turbo وانتقل إلى نموذج أعلى عند الحاجة.</p>
+<p>يستغرق الإعداد أقل من 5 دقائق. انتقل إلى لوحة التحكم ← الرد الذكي، واختر رقم واتساب، والصق تعليمات النظام، ثم فعّل الذكاء الاصطناعي. استخدم مربع الاختبار للتحقق من الردود قبل التشغيل الفعلي.</p>
 `,
 
     fr: `
 <p>En 2026, le support client par IA n'est plus un avantage concurrentiel : c'est une attente de base. Les clients écrivent aux entreprises sur WhatsApp et attendent une réponse pertinente et exacte en quelques secondes, à toute heure. Recruter une équipe de support humaine pour couvrir le 24h/24, 7j/7 coûte cher et s'avère souvent impossible pour les TPE et PME.</p>
 
-<p>La réponse automatique IA de WABEK, propulsée par les modèles GPT d'OpenAI, rend un support WhatsApp intelligent 24h/24 accessible à toutes les entreprises, de l'entrepreneur indépendant au grand groupe.</p>
+<p>La réponse automatique IA de WABEK rend un support WhatsApp intelligent 24h/24 accessible à toutes les entreprises, de l'entrepreneur indépendant au grand groupe.</p>
 
 <h2>Comment fonctionne la réponse automatique IA</h2>
 
@@ -821,7 +810,7 @@ Mesai saatleri dışında mısınız? Yapay zekâ asistanımız size hemen yard�
 
 <h2>Rédiger un prompt système efficace</h2>
 
-<p>Le prompt système est l'élément le plus important de votre configuration IA. Il indique à GPT qui il est, ce que fait votre entreprise et comment se comporter. Un prompt vague produit des réponses vagues ; un prompt précis produit des réponses d'expert.</p>
+<p>Le prompt système est l'élément le plus important de votre configuration IA. Il indique à l’assistant qui il est, ce que fait votre entreprise et comment se comporter. Un prompt vague produit des réponses vagues ; un prompt précis produit des réponses d'expert.</p>
 
 <p>Voici un modèle que vous pouvez adapter :</p>
 
@@ -853,17 +842,9 @@ Mesai saatleri dışında mısınız? Yapay zekâ asistanımız size hemen yard�
 
 <p>Plus votre prompt système est précis, meilleurs sont les résultats. Indiquez vos vrais prix, vos vraies règles et des consignes concrètes pour les situations courantes.</p>
 
-<h2>Choisir le bon modèle d'IA</h2>
+<h2>Quel modèle d'IA est utilisé ?</h2>
 
-<p>WABEK prend en charge trois modèles OpenAI, chacun avec un compromis coût/performance différent :</p>
-
-<ul>
-  <li><strong>GPT-3.5 Turbo</strong> — le plus rapide et le moins cher. Gère bien les questions de support courantes. Recommandé pour la plupart des entreprises qui débutent.</li>
-  <li><strong>GPT-4o Mini</strong> — plus intelligent que 3.5 pour un coût modéré. Meilleur sur les questions complexes, les situations nuancées et le support multilingue.</li>
-  <li><strong>GPT-4o</strong> — le modèle le plus performant. Idéal pour les activités où la qualité compte plus que le coût : services juridiques, médicaux, financiers.</li>
-</ul>
-
-<p>Pour la plupart des TPE et PME, GPT-3.5 Turbo traite parfaitement 90 % des questions. Passez à GPT-4o Mini si vous constatez des incompréhensions fréquentes ou des réponses incorrectes.</p>
+<p>Vous n'avez pas de modèle à choisir : WABEK fait fonctionner l'IA pour tous les comptes. Vous maîtrisez ce qui fait la différence : les consignes, vos réponses et vos prix, et les mots qui confient la discussion à votre équipe.</p>
 
 <h2>Configurer les mots-clés d'escalade</h2>
 
@@ -876,9 +857,7 @@ Mesai saatleri dışında mısınız? Yapay zekâ asistanımız size hemen yard�
 <p>Lorsque l'escalade se déclenche :</p>
 <ol>
   <li>L'IA cesse définitivement de répondre à ce contact (jusqu'à ce que vous la réactiviez)</li>
-  <li>Le contact est marqué comme prioritaire dans votre boîte de réception</li>
   <li>Vous recevez une notification dans le tableau de bord</li>
-  <li>La conversation apparaît en tête de votre file de Live Chat</li>
 </ol>
 
 <h2>Historique et contexte de la conversation</h2>
@@ -901,32 +880,31 @@ Mesai saatleri dışında mısınız? Yapay zekâ asistanımız size hemen yard�
   <li>🔴 Rouge — plus de 85 % utilisés, limite bientôt atteinte</li>
 </ul>
 
-<p>Une fois la limite atteinte, l'IA cesse de répondre et vous recevez une notification. Le compteur est remis à zéro le 1er de chaque mois.</p>
+<p>Une fois la limite atteinte, l'IA cesse de répondre jusqu'à la remise à zéro du compteur le 1er du mois ou jusqu'à un changement d'offre : consultez la barre de temps en temps.</p>
 
 <h2>Contrôle de l'IA par contact</h2>
 
-<p>Vous pouvez désactiver l'IA pour certains contacts. Allez dans Contacts → recherchez le contact → cliquez sur « Désactiver l'IA ». C'est utile pour les clients VIP, les négociations en cours ou toute personne ayant explicitement demandé à échanger uniquement avec un humain.</p>
+<p>Vous pouvez désactiver l'IA pour certains contacts. Allez dans Contacts → recherchez le contact → désactivez <strong>Réponse automatique par IA</strong>. C'est utile pour les clients VIP, les négociations en cours ou toute personne ayant explicitement demandé à échanger uniquement avec un humain.</p>
 
-<h2>Des résultats concrets en 2026</h2>
-
-<p>Les entreprises qui utilisent la réponse automatique IA de WABEK constatent régulièrement :</p>
+<h2>À quoi vous attendre</h2>
 
 <ul>
-  <li><strong>68 à 73 % de messages de support en moins</strong> nécessitant une réponse humaine</li>
-  <li><strong>Un délai de réponse qui passe de plusieurs heures à quelques secondes</strong>, même à 2 h du matin le week-end</li>
-  <li><strong>Une satisfaction client en hausse</strong> : dans les enquêtes clients, des réponses intelligentes et instantanées l'emportent sur des réponses humaines lentes</li>
-  <li><strong>Une équipe de support concentrée sur les cas complexes</strong> : pendant que l'IA traite les questions courantes, les agents se consacrent aux échanges à forte valeur</li>
+  <li><strong>Des réponses en quelques secondes aux questions courantes</strong>, même à 2 h du matin le week-end</li>
+  <li><strong>Moins de questions répétées pour votre équipe</strong>, qui reçoit les discussions ayant besoin d'une personne</li>
+  <li><strong>Des réponses dans la langue du client</strong>, fondées sur vos consignes</li>
 </ul>
+
+<p>Mesurez-le dans votre compte : comparez chaque mois les réponses de l'IA et les discussions confiées à votre équipe.</p>
 
 <h2>Pour commencer</h2>
 
-<p>La configuration prend moins de 5 minutes. Allez dans Tableau de bord → Réponse IA, sélectionnez votre instance WhatsApp, collez votre prompt système et activez l'IA. Utilisez la zone de test pour vérifier les réponses avant la mise en service. Commencez avec GPT-3.5 Turbo et passez à un modèle supérieur si nécessaire.</p>
+<p>La configuration prend moins de 5 minutes. Allez dans Tableau de bord → Réponse IA, sélectionnez votre instance WhatsApp, collez votre prompt système et activez l'IA. Utilisez la zone de test pour vérifier les réponses avant la mise en service.</p>
 `,
 
     tr: `
 <p>2026'da yapay zekâ destekli müşteri desteği artık bir rekabet avantajı değil, temel bir beklenti. Müşteriler işletmelere WhatsApp'tan yazıyor ve günün her saatinde, saniyeler içinde akıllı ve doğru bir yanıt bekliyor. 7/24 hizmet verecek bir insan destek ekibi kurmak pahalı; küçük ve orta ölçekli işletmeler için çoğu zaman imkânsız.</p>
 
-<p>OpenAI'ın GPT modelleriyle çalışan WABEK yapay zekâ otomatik yanıtı, 7/24 akıllı WhatsApp desteğini tek kişilik girişimlerden büyük kurumlara kadar her işletmenin erişebileceği hale getiriyor.</p>
+<p>WABEK yapay zekâ otomatik yanıtı, 7/24 akıllı WhatsApp desteğini tek kişilik girişimlerden büyük kurumlara kadar her işletmenin erişebileceği hale getiriyor.</p>
 
 <h2>Yapay Zekâ Otomatik Yanıtı Nasıl Çalışır?</h2>
 
@@ -941,7 +919,7 @@ Mesai saatleri dışında mısınız? Yapay zekâ asistanımız size hemen yard�
 
 <h2>Etkili Bir Sistem İstemi Yazmak</h2>
 
-<p>Sistem istemi (system prompt), yapay zekâ kurulumunuzun en önemli parçasıdır. GPT'ye kim olduğunu, işletmenizin ne yaptığını ve nasıl davranması gerektiğini anlatır. Belirsiz bir istem belirsiz yanıtlar, net bir istem uzman düzeyinde yanıtlar üretir.</p>
+<p>Sistem istemi (system prompt), yapay zekâ kurulumunuzun en önemli parçasıdır. Asistana kim olduğunu, işletmenizin ne yaptığını ve nasıl davranması gerektiğini anlatır. Belirsiz bir istem belirsiz yanıtlar, net bir istem uzman düzeyinde yanıtlar üretir.</p>
 
 <p>Kendinize göre uyarlayabileceğiniz bir şablon:</p>
 
@@ -973,17 +951,9 @@ Mesai saatleri dışında mısınız? Yapay zekâ asistanımız size hemen yard�
 
 <p>Sistem isteminiz ne kadar net olursa sonuç o kadar iyi olur. Gerçek fiyatlarınızı, gerçek politikalarınızı ve sık karşılaşılan durumlar için somut talimatları ekleyin.</p>
 
-<h2>Doğru Yapay Zekâ Modelini Seçmek</h2>
+<h2>Hangi Yapay Zekâ Modeli Kullanılıyor?</h2>
 
-<p>WABEK, her biri farklı maliyet-performans dengesi sunan üç OpenAI modelini destekler:</p>
-
-<ul>
-  <li><strong>GPT-3.5 Turbo</strong> — En hızlı ve en ucuz model. Rutin destek sorularını iyi yönetir. Yeni başlayan çoğu işletme için önerilir.</li>
-  <li><strong>GPT-4o Mini</strong> — 3.5'ten daha akıllı, maliyeti orta düzeyde. Karmaşık sorularda, ince ayrım gerektiren durumlarda ve çok dilli destekte daha başarılıdır.</li>
-  <li><strong>GPT-4o</strong> — En yetenekli model. Kalitenin maliyetten daha önemli olduğu işletmeler için en iyisidir: hukuk, sağlık, finans hizmetleri.</li>
-</ul>
-
-<p>Küçük ve orta ölçekli işletmelerin çoğunda GPT-3.5 Turbo soruların %90'ını kusursuz şekilde yanıtlar. Sık sık yanlış anlamalar veya hatalı yanıtlar fark ederseniz GPT-4o Mini'ye geçin.</p>
+<p>Model seçmeniz gerekmez: WABEK yapay zekâyı tüm hesaplar için çalıştırır. Farkı yaratan kısım sizin elinizdedir: talimatlar, yanıtlarınız ve fiyatlarınız, konuşmayı ekibinize devreden kelimeler.</p>
 
 <h2>Yönlendirme Anahtar Kelimelerini Ayarlamak</h2>
 
@@ -996,9 +966,7 @@ Mesai saatleri dışında mısınız? Yapay zekâ asistanımız size hemen yard�
 <p>Yönlendirme tetiklendiğinde:</p>
 <ol>
   <li>Yapay zekâ o kişiye kalıcı olarak yanıt vermeyi bırakır (siz yeniden etkinleştirene kadar)</li>
-  <li>Kişi gelen kutunuzda yüksek öncelikli olarak işaretlenir</li>
   <li>Panelde bir bildirim alırsınız</li>
-  <li>Konuşma Canlı Sohbet kuyruğunuzun en üstünde görünür</li>
 </ol>
 
 <h2>Konuşma Geçmişi ve Bağlam</h2>
@@ -1021,26 +989,25 @@ Mesai saatleri dışında mısınız? Yapay zekâ asistanımız size hemen yard�
   <li>🔴 Kırmızı — %85'in üzerinde kullanıldı, sınıra yaklaşılıyor</li>
 </ul>
 
-<p>Sınıra ulaşıldığında yapay zekâ yanıt vermeyi durdurur ve size bildirim gelir. Sayaç her ayın 1'inde sıfırlanır.</p>
+<p>Sınıra ulaşıldığında yapay zekâ, sayaç ayın 1'inde sıfırlanana veya siz paketi yükseltene kadar yanıt vermez; çubuğa ara sıra göz atın.</p>
 
 <h2>Kişi Bazında Yapay Zekâ Kontrolü</h2>
 
-<p>Belirli kişiler için yapay zekâyı devre dışı bırakabilirsiniz. Kişiler bölümüne gidin → kişiyi bulun → “Yapay zekâyı devre dışı bırak” seçeneğine tıklayın. Bu; VIP müşteriler, devam eden pazarlıklar veya yalnızca bir insanla iletişim kurmayı açıkça talep eden herkes için kullanışlıdır.</p>
+<p>Belirli kişiler için yapay zekâyı devre dışı bırakabilirsiniz. Kişiler bölümüne gidin → kişiyi bulun → <strong>Yapay zekâ ile otomatik yanıt</strong> seçeneğini kapatın. Bu; VIP müşteriler, devam eden pazarlıklar veya yalnızca bir insanla iletişim kurmayı açıkça talep eden herkes için kullanışlıdır.</p>
 
-<h2>2026'dan Gerçek Sonuçlar</h2>
-
-<p>WABEK yapay zekâ otomatik yanıtını kullanan işletmeler düzenli olarak şunları bildiriyor:</p>
+<h2>Ne Bekleyebilirsiniz?</h2>
 
 <ul>
-  <li><strong>İnsan yanıtı gerektiren destek mesajlarında %68-73 azalma</strong></li>
-  <li><strong>Saatlerden saniyelere inen yanıt süresi</strong> — hafta sonu gece saat 2'de bile</li>
-  <li><strong>Artan müşteri memnuniyeti</strong> — müşteri anketlerinde anında gelen akıllı yanıtlar, yavaş insan yanıtlarının önüne geçiyor</li>
-  <li><strong>Karmaşık sorunlara odaklanan destek ekibi</strong> — rutin soruları yapay zekâ üstlenirken temsilciler yüksek değerli etkileşimlere odaklanıyor</li>
+  <li><strong>Rutin sorulara saniyeler içinde yanıt</strong> — hafta sonu gece saat 2'de bile</li>
+  <li><strong>Ekibinize daha az tekrar eden soru</strong> — insan gerektiren konuşmalar onlara gelir</li>
+  <li><strong>Müşterinin dilinde yanıtlar</strong> — talimatlarda yazdıklarınıza dayanır</li>
 </ul>
+
+<p>Bunu kendi hesabınızda ölçün: yapay zekâ yanıtlarını ve ekibinize devredilen konuşmaları her ay karşılaştırın.</p>
 
 <h2>Hemen Başlayın</h2>
 
-<p>Kurulum 5 dakikadan kısa sürer. Kontrol Paneli → Yapay zekâ yanıtı bölümüne gidin, WhatsApp hesabınızı seçin, sistem isteminizi yapıştırın ve yapay zekâyı açın. Yayına almadan önce yanıtları Test kutusuyla doğrulayın. GPT-3.5 Turbo ile başlayın, gerekirse daha üst bir modele geçin.</p>
+<p>Kurulum 5 dakikadan kısa sürer. Kontrol Paneli → Yapay zekâ yanıtı bölümüne gidin, WhatsApp hesabınızı seçin, sistem isteminizi yapıştırın ve yapay zekâyı açın. Yayına almadan önce yanıtları Test kutusuyla doğrulayın.</p>
 `,
   },
 
@@ -1078,9 +1045,9 @@ Mesai saatleri dışında mısınız? Yapay zekâ asistanımız size hemen yard�
 
 <h2>القاعدة 2: التزم بالفواصل الزمنية الذكية</h2>
 
-<p>لا ترسل الرسائل الجماعية دفعة واحدة أبدًا. يضيف WABEK تلقائيًا فواصل زمنية عشوائية بين الرسائل (الافتراضي: من 3 إلى 8 ثوانٍ لكل رسالة). وهذا يعني أن إيصال 1,000 رسالة يستغرق نحو 50 إلى 80 دقيقة، وهذا هو السلوك الصحيح. لا تعطّل هذه الفواصل ولا تقلّصها.</p>
+<p>لا ترسل الرسائل الجماعية دفعة واحدة أبدًا. تنتظر كل حملة في WABEK بين الرسالة والأخرى مدة تحددها أنت من 1 إلى 60 ثانية (الافتراضي 3). مع 5 ثوانٍ يستغرق إرسال 1,000 رسالة نحو ساعة ونصف، وهذا طبيعي. ومع رقم جديد اختر مدة أطول.</p>
 
-<p>في الحملات الكبيرة جدًا (أكثر من 10,000 جهة اتصال)، وزّع الإرسال على عدة أيام. تتيح لك أداة الجدولة في WABEK تحديد حدود يومية للإرسال لهذا الغرض تحديدًا.</p>
+<p>مع الجمهور الكبير جدًا (أكثر من 10,000 جهة اتصال) وزّع الإرسال على عدة أيام: قسّم الجمهور بالوسوم أو الشرائح وجدول حملة لكل يوم.</p>
 
 <h2>القاعدة 3: خصّص كل رسالة</h2>
 
@@ -1104,8 +1071,8 @@ Mesai saatleri dışında mısınız? Yapay zekâ asistanımız size hemen yard�
 <p>تتيح لك أداة بناء الشرائح في WABEK تصفية جهات الاتصال حسب:</p>
 <ul>
   <li>الوسوم التي أضفتها (عميل مميز، عميل محتمل، عميل، عميل مفقود)</li>
-  <li>الحقول المخصصة (نوع الباقة، المجال، الموقع)</li>
-  <li>النشاط (تاريخ آخر رسالة، حالة إلغاء الاشتراك)</li>
+  <li>الاسم أو رقم الهاتف، مثل رمز دولة معين</li>
+  <li>حالة إلغاء الاشتراك، وقيمة العميل واحتمال فقدانه حسب طلباته</li>
   <li>منطق «و/أو» (AND/OR) للشرائح المعقدة</li>
 </ul>
 
@@ -1132,11 +1099,11 @@ Mesai saatleri dışında mısınız? Yapay zekâ asistanımız size hemen yard�
 <ul>
   <li>✅ وافقت جميع جهات الاتصال صراحةً على تلقي رسائل واتساب</li>
   <li>✅ الرسالة ذات صلة ومخصصة باسم العميل على الأقل</li>
-  <li>✅ الفواصل الزمنية الذكية مفعّلة في إعدادات الحملة</li>
+  <li>✅ المدة بين الرسائل مناسبة لعمر الرقم</li>
   <li>✅ الرسالة تتضمن تعليمات لإلغاء الاشتراك («أرسل STOP لإلغاء الاشتراك»)</li>
   <li>✅ أجريت اختبارًا أوليًا على دفعة صغيرة من 10 إلى 20 جهة اتصال</li>
   <li>✅ الإرسال خلال ساعات العمل بتوقيت المستلم</li>
-  <li>✅ تم تحديد حد يومي للإرسال في الحملات الكبيرة</li>
+  <li>✅ الجمهور الكبير موزّع على عدة أيام</li>
 </ul>
 
 <h2>ماذا تفعل عندما يتلقى رقمك تحذيرًا</h2>
@@ -1176,9 +1143,9 @@ Mesai saatleri dışında mısınız? Yapay zekâ asistanımız size hemen yard�
 
 <h2>Règle 2 : respectez les délais intelligents</h2>
 
-<p>N'envoyez jamais des messages en masse tous en même temps. WABEK ajoute automatiquement des délais aléatoires entre les messages (par défaut : 3 à 8 secondes par message). Envoyer 1 000 messages prend donc environ 50 à 80 minutes, et c'est le bon comportement. Ne désactivez pas ces délais et ne les réduisez pas.</p>
+<p>N'envoyez jamais des messages en masse tous en même temps. Chaque campagne WABEK attend entre deux messages : vous réglez ce délai, de 1 à 60 secondes (3 par défaut). Avec 5 secondes, 1 000 messages prennent environ une heure et demie, et c'est normal. Avec un numéro récent, choisissez un délai plus long.</p>
 
-<p>Pour les très grosses campagnes (plus de 10 000 contacts), étalez l'envoi sur plusieurs jours. Le planificateur de WABEK vous permet de fixer des limites d'envoi quotidiennes précisément dans ce but.</p>
+<p>Pour les très grandes audiences (plus de 10 000 contacts), étalez l'envoi sur plusieurs jours : répartissez l'audience par étiquettes ou segments et programmez une campagne par jour.</p>
 
 <h2>Règle 3 : personnalisez chaque message</h2>
 
@@ -1202,8 +1169,8 @@ Pour le renouveler à votre tarif actuel, cliquez ici : {{renewal_link}}
 <p>L'outil de segmentation de WABEK vous permet de filtrer les contacts selon :</p>
 <ul>
   <li>Les étiquettes que vous avez attribuées (VIP, prospect, client, client perdu)</li>
-  <li>Les champs personnalisés (type d'offre, secteur, localisation)</li>
-  <li>L'activité (date du dernier message, statut de désinscription)</li>
+  <li>Le nom ou le numéro, par exemple un indicatif de pays</li>
+  <li>La désinscription, ainsi que la valeur du client et le risque de départ d’après ses commandes</li>
   <li>Une logique ET/OU pour les segments complexes</li>
 </ul>
 
@@ -1230,11 +1197,11 @@ Pour le renouveler à votre tarif actuel, cliquez ici : {{renewal_link}}
 <ul>
   <li>✅ Tous les contacts ont explicitement accepté de recevoir des messages WhatsApp</li>
   <li>✅ Le message est pertinent et personnalisé, au minimum avec le nom du client</li>
-  <li>✅ Les délais intelligents sont activés dans les paramètres de la campagne</li>
+  <li>✅ Le délai entre les messages convient à l’ancienneté du numéro</li>
   <li>✅ Une instruction de désinscription est incluse (« Répondez STOP pour vous désabonner »)</li>
   <li>✅ Un test a d'abord été fait sur un petit lot de 10 à 20 contacts</li>
   <li>✅ L'envoi a lieu pendant les heures ouvrables dans le fuseau horaire du destinataire</li>
-  <li>✅ Une limite d'envoi quotidienne est définie pour les grosses campagnes</li>
+  <li>✅ Les grandes audiences sont réparties sur plusieurs jours</li>
 </ul>
 
 <h2>Que faire si votre numéro reçoit un avertissement</h2>
@@ -1274,9 +1241,9 @@ Pour le renouveler à votre tarif actuel, cliquez ici : {{renewal_link}}
 
 <h2>Kural 2: Akıllı Gecikmelere Uyun</h2>
 
-<p>Toplu mesajları asla aynı anda göndermeyin. WABEK, mesajlar arasına otomatik olarak rastgele gecikmeler ekler (varsayılan: mesaj başına 3-8 saniye). Bu, 1.000 mesajın teslim edilmesinin yaklaşık 50-80 dakika sürmesi demektir ve doğru davranış da budur. Bu gecikmeleri kapatmayın veya kısaltmayın.</p>
+<p>Toplu mesajları asla aynı anda göndermeyin. Her WABEK kampanyası iki mesaj arasında bekler: süreyi 1-60 saniye arasında siz belirlersiniz (varsayılan 3). 5 saniyeyle 1.000 mesaj yaklaşık bir buçuk saat sürer ve bu normaldir. Yeni bir numarada daha uzun bir süre seçin.</p>
 
-<p>Çok büyük kampanyalarda (10.000'den fazla kişi) gönderimi birkaç güne yayın. WABEK'in zamanlayıcısı tam da bu amaçla günlük gönderim limitleri belirlemenizi sağlar.</p>
+<p>Çok büyük kitlelerde (10.000’den fazla kişi) gönderimi birkaç güne yayın: kitleyi etiket veya segmentlerle bölün ve her güne bir kampanya planlayın.</p>
 
 <h2>Kural 3: Her Mesajı Kişiselleştirin</h2>
 
@@ -1300,8 +1267,8 @@ Mevcut fiyatınızla yenilemek için buraya tıklayın: {{renewal_link}}
 <p>WABEK'in segment oluşturucusu, kişileri şunlara göre filtrelemenizi sağlar:</p>
 <ul>
   <li>Atadığınız etiketler (VIP, potansiyel müşteri, müşteri, kaybedilen müşteri)</li>
-  <li>Özel alanlar (paket türü, sektör, konum)</li>
-  <li>Etkinlik (son mesaj tarihi, abonelikten çıkma durumu)</li>
+  <li>Ad veya telefon numarası, örneğin bir ülke kodu</li>
+  <li>Abonelikten çıkma durumu, siparişlere göre müşteri değeri ve kayıp riski</li>
   <li>Karmaşık segmentler için VE/VEYA mantığı</li>
 </ul>
 
@@ -1328,11 +1295,11 @@ Mevcut fiyatınızla yenilemek için buraya tıklayın: {{renewal_link}}
 <ul>
   <li>✅ Tüm kişiler WhatsApp mesajları almayı açıkça kabul etti</li>
   <li>✅ Mesaj alakalı ve en azından müşterinin adıyla kişiselleştirilmiş</li>
-  <li>✅ Kampanya ayarlarında akıllı gecikmeler etkin</li>
+  <li>✅ Mesajlar arasındaki bekleme numaranın yaşına uygun</li>
   <li>✅ Abonelikten çıkma talimatı eklendi (“Abonelikten çıkmak için STOP yazın”)</li>
   <li>✅ Önce 10-20 kişilik küçük bir grupla test edildi</li>
   <li>✅ Gönderim, alıcının saat dilimindeki mesai saatlerinde yapılıyor</li>
-  <li>✅ Büyük kampanyalar için günlük gönderim limiti belirlendi</li>
+  <li>✅ Büyük kitleler birkaç güne bölündü</li>
 </ul>
 
 <h2>Numaranız İşaretlendiğinde Ne Yapmalı?</h2>
@@ -1427,7 +1394,7 @@ Mevcut fiyatınızla yenilemek için buraya tıklayın: {{renewal_link}}
 <tr><td>وقت الإعداد</td><td>دقيقتان</td><td>من 5 إلى 10 دقائق</td></tr>
 <tr><td>يتطلب موافقة Meta</td><td>لا</td><td>نعم</td></tr>
 <tr><td>يجب أن يبقى الهاتف متصلًا</td><td>نعم</td><td>لا</td></tr>
-<tr><td>الحد اليومي للرسائل</td><td>نحو 500 إلى 1,000</td><td>غير محدود</td></tr>
+<tr><td>الحد اليومي للرسائل</td><td>نحو 500 إلى 1,000</td><td>تحدده Meta ويزيد مع رقمك</td></tr>
 <tr><td>انتهاء الجلسة</td><td>أحيانًا</td><td>أبدًا</td></tr>
 <tr><td>تكلفة الرسالة</td><td>لا شيء</td><td>رسائل القوالب فقط</td></tr>
 <tr><td>التوافق مع الشروط</td><td>منطقة رمادية</td><td>متوافق تمامًا</td></tr>
@@ -1529,7 +1496,7 @@ Mevcut fiyatınızla yenilemek için buraya tıklayın: {{renewal_link}}
 <tr><td>Temps de configuration</td><td>2 minutes</td><td>5 à 10 minutes</td></tr>
 <tr><td>Approbation Meta requise</td><td>Non</td><td>Oui</td></tr>
 <tr><td>Téléphone toujours connecté</td><td>Oui</td><td>Non</td></tr>
-<tr><td>Limite quotidienne de messages</td><td>~500 à 1 000</td><td>Illimitée</td></tr>
+<tr><td>Limite quotidienne de messages</td><td>~500 à 1 000</td><td>Fixée par Meta, augmente avec votre numéro</td></tr>
 <tr><td>Expiration de session</td><td>Occasionnelle</td><td>Jamais</td></tr>
 <tr><td>Coût par message</td><td>Aucun</td><td>Messages modèles uniquement</td></tr>
 <tr><td>Conformité aux conditions</td><td>Zone grise</td><td>Entièrement conforme</td></tr>
@@ -1631,7 +1598,7 @@ Mevcut fiyatınızla yenilemek için buraya tıklayın: {{renewal_link}}
 <tr><td>Kurulum süresi</td><td>2 dakika</td><td>5-10 dakika</td></tr>
 <tr><td>Meta onayı gerekir</td><td>Hayır</td><td>Evet</td></tr>
 <tr><td>Telefon açık kalmalı</td><td>Evet</td><td>Hayır</td></tr>
-<tr><td>Günlük mesaj limiti</td><td>~500-1.000</td><td>Sınırsız</td></tr>
+<tr><td>Günlük mesaj limiti</td><td>~500-1.000</td><td>Meta belirler, numaranızla birlikte artar</td></tr>
 <tr><td>Oturum süresinin dolması</td><td>Ara sıra</td><td>Asla</td></tr>
 <tr><td>Mesaj başına maliyet</td><td>Yok</td><td>Yalnızca şablon mesajlar</td></tr>
 <tr><td>Şartlara uyum</td><td>Gri alan</td><td>Tamamen uyumlu</td></tr>
@@ -1935,7 +1902,7 @@ Mevcut fiyatınızla yenilemek için buraya tıklayın: {{renewal_link}}
   // ── POST 7: WHMCS Integration ──────────────────────────────────────
   'whmcs-whatsapp-integration-2026': {
     ar: `
-<p>تتراوح معدلات فتح إشعارات البريد الإلكتروني لفواتير WHMCS وتذاكره بين 20 و30%، بينما تتجاوز معدلات فتح إشعارات واتساب للرسائل نفسها 95%. والفرق في الأثر على عملك كبير: دفعات أسرع، وفواتير متأخرة أقل، وعملاء أكثر رضا.</p>
+<p>من السهل أن تضيع رسائل الفواتير والتذاكر بين النشرات والبريد المزعج. أما الإشعار نفسه على واتساب فيصل حيث يقرأ عملاؤك رسائلهم، ورابط الدفع على بُعد ضغطة.</p>
 
 <p>يرشدك هذا الدليل خلال تكامل WABEK مع WHMCS بالكامل، من التنزيل حتى إرسال أول رسالة فعلية.</p>
 
@@ -1957,7 +1924,6 @@ Mevcut fiyatınızla yenilemek için buraya tıklayın: {{renewal_link}}
   <li>إنهاء خدمة</li>
   <li>تذكير بانتهاء النطاق</li>
   <li>رسالة ترحيب بالعملاء الجدد</li>
-  <li>رمز تحقق لمرة واحدة (OTP) لإعادة تعيين كلمة المرور</li>
 </ul>
 
 <p>يمكن ضبط كل نوع من الإشعارات على حدة، ففعّل فقط ما يناسب نشاطك.</p>
@@ -2001,56 +1967,54 @@ Mevcut fiyatınızla yenilemek için buraya tıklayın: {{renewal_link}}
 <p>يدعم كل قالب المتغيرات الديناميكية. إليك المتغيرات المتاحة وأمثلة على قوالب لأهم الإشعارات:</p>
 
 <h3>إنشاء فاتورة</h3>
-<pre>مرحبًا {{client_name}}،
+<pre>مرحبًا {client_name}،
 
 تم إصدار فاتورة جديدة لحسابك:
 
-الفاتورة رقم {{invoice_id}}
-المبلغ: {{invoice_amount}} {{currency}}
-تاريخ الاستحقاق: {{due_date}}
+الفاتورة رقم {invoice_num}
+المبلغ: {invoice_total}
+تاريخ الاستحقاق: {due_date}
 
-ادفع من هنا: {{invoice_url}}
+ادفع من هنا: {invoice_url}
 
-— {{company_name}}</pre>
+— {system_name}</pre>
 
 <h3>استلام الدفعة</h3>
-<pre>✅ تم تأكيد الدفع يا {{client_name}}!
+<pre>✅ تم تأكيد الدفع يا {client_name}!
 
-تم دفع الفاتورة رقم {{invoice_id}} بقيمة {{invoice_amount}} {{currency}} بنجاح.
+تم دفع الفاتورة رقم {invoice_num} بقيمة {invoice_total} بنجاح.
 
 شكرًا لك على الدفع. الإيصال متاح في منطقة العملاء الخاصة بك.
 
-— {{company_name}}</pre>
+— {system_name}</pre>
 
 <h3>فتح تذكرة</h3>
-<pre>🎫 تم استلام التذكرة رقم {{ticket_id}}
+<pre>🎫 تم استلام التذكرة رقم {ticket_id}
 
-مرحبًا {{client_name}}، استلمنا تذكرة الدعم الخاصة بك:
+مرحبًا {client_name}، استلمنا تذكرة الدعم الخاصة بك:
 
-الموضوع: {{ticket_subject}}
+الموضوع: {ticket_subject}
 
-سيرد فريقنا خلال {{reply_time}}، وستصلك رسالة هنا عند الرد.
+سيرد فريقنا قريبًا، وستصلك رسالة هنا عند الرد.
 
-— دعم {{company_name}}</pre>
+— دعم {system_name}</pre>
 
 <h3>انتهاء النطاق</h3>
 <pre>⚠️ نطاقك على وشك الانتهاء
 
-مرحبًا {{client_name}}،
+مرحبًا {client_name}،
 
-ينتهي نطاقك {{domain_name}} خلال {{days_until_expiry}} يومًا ({{expiry_date}}).
+ينتهي نطاقك {domain} خلال {days} يومًا ({expiry_date}).
 
-جدّده الآن حتى لا تفقده: {{renewal_url}}
+جدّده الآن حتى لا تفقده: {renew_url}
 
-— {{company_name}}</pre>
+— {system_name}</pre>
 
-<h2>تسجيل الدخول برمز OTP عبر واتساب</h2>
+<h2>رمز واتساب عند تسجيل الدخول</h2>
 
-<p>تدعم وحدة WABEK لنظام WHMCS أيضًا تسجيل الدخول برمز تحقق لمرة واحدة (OTP) عبر واتساب. وعند تفعيلها، يمكن للعملاء تسجيل الدخول بإدخال رقم الهاتف واستلام رمز من 6 أرقام على واتساب بدلًا من استخدام كلمة المرور.</p>
+<p>يمكن للإضافة أن تطلب خطوة ثانية بعد تسجيل الدخول العادي: يُدخل العميل كلمة المرور، ثم يصله رمز من 6 أرقام على واتساب ويكتبه للمتابعة. ولا يحل الرمز محل كلمة المرور.</p>
 
-<p>للتفعيل: انتقل إلى إعدادات إضافة WABEK ← تبويب OTP ← فعّل WhatsApp OTP ← اضبط مدة صلاحية الرمز.</p>
-
-<p>تجربة العميل: يُدخل رقم الهاتف ← يستلم رسالة واتساب فيها الرمز ← يُدخل الرمز ← يسجّل الدخول. لا تذاكر دعم لإعادة تعيين كلمة المرور، ولا بيانات دخول منسية.</p>
+<p>للتفعيل: افتح <strong>Addons ← WABEK WhatsApp ← Settings</strong>، واختر في إعداد رمز واتساب بعد تسجيل دخول العميل ما إذا كان الرمز مطلوبًا من كل العملاء أو يفعّله كل عميل بنفسه من منطقة العملاء.</p>
 
 <h2>الاختبار قبل التشغيل الفعلي</h2>
 
@@ -2073,16 +2037,16 @@ Mevcut fiyatınızla yenilemek için buraya tıklayın: {{renewal_link}}
 
 <h2>النتائج المتوقعة</h2>
 
-<p>يشير مشغّلو WHMCS الذين يستخدمون إشعارات واتساب باستمرار إلى ما يلي:</p>
+<p>لماذا يفيد ذلك شركات الاستضافة:</p>
 <ul>
-  <li><strong>انخفاض الفواتير المتأخرة بنسبة 35 إلى 45%</strong> — يدفع العملاء أسرع عند تذكيرهم عبر واتساب مقارنةً بالبريد الإلكتروني</li>
+  <li><strong>تذكيرات مع رابط الدفع</strong> — قبل تاريخ الاستحقاق وفي يومه وعند تأخر الفاتورة</li>
   <li><strong>تذاكر أقل بكثير من نوع «لم يصلني البريد»</strong> — رسائل واتساب تُقرأ فعلًا</li>
-  <li><strong>احتفاظ أعلى بالعملاء</strong> — يشعر العملاء بتفاعل أكبر عندما يكون التواصل عبر قناتهم المفضلة</li>
+  <li><strong>متابعة يدوية أقل</strong> — الفواتير والخدمات والنطاقات ترسل إشعاراتها بنفسها</li>
 </ul>
 `,
 
     fr: `
-<p>Les taux d'ouverture des notifications par e-mail pour les factures et les tickets WHMCS tournent autour de 20 à 30 %. Pour les mêmes messages envoyés sur WhatsApp, ils dépassent 95 %. L'impact sur votre activité est spectaculaire : paiements plus rapides, moins de factures impayées, clients plus satisfaits.</p>
+<p>Les e-mails de factures et de tickets se perdent facilement entre newsletters et spam. Le même avis sur WhatsApp arrive là où vos clients lisent déjà leurs messages, avec le lien de paiement à portée de clic.</p>
 
 <p>Ce guide vous accompagne dans toute l'intégration WABEK-WHMCS, du téléchargement jusqu'au premier message en production.</p>
 
@@ -2104,7 +2068,6 @@ Mevcut fiyatınızla yenilemek için buraya tıklayın: {{renewal_link}}
   <li>Service résilié</li>
   <li>Rappel d'expiration de domaine</li>
   <li>Message de bienvenue pour les nouveaux clients</li>
-  <li>Code OTP de réinitialisation du mot de passe</li>
 </ul>
 
 <p>Chaque type de notification se configure individuellement : activez uniquement celles qui ont du sens pour votre activité.</p>
@@ -2148,56 +2111,54 @@ Mevcut fiyatınızla yenilemek için buraya tıklayın: {{renewal_link}}
 <p>Chaque modèle prend en charge des variables dynamiques. Voici les variables disponibles et des exemples de modèles pour les principales notifications :</p>
 
 <h3>Facture créée</h3>
-<pre>Bonjour {{client_name}},
+<pre>Bonjour {client_name},
 
 Une nouvelle facture a été émise pour votre compte :
 
-Facture n° {{invoice_id}}
-Montant : {{invoice_amount}} {{currency}}
-Échéance : {{due_date}}
+Facture n° {invoice_num}
+Montant : {invoice_total}
+Échéance : {due_date}
 
-Payer ici : {{invoice_url}}
+Payer ici : {invoice_url}
 
-— {{company_name}}</pre>
+— {system_name}</pre>
 
 <h3>Paiement reçu</h3>
-<pre>✅ Paiement confirmé, {{client_name}} !
+<pre>✅ Paiement confirmé, {client_name} !
 
-La facture n° {{invoice_id}} d'un montant de {{invoice_amount}} {{currency}} a bien été réglée.
+La facture n° {invoice_num} d'un montant de {invoice_total} a bien été réglée.
 
 Merci pour votre paiement. Votre reçu est disponible dans votre espace client.
 
-— {{company_name}}</pre>
+— {system_name}</pre>
 
 <h3>Ticket ouvert</h3>
-<pre>🎫 Ticket n° {{ticket_id}} reçu
+<pre>🎫 Ticket n° {ticket_id} reçu
 
-Bonjour {{client_name}}, nous avons bien reçu votre ticket de support :
+Bonjour {client_name}, nous avons bien reçu votre ticket de support :
 
-Objet : {{ticket_subject}}
+Objet : {ticket_subject}
 
-Notre équipe vous répondra sous {{reply_time}}. Vous serez prévenu ici dès que nous aurons répondu.
+Notre équipe vous répondra bientôt. Vous serez prévenu ici dès que nous aurons répondu.
 
-— Support {{company_name}}</pre>
+— Support {system_name}</pre>
 
 <h3>Expiration de domaine</h3>
 <pre>⚠️ Votre domaine expire bientôt
 
-Bonjour {{client_name}},
+Bonjour {client_name},
 
-Votre domaine {{domain_name}} expire dans {{days_until_expiry}} jours ({{expiry_date}}).
+Votre domaine {domain} expire dans {days} jours ({expiry_date}).
 
-Renouvelez-le dès maintenant pour ne pas le perdre : {{renewal_url}}
+Renouvelez-le dès maintenant pour ne pas le perdre : {renew_url}
 
-— {{company_name}}</pre>
+— {system_name}</pre>
 
-<h2>Connexion par OTP WhatsApp</h2>
+<h2>Code WhatsApp à la connexion</h2>
 
-<p>Le module WHMCS de WABEK prend aussi en charge la connexion par OTP (mot de passe à usage unique) via WhatsApp. Une fois l'option activée, les clients peuvent se connecter en saisissant leur numéro de téléphone et en recevant un code à 6 chiffres sur WhatsApp, au lieu d'utiliser un mot de passe.</p>
+<p>L'addon peut demander une seconde étape après la connexion habituelle : le client saisit son mot de passe, reçoit un code à 6 chiffres sur WhatsApp et le saisit pour continuer. Le code ne remplace pas le mot de passe.</p>
 
-<p>Pour l'activer : allez dans les paramètres de l'addon WABEK → onglet OTP → activez WhatsApp OTP → configurez la durée de validité du code.</p>
-
-<p>Côté client : saisie du numéro de téléphone → réception d'un message WhatsApp avec le code → saisie du code → connecté. Plus de tickets de réinitialisation de mot de passe, plus d'identifiants oubliés.</p>
+<p>Pour l'activer : ouvrez <strong>Addons → WABEK WhatsApp → Settings</strong> et choisissez, pour le code WhatsApp après la connexion, s'il est demandé à tous les clients ou si chacun peut l'activer dans l'espace client.</p>
 
 <h2>Tester avant la mise en service</h2>
 
@@ -2220,16 +2181,16 @@ Renouvelez-le dès maintenant pour ne pas le perdre : {{renewal_url}}
 
 <h2>Les résultats à attendre</h2>
 
-<p>Les exploitants WHMCS qui utilisent les notifications WhatsApp constatent régulièrement :</p>
+<p>Ce que cela apporte à un hébergeur :</p>
 <ul>
-  <li><strong>35 à 45 % de factures en retard en moins</strong> — les clients paient plus vite quand le rappel arrive sur WhatsApp plutôt que par e-mail</li>
+  <li><strong>Des rappels avec lien de paiement</strong> — avant l’échéance, le jour même et en cas de retard</li>
   <li><strong>Nettement moins de tickets « Je n'ai pas reçu l'e-mail »</strong> — les messages WhatsApp sont réellement lus</li>
-  <li><strong>Une meilleure fidélisation</strong> — les clients se sentent plus impliqués quand la communication passe par leur canal préféré</li>
+  <li><strong>Moins de relances manuelles</strong> — factures, services et domaines envoient leurs propres avis</li>
 </ul>
 `,
 
     tr: `
-<p>WHMCS faturaları ve destek talepleri için e-posta bildirimlerinin açılma oranları %20-30 civarında seyrediyor. Aynı mesajlar için WhatsApp bildirimlerinin açılma oranı ise %95'in üzerinde. İşinize etkisi çarpıcı: daha hızlı ödemeler, daha az gecikmiş fatura, daha memnun müşteriler.</p>
+<p>Fatura ve destek e-postaları bültenler ve istenmeyen postalar arasında kolayca kaybolur. Aynı bildirim WhatsApp’ta müşterilerinizin zaten mesaj okuduğu yere gelir; ödeme bağlantısı bir dokunuş uzaktadır.</p>
 
 <p>Bu rehber, WABEK-WHMCS entegrasyonunu indirmeden ilk canlı mesaja kadar adım adım anlatıyor.</p>
 
@@ -2251,7 +2212,6 @@ Renouvelez-le dès maintenant pour ne pas le perdre : {{renewal_url}}
   <li>Hizmet sonlandırıldı</li>
   <li>Alan adı süre sonu hatırlatması</li>
   <li>Yeni müşteriler için hoş geldin mesajı</li>
-  <li>Şifre sıfırlama OTP'si</li>
 </ul>
 
 <p>Her bildirim türü ayrı ayrı yapılandırılabilir; yalnızca işletmeniz için anlamlı olanları etkinleştirin.</p>
@@ -2295,56 +2255,54 @@ Renouvelez-le dès maintenant pour ne pas le perdre : {{renewal_url}}
 <p>Her şablon dinamik değişkenleri destekler. Kullanılabilir değişkenler ve temel bildirimler için örnek şablonlar:</p>
 
 <h3>Fatura Oluşturuldu</h3>
-<pre>Merhaba {{client_name}},
+<pre>Merhaba {client_name},
 
 Hesabınız için yeni bir fatura oluşturuldu:
 
-Fatura No: {{invoice_id}}
-Tutar: {{invoice_amount}} {{currency}}
-Son Ödeme Tarihi: {{due_date}}
+Fatura No: {invoice_num}
+Tutar: {invoice_total}
+Son Ödeme Tarihi: {due_date}
 
-Buradan ödeyin: {{invoice_url}}
+Buradan ödeyin: {invoice_url}
 
-— {{company_name}}</pre>
+— {system_name}</pre>
 
 <h3>Ödeme Alındı</h3>
-<pre>✅ Ödemeniz Onaylandı, {{client_name}}!
+<pre>✅ Ödemeniz Onaylandı, {client_name}!
 
-{{invoice_amount}} {{currency}} tutarındaki {{invoice_id}} numaralı fatura başarıyla ödendi.
+{invoice_total} tutarındaki {invoice_num} numaralı fatura başarıyla ödendi.
 
 Ödemeniz için teşekkür ederiz. Makbuzunuz müşteri alanınızda mevcut.
 
-— {{company_name}}</pre>
+— {system_name}</pre>
 
 <h3>Destek Talebi Açıldı</h3>
-<pre>🎫 {{ticket_id}} Numaralı Talep Alındı
+<pre>🎫 {ticket_id} Numaralı Talep Alındı
 
-Merhaba {{client_name}}, destek talebinizi aldık:
+Merhaba {client_name}, destek talebinizi aldık:
 
-Konu: {{ticket_subject}}
+Konu: {ticket_subject}
 
-Ekibimiz {{reply_time}} içinde yanıt verecek. Yanıtladığımızda buradan bilgilendirileceksiniz.
+Ekibimiz yakında yanıt verecek. Yanıtladığımızda buradan bilgilendirileceksiniz.
 
-— {{company_name}} Destek</pre>
+— {system_name} Destek</pre>
 
 <h3>Alan Adı Süre Sonu</h3>
 <pre>⚠️ Alan Adınızın Süresi Dolmak Üzere
 
-Merhaba {{client_name}},
+Merhaba {client_name},
 
-{{domain_name}} alan adınızın süresi {{days_until_expiry}} gün sonra ({{expiry_date}}) doluyor.
+{domain} alan adınızın süresi {days} gün sonra ({expiry_date}) doluyor.
 
-Alan adınızı kaybetmemek için hemen yenileyin: {{renewal_url}}
+Alan adınızı kaybetmemek için hemen yenileyin: {renew_url}
 
-— {{company_name}}</pre>
+— {system_name}</pre>
 
-<h2>WhatsApp OTP ile Giriş</h2>
+<h2>Girişte WhatsApp Kodu</h2>
 
-<p>WABEK WHMCS modülü, WhatsApp üzerinden OTP (tek kullanımlık şifre) ile girişi de destekler. Etkinleştirildiğinde müşteriler, şifre kullanmak yerine telefon numaralarını girip WhatsApp'tan 6 haneli bir kod alarak giriş yapabilir.</p>
+<p>Eklenti, normal girişten sonra ikinci bir adım isteyebilir: müşteri şifresini girer, WhatsApp'tan 6 haneli bir kod alır ve devam etmek için yazar. Kod, şifrenin yerini almaz.</p>
 
-<p>Etkinleştirmek için: WABEK eklenti ayarları → OTP sekmesi → WhatsApp OTP'yi etkinleştirin → kodun geçerlilik süresini ayarlayın.</p>
-
-<p>Müşteri deneyimi: Telefon numarasını girer → kodu içeren WhatsApp mesajını alır → kodu girer → giriş yapar. Şifre sıfırlama talepleri de unutulan kimlik bilgileri de ortadan kalkar.</p>
+<p>Etkinleştirmek için: <strong>Addons → WABEK WhatsApp → Settings</strong> bölümünü açın ve müşteri girişinden sonraki WhatsApp kodunun herkesten mi isteneceğini, yoksa her müşterinin müşteri panelinden kendisinin mi açacağını seçin.</p>
 
 <h2>Canlıya Almadan Önce Test</h2>
 
@@ -2367,11 +2325,11 @@ Alan adınızı kaybetmemek için hemen yenileyin: {{renewal_url}}
 
 <h2>Bekleyebileceğiniz Sonuçlar</h2>
 
-<p>WhatsApp bildirimlerini kullanan WHMCS işletmecileri düzenli olarak şunları bildiriyor:</p>
+<p>Bir hosting işletmesine katkısı:</p>
 <ul>
-  <li><strong>Gecikmiş faturalarda %35-45 azalma</strong> — Müşteriler, e-posta yerine WhatsApp'tan hatırlatıldıklarında daha hızlı ödüyor</li>
+  <li><strong>Ödeme bağlantılı hatırlatmalar</strong> — son tarihten önce, o gün ve fatura geciktiğinde</li>
   <li><strong>“E-postayı almadım” taleplerinde belirgin düşüş</strong> — WhatsApp mesajları gerçekten okunuyor</li>
-  <li><strong>Daha yüksek müşteri bağlılığı</strong> — İletişim tercih ettikleri kanaldan yapıldığında müşteriler kendilerini daha bağlı hissediyor</li>
+  <li><strong>Daha az elle takip</strong> — faturalar, hizmetler ve alan adları bildirimlerini kendisi gönderir</li>
 </ul>
 `,
   },

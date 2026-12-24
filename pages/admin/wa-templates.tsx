@@ -8,27 +8,20 @@ import {
 import { Badge, Button, Card, CardHeader, Field, Input, PageHeader, SearchInput, Skeleton, Tooltip, cn } from '@/components/ui'
 import { useApiError, useAdminT, type AdminT } from '@/components/admin/i18n'
 import { ErrorState, Notice } from '@/components/admin/shared'
+import { sendErrorText } from '@/lib/send-error-text'
 import messages from '@/locales/admin/wa-templates'
 
+// Only templates that something sends. The code template is a setting of its own (Settings → Security).
 const BUILT_IN_TEMPLATES = (t: AdminT<typeof messages.en>) => [
-  { key: 'OTP', name: 'wabek_otp', params: ['otp_code'], use: t('otpVerificationCodesPositional') },
-  { key: 'WELCOME', name: 'welcome_message_v2', params: [], use: t('newCustomerWelcomeNo') },
-  { key: 'WELCOME_V1', name: 'welcome_message', params: [], use: t('welcomeLegacyNoVariables') },
   { key: 'SUPPORT_TICKET_OPEN', name: 'support_ticket_update', params: ['customer_name'], use: t('serviceUpdateNotification') },
   // Same template + parameter the support reply sends (pages/api/admin/support/reply.ts).
   { key: 'SUPPORT_REPLY', name: 'support_ticket_update', params: ['customer_name'], use: t('supportTeamReply') },
   { key: 'MARKETING', name: 'marketing_offer', params: ['customer_name', 'offer_details'], use: t('marketingCampaigns') },
-  { key: 'BROADCAST', name: 'broadcast_notification', params: ['customer_name'], use: t('bulkAnnouncements') },
-  { key: 'INVOICE_CREATED', name: 'invoice_created', params: ['customer_name'], use: t('newInvoice') },
-  { key: 'INVOICE_OVERDUE', name: 'invoice_overdue', params: ['customer_name'], use: t('overdueInvoice') },
-  { key: 'PAYMENT_REMINDER', name: 'payment_reminder', params: ['customer_name'], use: t('paymentReminder') },
-  { key: 'SERVICE_NOTIFICATION', name: 'service_notification', params: ['customer_name'], use: t('generalServiceUpdate') },
   { key: 'AI_FOLLOWUP', name: 'ai_assistant_followup', params: ['customer_name'], use: t('aiAssistantFollowUp') },
-  { key: 'PASSWORD_RESET', name: 'password_reset', params: ['customer_name'], use: t('passwordResetNotification') },
 ]
 
 export default function WATemplatesPage() {
-  const { t } = useAdminT(messages)
+  const { t, lang } = useAdminT(messages)
   const apiError = useApiError()
   const templates = useMemo(() => BUILT_IN_TEMPLATES(t), [t])
   const [config, setConfig] = useState<Record<string, string>>({})
@@ -39,12 +32,13 @@ export default function WATemplatesPage() {
   const [testing, setTesting] = useState<string | null>(null)
   const [testPhone, setTestPhone] = useState('')
   const [q, setQ] = useState('')
+  const [otpName, setOtpName] = useState('')
 
   const load = () => {
     setLoading(true); setError(false)
     axios.get('/api/admin/wa-templates')
       // Only real overrides: an empty config means every template uses its built-in name.
-      .then(r => { const c = r.data.overrides || {}; setConfig(c); setSaved(c) })
+      .then(r => { const c = r.data.overrides || {}; setConfig(c); setSaved(c); setOtpName(r.data.otp_template_name || 'wabek_otp') })
       .catch(() => setError(true))
       .finally(() => setLoading(false))
   }
@@ -70,7 +64,10 @@ export default function WATemplatesPage() {
     try {
       await axios.post('/api/admin/wa-templates/test', { templateKey, phone: testPhone })
       toast.success(t('testMessageSent'))
-    } catch (e) { toast.error(apiError(e, t('testFailed'))) }
+    } catch (e) {
+      const d = (e as { response?: { data?: { code?: string; error?: string } } }).response?.data
+      toast.error(d?.code === 'send_failed' ? sendErrorText(d.error, lang) : apiError(e, t('testFailed')), { duration: 8000 })
+    }
     setTesting(null)
   }
 
@@ -138,6 +135,14 @@ export default function WATemplatesPage() {
                   {!shown.length && <li className="p-6 text-center text-sm text-muted">{t('noMatchingTemplates')}</li>}
                 </ul>
               )}
+            </Card>
+
+            <Card className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="section-title">{t('codeTemplate')}</h2>
+                <p className="mt-1 text-sm text-body">{t('codeTemplateDesc')} {otpName && <code dir="ltr" className="rounded-md bg-chip px-2 py-0.5 font-mono text-sm text-chip-ink">{otpName}</code>}</p>
+              </div>
+              <Button size="sm" variant="secondary" href="/admin/settings?tab=security">{t('changeAndTest')}</Button>
             </Card>
 
             <Card className="space-y-4">

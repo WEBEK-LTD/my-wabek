@@ -5,6 +5,7 @@ import { loadGov, saveGov, publicSettings } from '@/lib/governance/settings'
 import { isScopeLevel } from '@/lib/governance/scope-logic'
 import { forgetScopes } from '@/lib/governance/scope'
 import { auditChange } from '@/lib/governance/audit'
+import { activePeople } from '@/lib/team-people'
 
 /**
  * GET /api/governance/record-access → { settings, members: [{ id, name, email, role, scope }], teams: [...] }
@@ -32,9 +33,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       await auditChange(req, c.user, 'settings', 'record_access', before as unknown as Record<string, unknown>, patch, { summary: 'record access' })
       return res.status(200).json({ settings: publicSettings(saved) })
     }
-    const [{ raw }, people, scopes, teams] = await Promise.all([
+    const [{ raw }, people, active, scopes, teams] = await Promise.all([
       loadGov(c.ownerId, { fresh: true }),
       accountPeople(c.ownerId),
+      activePeople(db, c.ownerId),
       db.from('governance_member_scopes').select('member_id, scope').eq('user_id', c.ownerId),
       db.from('governance_teams').select('id, name, lead_id, created_at, governance_team_members(member_id)').eq('user_id', c.ownerId).order('created_at'),
     ])
@@ -45,7 +47,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       settings: { record_scopes_enabled: raw.record_scopes_enabled, default_scope_agent: raw.default_scope_agent, default_scope_viewer: raw.default_scope_viewer },
       members: people.filter(p => p.role !== 'owner').map(p => ({ ...p, scope: byMember.get(p.id) || null })),
       teams: ((teams.data || []) as { id: string; name: string; lead_id: string | null; created_at: string; governance_team_members: { member_id: string }[] | null }[])
-        .map(t => ({ id: t.id, name: t.name, lead_id: t.lead_id, created_at: t.created_at, member_ids: (t.governance_team_members || []).map(m => m.member_id) })),
+        .map(t => ({
+          id: t.id, name: t.name, lead_id: t.lead_id && active.has(t.lead_id) ? t.lead_id : null, created_at: t.created_at,
+          member_ids: (t.governance_team_members || []).map(m => m.member_id).filter(id => active.has(id)),
+        })),
     })
   } catch (e) {
     return govFail(res, 'record-access', e)

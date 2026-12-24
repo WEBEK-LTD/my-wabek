@@ -24,27 +24,57 @@ export async function tgDeleteWebhook(token: string): Promise<void> {
   await axios.post(`${API(token)}/deleteWebhook`, { drop_pending_updates: false }, { timeout: 10000 }).catch(() => {})
 }
 
-/** Text, or a photo / document / video / audio by URL (Telegram downloads it). Returns message_id. */
-export async function tgSend(token: string, chatId: string, msg: { text?: string; media?: { type: 'image' | 'video' | 'audio' | 'document'; url: string; caption?: string } }): Promise<string | null> {
-  let method = 'sendMessage'
-  let body: Record<string, unknown> = { chat_id: chatId, text: msg.text || '' }
-  if (msg.media) {
-    const m = msg.media
-    method = m.type === 'image' ? 'sendPhoto' : m.type === 'video' ? 'sendVideo' : m.type === 'audio' ? 'sendAudio' : 'sendDocument'
-    const field = m.type === 'image' ? 'photo' : m.type
-    body = { chat_id: chatId, [field]: m.url, ...(m.caption ? { caption: m.caption.slice(0, 1024) } : {}) }
-  }
-  const { data } = await axios.post(`${API(token)}/${method}`, body, { timeout: 20000 })
-  if (!data?.ok) throw new Error(data?.description || `${method} failed`)
-  return data.result?.message_id ? String(data.result.message_id) : null
+/** Largest file a bot can receive. */
+export const TELEGRAM_MAX_BYTES = 20 * 1024 * 1024
+
+export interface TgFile { filename: string; contentType: string; content: Buffer }
+
+/** How Telegram takes a file: each method accepts a few formats only, sendDocument takes any (as a file to download). */
+export function tgMethod(f: { contentType: string; content: { length: number } }): [method: string, field: string] {
+  const mime = f.contentType.toLowerCase()
+  if (mime === 'image/gif') return ['sendAnimation', 'animation']
+  if (/^image\/(jpeg|png|webp)$/.test(mime) && f.content.length <= 10 * 1024 * 1024) return ['sendPhoto', 'photo']
+  if (mime === 'video/mp4') return ['sendVideo', 'video']
+  if (mime === 'audio/ogg') return ['sendVoice', 'voice']
+  if (/^audio\/(mpeg|mp4)$/.test(mime)) return ['sendAudio', 'audio']
+  return ['sendDocument', 'document']
 }
 
-/** file_id → downloadable bytes (files up to 20 MB through the Bot API). */
-export async function tgDownload(token: string, fileId: string): Promise<{ buffer: Buffer; path: string } | null> {
-  const { data } = await axios.get(`${API(token)}/getFile`, { params: { file_id: fileId }, timeout: 10000 })
+/**
+ * Text, or a file with its caption. Returns message_id. The file is uploaded: given a link, Telegram
+ * takes only PDF, ZIP and GIF documents and photos up to 5 MB, and shows our storage's name of the file.
+ */
+export async function tgSend(token: string, chatId: string, msg: { text?: string; file?: TgFile }): Promise<string | null> {
+  const post = async (method: string, body: unknown, timeout: number) => {
+    const { data } = await axios.post(`${API(token)}/${method}`, body, { timeout, maxBodyLength: 60 * 1024 * 1024 })
+    if (!data?.ok) throw new Error(data?.description || `${method} failed`)
+    return data.result?.message_id ? String(data.result.message_id) : null
+  }
+  const f = msg.file
+  if (!f) return post('sendMessage', { chat_id: chatId, text: msg.text || '' }, 15000)
+  const upload = (method: string, field: string) => {
+    const form = new FormData()
+    form.append('chat_id', chatId)
+    if (msg.text) form.append('caption', msg.text)
+    form.append(field, new Blob([new Uint8Array(f.content)], { type: f.contentType }), f.filename)
+    return post(method, form, 20000)
+  }
+  const [method, field] = tgMethod(f)
+  try {
+    return await upload(method, field)
+  } catch (e) {
+    // A picture Telegram does not show as a photo (very long or thin) still goes as a file.
+    if (method !== 'sendPhoto' || (e as { response?: { status?: number } })?.response?.status !== 400 || !/photo|image|dimension/i.test(tgErrorText(e))) throw e
+    return upload('sendDocument', 'document')
+  }
+}
+
+/** file_id → its bytes (throws when Telegram refuses, or the file is over the limit). */
+export async function tgDownload(token: string, fileId: string, timeoutMs = 20000): Promise<{ buffer: Buffer; path: string }> {
+  const { data } = await axios.get(`${API(token)}/getFile`, { params: { file_id: fileId }, timeout: timeoutMs })
   const path = data?.result?.file_path
-  if (!data?.ok || !path) return null
-  const r = await axios.get(`https://api.telegram.org/file/bot${token}/${path}`, { responseType: 'arraybuffer', timeout: 30000, maxContentLength: 20 * 1024 * 1024 })
+  if (!data?.ok || !path) throw new Error(data?.description || 'getFile failed')
+  const r = await axios.get(`https://api.telegram.org/file/bot${token}/${path}`, { responseType: 'arraybuffer', timeout: timeoutMs, maxContentLength: TELEGRAM_MAX_BYTES })
   return { buffer: Buffer.from(r.data), path: String(path) }
 }
 

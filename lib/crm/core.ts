@@ -11,6 +11,8 @@
 //   @mentions in notes
 //   CRM list filters (saved views)
 
+import { isCurrencyCode } from '../currencies'
+import { toLatinDigits } from '../bot-text'
 /* ── Enumerations ─────────────────────────────────────────────────────────── */
 
 export const LIFECYCLE_STAGES = ['lead', 'qualified', 'customer', 'repeat', 'vip', 'at_risk'] as const
@@ -48,16 +50,18 @@ export interface FieldDefinition {
 }
 
 export const FIELD_KEY_RE = /^[A-Za-z0-9_.-]{1,64}$/
-const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype', 'name', 'phone', 'email'])
+const UNSAFE_KEYS = ['__proto__', 'constructor', 'prototype']
+/** Columns of the contact itself. */
+const CONTACT_KEYS = ['name', 'phone', 'email']
 
 export type FieldDefError = 'invalid_key' | 'reserved_key' | 'invalid_label' | 'invalid_type' | 'invalid_options' | 'invalid_currency'
 
-/** Sanitise a posted definition. Keys are immutable after creation (they are the variable names). */
-export function sanitizeFieldDefinition(raw: unknown): { ok: true; def: FieldDefinition } | { ok: false; error: FieldDefError } {
+/** Sanitise a posted definition. Keys are immutable after creation (they are the variable names); `reserved` are the names used next to them. */
+export function sanitizeFieldDefinition(raw: unknown, reserved: string[] = CONTACT_KEYS): { ok: true; def: FieldDefinition } | { ok: false; error: FieldDefError } {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const key = typeof r.key === 'string' ? r.key.trim() : ''
   if (!FIELD_KEY_RE.test(key)) return { ok: false, error: 'invalid_key' }
-  if (RESERVED_KEYS.has(key.toLowerCase())) return { ok: false, error: 'reserved_key' }
+  if ([...UNSAFE_KEYS, ...reserved].includes(key.toLowerCase())) return { ok: false, error: 'reserved_key' }
   const label = typeof r.label === 'string' ? r.label.trim().slice(0, 80) : ''
   if (!label) return { ok: false, error: 'invalid_label' }
   const type = r.type
@@ -71,7 +75,7 @@ export function sanitizeFieldDefinition(raw: unknown): { ok: true; def: FieldDef
   let currency: string | null = null
   if (type === 'currency') {
     currency = typeof r.currency === 'string' ? r.currency.trim().toUpperCase() : ''
-    if (!/^[A-Z]{3}$/.test(currency)) return { ok: false, error: 'invalid_currency' }
+    if (!isCurrencyCode(currency)) return { ok: false, error: 'invalid_currency' }
   }
   return { ok: true, def: { key, label, type: type as FieldType, options, currency } }
 }
@@ -91,14 +95,14 @@ export function normalizeFieldValue(def: Pick<FieldDefinition, 'type' | 'options
   switch (def.type) {
     case 'number':
     case 'currency': {
-      const clean = s.replace(/[\s,]/g, '')
+      const clean = toLatinDigits(s).replace(/[\s,\u066C]/g, '').replace('\u066B', '.')
       if (!/^-?\d{1,15}(\.\d{1,6})?$/.test(clean)) return { ok: false, error: 'not_a_number' }
       const n = Number(clean)
       if (!Number.isFinite(n)) return { ok: false, error: 'not_a_number' }
       return { ok: true, value: def.type === 'currency' ? n.toFixed(2) : String(n) }
     }
     case 'date': {
-      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s)
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(toLatinDigits(s))
       if (!m) return { ok: false, error: 'not_a_date' }
       const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]))
       if (d.getUTCFullYear() !== +m[1] || d.getUTCMonth() !== +m[2] - 1 || d.getUTCDate() !== +m[3]) return { ok: false, error: 'not_a_date' }
@@ -111,6 +115,15 @@ export function normalizeFieldValue(def: Pick<FieldDefinition, 'type' | 'options
     default:
       return { ok: true, value: s }
   }
+}
+
+/** The value of a filter the way it is stored: "1,250.5" finds a currency field saved as "1250.50". A value the field cannot hold stays as typed. */
+export function fieldFilterValue(def: Pick<FieldDefinition, 'type' | 'options'>, typed: string): { value: string; also: string[] } {
+  const v = normalizeFieldValue(def, typed)
+  if (!v.ok || v.value === null) return { value: typed, also: [] }
+  // Values written before the field had a type, or by an import.
+  const also = def.type === 'number' || def.type === 'currency' ? [String(Number(v.value)), Number(v.value).toFixed(2), typed.trim()] : []
+  return { value: v.value, also: Array.from(new Set(also)).filter(x => x !== v.value) }
 }
 
 /* ── Lead score ───────────────────────────────────────────────────────────── */
@@ -431,7 +444,8 @@ export interface CrmFilter {
   owner: string | null
   scoreMin: number | null
   scoreMax: number | null
-  field: { key: string; op: FieldOp; value: string } | null
+  /** `also`: other ways the same value may be stored (set by the server, see fieldFilter). */
+  field: { key: string; op: FieldOp; value: string; also?: string[] } | null
   // CRM insights & B2B (crm/insights-b2b; migrations 230, 231, 233)
   /** RFM segments (any of). */
   rfm: string[]

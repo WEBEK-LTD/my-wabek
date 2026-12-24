@@ -1,3 +1,4 @@
+import { symbolOrder } from '@/lib/symbol-order'
 import React, { useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
 import { LockClosedIcon, SparklesIcon, WrenchScrewdriverIcon } from '@heroicons/react/24/outline'
@@ -5,15 +6,9 @@ import { Button, Card, ProgressBar, Tabs, cn } from '@/components/ui'
 import { apiError } from '@/components/analytics/format'
 import { useT } from '@/lib/i18n-local'
 import common from '@/locales/dashboard/crm-quick-wins/common'
+import type { Money } from '@/lib/crm-qw/logic'
 
 export type RangeId = '7' | '30' | '90'
-
-/** YYYY-MM-DD bounds for the last `days` days (today included). */
-export function rangeDates(days: RangeId): { from: string; to: string } {
-  const to = new Date()
-  const from = new Date(to.getTime() - (Number(days) - 1) * 86400000)
-  return { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) }
-}
 
 export function RangeTabs({ value, onChange }: { value: RangeId; onChange: (v: RangeId) => void }) {
   const { t } = useT(common)
@@ -28,7 +23,7 @@ export function PlanUsage({ used, limit, className }: { used: number; limit: num
   const { t, fmtNumber } = useT(common)
   if (limit < 0) return <p className={cn('text-xs text-muted', className)}>{t('plan_usage_unlimited', { used: fmtNumber(used) })}</p>
   return (
-    <div className={cn('flex min-w-[200px] flex-col gap-1.5', className)}>
+    <div className={cn('flex min-w-[min(200px,100%)] flex-col gap-1.5', className)}>
       <ProgressBar size="xs" value={used} max={Math.max(1, limit)} tone={used >= limit ? 'danger' : 'gradient'} aria-label={t('plan_usage', { used: fmtNumber(used), limit: fmtNumber(limit) })} />
       <p className="text-xs text-muted">{t('plan_usage', { used: fmtNumber(used), limit: fmtNumber(limit) })}</p>
     </div>
@@ -91,11 +86,23 @@ export function useMoney() {
     const n = Number(amount)
     if (amount === null || amount === undefined || !Number.isFinite(n)) return '—'
     if (currency && /^[A-Z]{3}$/.test(currency)) {
-      try { return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: Number.isInteger(n) ? 0 : 2 }).format(n) } catch { /* unknown code */ }
+      try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: Number.isInteger(n) ? 0 : 2 }).format(n)) } catch { /* unknown code */ }
     }
     const s = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(n)
     return currency ? `${s} ${currency}` : s
   }
+}
+
+/** Totals per currency: the first one in full size, the others below it. */
+export function MoneyTotals({ totals, currency }: { totals?: Money[]; currency: string }) {
+  const money = useMoney()
+  const [main = { currency, amount: 0 }, ...others] = totals || []
+  return (
+    <>
+      {money(main.amount, main.currency)}
+      {others.map(m => <span key={m.currency} className="block text-xs font-medium leading-5 tracking-normal text-muted">+ <bdi>{money(m.amount, m.currency)}</bdi></span>)}
+    </>
+  )
 }
 
 export interface TimelineEvent { id: string; action: string; actor_type: string; actor_name?: string | null; created_at: string; detail?: Record<string, unknown> }

@@ -17,10 +17,31 @@ export type BotJobKind = 'automation_resume' | 'chatbot_resume' | 'ai_reply'
 /** Longest delay a "delay" node may ask for (matches the flow editors). */
 export const BOT_MAX_DELAY_SECONDS = 60
 /**
- * Delays up to this long run inline (a short "typing" pause) as long as the
- * request's time budget allows; anything longer is scheduled.
+ * How much delay one run waits out itself, as far as the request's time
+ * budget (`deadline`) allows: a job comes back about on time, waiting is
+ * exact. Longer delays are scheduled.
  */
-export const BOT_INLINE_DELAY_MS = 3000
+export const inlineDelayMs = (deadline?: number): number => (deadline ? 10_000 : 3000)
+
+/** The runner is started for a job that is due this soon; later ones are left to the every-minute cron. */
+const KICK_WITHIN_MS = 20_000
+/** Starts per account and minute. Whatever comes on top is picked up by the runs under way. */
+const KICKS_PER_MINUTE = 10
+
+/** Starts the runner now (it waits for jobs that are due shortly). Best effort: the cron is behind it. */
+async function kickRunner(userId: string): Promise<void> {
+  if (!process.env.NEXT_PUBLIC_APP_URL && !process.env.URL) return
+  try {
+    const [{ hitRateLimit }, { kickCronRoute }] = await Promise.all([import('./middleware'), import('./cron-kick')])
+    if (await hitRateLimit(`bot-jobs-kick:${userId}`, KICKS_PER_MINUTE, 60)) await kickCronRoute('/api/automation/run-jobs', {}, 800)
+  } catch (e) { console.error('[bot-jobs] runner not started:', (e as Error)?.message) }
+}
+
+/** One more run of an automation flow or chatbot, one more answer to a WhatsApp Flow (migration 552). Never throws. */
+export async function countBotRun(kind: 'automation' | 'chatbot' | 'wa_flow', id: string): Promise<void> {
+  const { error } = await supabaseAdmin().rpc('bot_count_run', { p_kind: kind, p_id: id })
+  if (error) console.error('[bot-jobs] run not counted:', error.message)
+}
 
 let _tableMissing = false
 
@@ -57,6 +78,7 @@ export async function enqueueBotJob(job: {
       }
       return null
     }
+    if (job.runAt.getTime() - Date.now() <= KICK_WITHIN_MS) await kickRunner(job.userId)
     return id
   } catch (e) {
     console.error('[bot-jobs] enqueue failed:', (e as Error)?.message)

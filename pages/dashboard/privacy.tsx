@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
-  ArrowDownTrayIcon, CheckBadgeIcon, DocumentMagnifyingGlassIcon, EyeSlashIcon, HandRaisedIcon, InboxStackIcon,
+  ArrowDownTrayIcon, CheckBadgeIcon, DocumentMagnifyingGlassIcon, ExclamationTriangleIcon, EyeSlashIcon, HandRaisedIcon, InboxStackIcon,
   LockClosedIcon, MagnifyingGlassIcon, NoSymbolIcon, PlusIcon, ScaleIcon, TrashIcon, UserIcon, Cog6ToothIcon, ClipboardDocumentCheckIcon,
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
@@ -19,10 +19,18 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/governance/privacy'
 import common from '@/locales/dashboard/governance/common'
 import { contactLabel, phoneText } from '@/lib/channels/phone-display'
+import { eraseConfirmation, eraseConfirmationOk, type EraseArea } from '@/lib/governance/privacy-logic'
+import { useCsvExport } from '@/components/governance/useCsvExport'
+import { toLatinDigits } from '@/lib/bot-text'
 
 const CHANNELS = ['whatsapp', 'sms', 'email', 'web', 'in_person', 'phone_call', 'import', 'api'] as const
 const PURPOSES = ['marketing', 'service', 'transactional', 'profiling', 'all'] as const
 const LAWS = ['sa_pdpl', 'tr_kvkk', 'eg_pdpl', 'gdpr', 'other'] as const
+// Where a consent came from, as the system writes it. Anything else was typed by a person.
+const SOURCES: Record<string, keyof typeof messages.en> = {
+  'WhatsApp keyword': 'src_wa_keyword', 'SMS keyword': 'src_sms_keyword', API: 'ch_api', Dashboard: 'src_dashboard', 'Customer portal': 'src_portal', Kiosk: 'src_kiosk',
+  'Phone call: recording notice': 'src_call_recording', 'Phone call: AI assistant disclosure': 'src_call_ai',
+}
 type Tab = 'consent' | 'requests' | 'settings'
 
 interface Overview { settings: { privacy_laws: string[]; consent_text: string | null; dsr_contact_email: string | null }; stats: { granted_30d: number; withdrawn_30d: number; requests_30d: number }; can_export: boolean; can_manage: boolean }
@@ -81,7 +89,10 @@ function ConsentTab({ canExport }: { canExport: boolean }) {
   const params = Object.fromEntries(Object.entries({ status, channel, phone, page: String(page) }).filter(([, v]) => v))
   const q = useQuery<{ records: ConsentRecord[]; total: number; limit: number }>(['gov-consent', params], () => axios.get('/api/governance/privacy/consent', { params }).then(r => r.data), { retry: false, keepPreviousData: true })
   const filtered = !!(status || channel || phone)
-  const exportUrl = `/api/governance/privacy/consent/export?${new URLSearchParams(Object.fromEntries(Object.entries({ status, channel, phone }).filter(([, v]) => v))).toString()}`
+  const { exporting, exportCsv } = useCsvExport()
+  // Fewer digits are not searched: say so instead of showing everything as the result.
+  const digits = toLatinDigits(phone).replace(/\D/g, '').length
+  const tooShort = !!phone.trim() && digits < 4
   if (q.isError) return <Card><CrmErrorState error={q.error} onRetry={() => q.refetch()} /></Card>
   return (
     <Card padding="none">
@@ -94,14 +105,16 @@ function ConsentTab({ canExport }: { canExport: boolean }) {
           <option value="">{t('all_channels')}</option>
           {CHANNELS.map(c => <option key={c} value={c}>{t(`ch_${c}`)}</option>)}
         </Select>
-        <SearchInput size="sm" value={phone} onChange={v => { setPhone(v); setPage(1) }} placeholder={t('phone_ph')} aria-label={t('phone_aria')} wrapperClassName="lg:w-64" />
+        <SearchInput size="sm" value={phone} onChange={v => { setPhone(toLatinDigits(v)); setPage(1) }} placeholder={t('phone_ph')} aria-label={t('phone_aria')} wrapperClassName="lg:w-64" />
         <div className="lg:ms-auto">
           {canExport
-            ? <Button size="sm" variant="secondary" icon={ArrowDownTrayIcon} href={exportUrl} external>{t('export_csv')}</Button>
+            ? <Button size="sm" variant="secondary" icon={ArrowDownTrayIcon} loading={exporting}
+                onClick={() => exportCsv('/api/governance/privacy/consent/export', Object.fromEntries(Object.entries({ status, channel, phone: tooShort ? '' : phone }).filter(([, v]) => v)), 'consent-log')}>{t('export_csv')}</Button>
             : <Tooltip content={t('export_locked')}><span><Button size="sm" variant="secondary" icon={LockClosedIcon} disabled>{t('export_csv')}</Button></span></Tooltip>}
         </div>
       </div>
-      {q.isLoading ? <div className="border-t border-line-soft p-6"><Skeleton lines={6} /></div>
+      {tooShort ? <p className="border-t border-line-soft px-5 py-6 text-sm text-muted sm:px-6">{t('phone_short')}</p>
+        : q.isLoading ? <div className="border-t border-line-soft p-6"><Skeleton lines={6} /></div>
         : !q.data?.records.length ? (filtered
           ? <EmptyState size="sm" icon={MagnifyingGlassIcon} title={t('no_results')} />
           : <EmptyState size="sm" icon={ClipboardDocumentCheckIcon} title={t('empty_title')} description={t('empty_desc')} />)
@@ -114,7 +127,7 @@ function ConsentTab({ canExport }: { canExport: boolean }) {
                     <Avatar name={r.contact?.name || r.phone || '?'} size="sm" />
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-ink">{r.contact?.name || <bdi dir="ltr">{phoneText(r.phone) || '—'}</bdi>}</p>
-                      <p className="text-xs text-muted"><bdi dir="ltr">{r.phone ? `+${r.phone}` : ''}</bdi>{r.source ? ` · ${r.source}` : ''}</p>
+                      <p className="text-xs text-muted">{r.contact?.name && r.phone && <><bdi dir="ltr">{phoneText(r.phone)}</bdi>{r.source ? ' · ' : ''}</>}{r.source && (SOURCES[r.source] ? t(SOURCES[r.source]) : <bdi>{r.source}</bdi>)}</p>
                       {r.text_shown && <p className="mt-1 line-clamp-2 text-xs text-body"><span className="text-muted">{t('text_shown')}: </span>“{r.text_shown}”</p>}
                     </div>
                   </div>
@@ -141,8 +154,13 @@ function RecordConsentModal({ onClose }: { onClose: () => void }) {
   const govError = useGovError()
   const qc = useQueryClient()
   const [f, setF] = useState({ phone: '', status: 'granted', channel: 'in_person', purpose: 'marketing', source: '', text_shown: '', law: '' })
-  const save = useMutation(() => axios.post('/api/governance/privacy/consent', { ...f, law: f.law || null, source: f.source || null, text_shown: f.text_shown || null }), {
-    onSuccess: () => { toast.success(t('m_saved')); qc.invalidateQueries('gov-consent'); qc.invalidateQueries('gov-privacy'); onClose() },
+  const save = useMutation(() => axios.post<{ id: string; opted_out: boolean }>('/api/governance/privacy/consent', { ...f, law: f.law || null, source: f.source || null, text_shown: f.text_shown || null }), {
+    onSuccess: r => {
+      const about = f.purpose === 'marketing' || f.purpose === 'all'
+      if (about && f.status === 'withdrawn') toast.success(t('m_saved_out'))
+      else if (about && r.data.opted_out) toast(t('m_saved_still_out'), { duration: 9000 })
+      else toast.success(t('m_saved')); qc.invalidateQueries('gov-consent'); qc.invalidateQueries('gov-privacy'); onClose()
+    },
     onError: (e: unknown) => void toast.error(govError(e)),
   })
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF(p => ({ ...p, [k]: e.target.value }))
@@ -160,6 +178,7 @@ function RecordConsentModal({ onClose }: { onClose: () => void }) {
         <Field label={t('m_law')}>
           <Select value={f.law} onChange={set('law')}><option value="">—</option>{LAWS.map(l => <option key={l} value={l}>{t(`law_${l}`)}</option>)}</Select>
         </Field>
+        {(f.purpose === 'marketing' || f.purpose === 'all') && <p className="text-[13px] text-muted sm:col-span-2">{t(f.status === 'withdrawn' ? 'm_effect_out' : 'm_effect_in')}</p>}
         <Field label={t('m_text')} className="sm:col-span-2"><Textarea rows={3} maxLength={2000} value={f.text_shown} onChange={set('text_shown')} /></Field>
       </div>
     </Modal>
@@ -167,9 +186,13 @@ function RecordConsentModal({ onClose }: { onClose: () => void }) {
 }
 
 interface ContactHit { id: string; name: string | null; phone: string; opted_out: boolean }
+type EraseMode = 'erase' | 'anonymise'
+interface DataRequest { id: string; contact_label: string | null; kind: string; status: string; details: { areas?: EraseArea[] } | null; requested_by: string | null; created_at: string }
 interface ContactSummary { contact: ContactHit & { email: string | null }; counts: Record<string, number>; consent: Record<string, { status: string; at: string }>; history: { id: string; status: string; channel: string; purpose: string; created_at: string }[] }
 
 function RequestsTab({ canManage }: { canManage: boolean }) {
+  const canEdit = usePermissions().can('governance', 'edit')
+  const { exporting, download } = useCsvExport()
   const { t, fmtNumber, fmtDateTime } = useT(messages)
   const { t: tc } = useT(common)
   const govError = useGovError()
@@ -177,23 +200,32 @@ function RequestsTab({ canManage }: { canManage: boolean }) {
   const [term, setTerm] = useState('')
   const [debounced, setDebounced] = useState('')
   const [picked, setPicked] = useState<string | null>(null)
-  const [confirm, setConfirm] = useState<'erase' | 'anonymise' | null>(null)
-  const [digits, setDigits] = useState('')
+  const [confirm, setConfirm] = useState<EraseMode | null>(null)
+  const [typed, setTyped] = useState('')
+  const [result, setResult] = useState<{ mode: EraseMode; areas: EraseArea[]; failed: boolean } | null>(null)
   useEffect(() => { const h = setTimeout(() => setDebounced(term.trim()), 300); return () => clearTimeout(h) }, [term])
   const search = useQuery<{ contacts: ContactHit[] }>(['gov-dsr-search', debounced], () => axios.get('/api/governance/privacy/contacts', { params: { q: debounced } }).then(r => r.data), { enabled: debounced.length >= 2, retry: false })
   const summary = useQuery<ContactSummary>(['gov-dsr-contact', picked], () => axios.get(`/api/governance/privacy/contacts/${picked}`).then(r => r.data), { enabled: !!picked, retry: false })
-  const log = useQuery<{ requests: { id: string; contact_label: string | null; kind: string; status: string; requested_by: string | null; created_at: string }[]; people: { id: string; name: string }[] }>('gov-dsr-log', () => axios.get('/api/governance/privacy/requests').then(r => r.data), { retry: false })
-  const erase = useMutation(() => axios.post(`/api/governance/privacy/contacts/${picked}/erase`, { mode: confirm, confirm: digits }), {
-    onSuccess: () => {
-      toast.success(confirm === 'erase' ? t('r_done_erase') : t('r_done_anonymise'))
-      setConfirm(null); setDigits('')
-      if (confirm === 'erase') setPicked(null)
-      qc.invalidateQueries('gov-dsr-log'); qc.invalidateQueries('gov-dsr-contact'); qc.invalidateQueries('gov-privacy'); qc.invalidateQueries('gov-dsr-search')
+  const log = useQuery<{ requests: DataRequest[]; people: { id: string; name: string }[] }>('gov-dsr-log', () => axios.get('/api/governance/privacy/requests').then(r => r.data), { retry: false })
+  const erase = useMutation((mode: EraseMode) => axios.post<{ areas: EraseArea[] }>(`/api/governance/privacy/contacts/${picked}/erase`, { mode, confirm: typed }).then(r => r.data), {
+    onSuccess: (r, mode) => {
+      setResult({ mode, areas: r.areas, failed: false })
+      setConfirm(null); setTyped('')
+      if (mode === 'erase') setPicked(null)
     },
-    onError: (e: unknown) => void toast.error(govError(e)),
+    onError: (e: unknown, mode) => {
+      const d = axios.isAxiosError(e) ? e.response?.data as { code?: string; areas?: EraseArea[] } | undefined : undefined
+      if (d?.code !== 'erase_incomplete' || !d.areas) return void toast.error(govError(e))
+      setResult({ mode, areas: d.areas, failed: true })
+      setConfirm(null)
+    },
+    onSettled: () => { for (const k of ['gov-dsr-log', 'gov-dsr-contact', 'gov-privacy', 'gov-dsr-search']) qc.invalidateQueries(k) },
   })
   const people = new Map((log.data?.people || []).map(p => [p.id, p.name]))
   const s = summary.data
+  const held = Object.entries(s?.counts || {}).filter(([, n]) => n > 0)
+  const asked = eraseConfirmation(s?.contact.phone, s?.contact.name)
+  const areaName = (k: string) => t(`data_${k}` as 'data_messages')
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -237,14 +269,16 @@ function RequestsTab({ canManage }: { canManage: boolean }) {
                     </div>
                   </div>
                   <h3 className="mt-5 text-sm font-semibold text-ink">{t('r_data')}</h3>
-                  <dl className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                    {Object.entries(s.counts).map(([k, n]) => (
-                      <div key={k} className="rounded-xl bg-surface-2 px-3 py-2">
-                        <dt className="text-xs text-muted">{t(`data_${k}` as 'data_messages')}</dt>
-                        <dd className="tabular text-sm font-semibold text-ink">{fmtNumber(n)}</dd>
-                      </div>
-                    ))}
-                  </dl>
+                  {held.length === 0 ? <p className="mt-2 text-sm text-muted">{t('r_data_none')}</p> : (
+                    <dl className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      {held.map(([k, n]) => (
+                        <div key={k} className="rounded-xl bg-surface-2 px-3 py-2">
+                          <dt className="text-xs text-muted">{areaName(k)}</dt>
+                          <dd className="tabular text-sm font-semibold text-ink">{fmtNumber(n)}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
                   <h3 className="mt-5 text-sm font-semibold text-ink">{t('r_consent_now')}</h3>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {Object.keys(s.consent).length === 0 ? <span className="text-sm text-muted">{t('r_no_consent')}</span>
@@ -254,13 +288,13 @@ function RequestsTab({ canManage }: { canManage: boolean }) {
                   </div>
                   <div className="mt-6 flex flex-col gap-3">
                     <ActionRow icon={ArrowDownTrayIcon} title={t('r_export')} desc={t('r_export_d')}
-                      action={<Button size="sm" variant="secondary" icon={ArrowDownTrayIcon} href={`/api/governance/privacy/contacts/${s.contact.id}/export`} external
-                        onClick={() => setTimeout(() => qc.invalidateQueries('gov-dsr-log'), 1500)}>{t('r_export')}</Button>} />
+                      action={<Button size="sm" variant="secondary" icon={ArrowDownTrayIcon} disabled={!canEdit} loading={exporting}
+                        onClick={() => download(`/api/governance/privacy/contacts/${s.contact.id}/export`, `contact-data-${s.contact.id.slice(0, 8)}.zip`).then(() => qc.invalidateQueries('gov-dsr-log'))}>{t('r_export')}</Button>} />
                     <ActionRow icon={EyeSlashIcon} title={t('r_anonymise')} desc={t('r_anonymise_d')}
                       action={<Button size="sm" variant="secondary" disabled={!canManage} onClick={() => setConfirm('anonymise')}>{t('r_anonymise')}</Button>} />
                     <ActionRow icon={TrashIcon} title={t('r_erase')} desc={t('r_erase_d')} danger
                       action={<Button size="sm" variant="danger" disabled={!canManage} onClick={() => setConfirm('erase')}>{t('r_erase')}</Button>} />
-                    {!canManage && <p className="text-xs text-muted">{t('r_admin_only')}</p>}
+                    {!canManage && <p className="text-xs text-muted">{!canEdit && `${t('r_export_no')} `}{t('r_admin_only')}</p>}
                   </div>
                 </>
               )}
@@ -282,6 +316,7 @@ function RequestsTab({ canManage }: { canManage: boolean }) {
                   <div className="min-w-0 flex-1">
                     <p className="text-sm text-ink">{t(`kind_${r.kind}` as 'kind_export')} · <bdi dir="ltr" className="text-body">{r.contact_label || '—'}</bdi></p>
                     <p className="text-xs text-muted">{(r.requested_by && people.get(r.requested_by)) || tc('unknown_person')} · {fmtDateTime(r.created_at)}</p>
+                    {r.status === 'failed' && r.details?.areas && <p className="mt-0.5 text-xs text-danger">{t('r_left')}: {r.details.areas.filter(a => a.failed).map(a => areaName(a.key)).join(t('list_sep'))}</p>}
                   </div>
                   <Badge size="sm" tone={r.status === 'completed' ? 'success' : 'danger'}>{t(`st_${r.status}` as 'st_completed')}</Badge>
                 </li>
@@ -289,13 +324,43 @@ function RequestsTab({ canManage }: { canManage: boolean }) {
             </ul>
           )}
       </Card>
-      <Modal open={!!confirm} onClose={() => { setConfirm(null); setDigits('') }} icon={confirm === 'erase' ? TrashIcon : EyeSlashIcon}
-        title={confirm === 'erase' ? t('r_confirm_title_erase') : t('r_confirm_title_anonymise')} description={t('r_confirm_desc')} size="sm"
-        footer={<><Button variant="secondary" onClick={() => { setConfirm(null); setDigits('') }}>{tc('cancel')}</Button>
-          <Button variant="danger" loading={erase.isLoading} disabled={digits.replace(/\D/g, '').length !== 4} onClick={() => erase.mutate()}>{confirm === 'erase' ? t('r_erase') : t('r_anonymise')}</Button></>}>
-        <Field label={t('r_confirm_label')}>
-          <Input dir="ltr" inputMode="numeric" maxLength={4} value={digits} onChange={e => setDigits(e.target.value.replace(/\D/g, ''))} autoFocus />
-        </Field>
+      <Modal open={!!confirm} onClose={() => { setConfirm(null); setTyped('') }} icon={confirm === 'erase' ? TrashIcon : EyeSlashIcon}
+        title={confirm === 'erase' ? t('r_confirm_title_erase') : t('r_confirm_title_anonymise')} description={t('r_confirm_desc')}
+        footer={<><Button variant="secondary" onClick={() => { setConfirm(null); setTyped('') }}>{tc('cancel')}</Button>
+          <Button variant="danger" loading={erase.isLoading} disabled={!eraseConfirmationOk(s?.contact.phone, typed, s?.contact.name)} onClick={() => confirm && erase.mutate(confirm)}>{confirm === 'erase' ? t('r_erase') : t('r_anonymise')}</Button></>}>
+        <div className="flex flex-col gap-4 text-sm text-body">
+          <p>{t('r_open')}</p>
+          <div>
+            <p className="font-medium text-ink">{t('r_stays')}</p>
+            <ul className="mt-1 list-disc space-y-1 ps-5">
+              <li>{t('r_stays_amounts')}</li>
+              <li>{t('r_stays_blocks')}</li>
+              <li>{t('r_stays_copies')}</li>
+            </ul>
+          </div>
+          <Field label={asked.kind === 'phone' ? t('r_confirm_label') : asked.kind === 'name' ? t('r_confirm_name', { name: asked.value }) : t('r_confirm_word')}>
+            {asked.kind === 'phone'
+              ? <Input dir="ltr" inputMode="numeric" maxLength={4} value={typed} onChange={e => setTyped(e.target.value.replace(/\D/g, ''))} autoFocus />
+              : <Input dir={asked.kind === 'word' ? 'ltr' : 'auto'} autoComplete="off" value={typed} onChange={e => setTyped(e.target.value)} autoFocus />}
+          </Field>
+        </div>
+      </Modal>
+      <Modal open={!!result} onClose={() => { setResult(null); setTyped('') }} icon={result?.failed ? ExclamationTriangleIcon : CheckBadgeIcon}
+        title={result?.failed ? t('r_failed_title') : result?.mode === 'erase' ? t('r_done_erase') : t('r_done_anonymise')} description={result?.failed ? t('r_failed_desc') : undefined}
+        footer={<><Button variant="secondary" onClick={() => { setResult(null); setTyped('') }}>{tc('close')}</Button>
+          {result?.failed && <Button loading={erase.isLoading} onClick={() => erase.mutate(result.mode)}>{t('r_continue')}</Button>}</>}>
+        <ul className="divide-y divide-line-soft rounded-xl border border-line-soft">
+          {[...(result?.areas || [])].sort((a, b) => Number(!!b.failed) - Number(!!a.failed)).map(a => (
+            <li key={a.key} className="flex items-center justify-between gap-3 px-3.5 py-2 text-sm">
+              <span className="text-ink">{areaName(a.key)}</span>
+              <span className="tabular text-end text-xs text-muted">
+                {a.deleted > 0 && <span className="block">{t('r_n_deleted', { n: fmtNumber(a.deleted) })}</span>}
+                {a.cleaned > 0 && <span className="block">{t('r_n_cleaned', { n: fmtNumber(a.cleaned) })}</span>}
+                {a.failed && <span className="block font-medium text-danger">{t('r_left')}</span>}
+              </span>
+            </li>
+          ))}
+        </ul>
       </Modal>
     </div>
   )

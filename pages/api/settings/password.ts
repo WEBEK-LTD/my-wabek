@@ -1,10 +1,11 @@
 import { NextApiRequest, NextApiResponse } from 'next'
-import { requireAuth, hashPassword, comparePassword, bumpTokenVersion, issueSession } from '@/lib/auth'
+import { requireAuth, hasPassword, hashPassword, comparePassword, bumpTokenVersion, issueSession } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { hitRateLimit } from '@/lib/middleware'
 import { createPendingOtp, verifyPendingOtp, type PendingOtpPurpose } from '@/lib/otp'
 import { sendEmail } from '@/lib/email'
 import { renderEmail, getUserEmailLang, formatEmailDuration } from '@/lib/email-templates'
+import { newPasswordProblem } from '@/lib/password-rule'
 
 // Accounts created with Google / GitHub / Facebook have no password
 // (password_hash ''). They set one after proving the email address with a
@@ -24,17 +25,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // The logged-in person (a team member changes THEIR password, not the owner's).
   const selfId = user.actualUserId || user.userId
 
-  const { data: dbUser, error: userErr } = await db.from('users').select('id, email, name, role, password_hash').eq('id', selfId).maybeSingle()
+  const { data: dbUser, error: userErr } = await db.from('users').select('id, email, name, role, password_hash, sub_account_of').eq('id', selfId).maybeSingle()
   if (userErr) {
     console.error('[settings/password] lookup failed:', userErr.message)
     return res.status(500).json({ error: 'Could not update password', code: 'server_error' })
   }
   if (!dbUser) return res.status(404).json({ error: 'User not found', code: 'not_found' })
-  const hasPassword = !!dbUser.password_hash
+  const passwordSet = hasPassword(dbUser.password_hash)
 
   if (req.method === 'POST') {
     if (req.body?.action !== 'send_code') return res.status(400).json({ error: 'Unknown action', code: 'invalid_input' })
-    if (hasPassword) return res.status(400).json({ error: 'You already have a password', code: 'password_already_set' })
+    if (passwordSet) return res.status(400).json({ error: 'You already have a password', code: 'password_already_set' })
     if (!(await hitRateLimit(`pwset-code:${selfId}`, 3, 15 * 60))) {
       return res.status(429).json({ error: 'Too many codes requested. Please try again later.', code: 'rate_limited' })
     }
@@ -68,14 +69,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (typeof new_password !== 'string' || !new_password) {
     return res.status(400).json({ error: 'New password required', code: 'invalid_input' })
   }
-  if (new_password.length < 8) return res.status(400).json({ error: 'New password must be at least 8 characters', code: 'password_too_short' })
-  if (new_password.length > 256) return res.status(400).json({ error: 'New password is too long', code: 'password_too_long' })
+  const problem = await newPasswordProblem(new_password)
+  if (problem) return res.status(400).json(problem)
 
   if (!(await hitRateLimit(`pwchange:${selfId}`, 5, 15 * 60))) {
     return res.status(429).json({ error: 'Too many attempts. Please try again later.', code: 'rate_limited' })
   }
 
-  if (hasPassword) {
+  if (passwordSet) {
     if (typeof current_password !== 'string' || !current_password) {
       return res.status(400).json({ error: 'Both passwords required', code: 'invalid_input' })
     }
@@ -100,6 +101,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   // Sign out every other session, then give this one a fresh token.
   const tv = await bumpTokenVersion(selfId)
-  await issueSession(res, { ...dbUser, token_version: tv ?? 0 }, { req, method: 'password_change' })
-  return res.status(200).json({ success: true, password_set: !hasPassword })
+  await issueSession(res, { ...dbUser, token_version: tv ?? 0 }, { req, method: 'password_change', ws: user.ws })
+  return res.status(200).json({ success: true, password_set: !passwordSet })
 }

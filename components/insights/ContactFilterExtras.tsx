@@ -2,12 +2,13 @@
 // churn risk, company and branch. Rendered inside the contacts filter modal;
 // each control appears only when the plan has the feature.
 import React from 'react'
-import { useQuery } from 'react-query'
+import { useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import { Field, Input, Select, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import type { CrmFilter } from '@/lib/crm/core'
 import { RFM_SEGMENTS } from '@/lib/insights/core'
+import { EntityPicker } from './EntityPicker'
 import dict from '@/locales/dashboard/insights/common'
 
 function usePlan() {
@@ -17,17 +18,25 @@ function usePlan() {
 }
 
 interface Option { id: string; name: string }
-function useOptions(kind: 'companies' | 'branches', enabled: boolean) {
-  return useQuery<Option[]>(['ib-filter-options', kind], () =>
-    axios.get(kind === 'companies' ? '/api/crm/companies?limit=200&sort=name' : '/api/crm/branches').then(r => (r.data[kind] || []).map((x: Option) => ({ id: x.id, name: x.name }))),
+function useBranches(enabled: boolean) {
+  return useQuery<Option[]>(['ib-filter-options', 'branches'], () =>
+    axios.get('/api/crm/branches').then(r => (r.data.branches || []).map((x: Option) => ({ id: x.id, name: x.name }))),
   { enabled, staleTime: 60_000, retry: false })
+}
+const companyKey = (id: string) => ['ib-company-name', id]
+/** Name of the company in the filter (a link such as ?company=<id> carries the id only). */
+function useCompanyName(id: string | null | undefined) {
+  const { t } = useT(dict)
+  const q = useQuery<string>(companyKey(id || ''), () => axios.get(`/api/crm/companies/${id}`).then(r => r.data.company.name), { enabled: !!id && id !== 'none', staleTime: Infinity, retry: false })
+  return id === 'none' ? t('f_company_none') : q.data || '…'
 }
 
 export function InsightsFilterFields({ value, onChange }: { value: CrmFilter; onChange: (f: CrmFilter) => void }) {
   const { t } = useT(dict)
   const plan = usePlan()
-  const companies = useOptions('companies', plan.companies)
-  const branches = useOptions('branches', plan.branches)
+  const qc = useQueryClient()
+  const companyName = useCompanyName(plan.companies ? value.company : null)
+  const branches = useBranches(plan.branches)
   if (!plan.rfm && !plan.companies && !plan.branches) return null
   const rfm = value.rfm || []
   const toggle = (s: string) => onChange({ ...value, rfm: rfm.includes(s) ? rfm.filter(x => x !== s) : [...rfm, s] })
@@ -51,8 +60,8 @@ export function InsightsFilterFields({ value, onChange }: { value: CrmFilter; on
         )}
         {plan.companies && (
           <Field label={t('f_company')}>
-            <Select value={value.company || ''} onChange={e => onChange({ ...value, company: e.target.value || null })}
-              options={[{ value: '', label: t('f_any') }, { value: 'none', label: t('f_company_none') }, ...(companies.data || []).map(c => ({ value: c.id, label: c.name }))]} />
+            <EntityPicker kind="company" value={value.company ? { id: value.company, name: companyName } : null} placeholder={t('f_any')} fixed={[{ id: 'none', name: t('f_company_none') }]}
+              onChange={c => { if (c && c.id !== 'none') qc.setQueryData(companyKey(c.id), c.name); onChange({ ...value, company: c?.id || null }) }} />
           </Field>
         )}
         {plan.branches && (
@@ -70,14 +79,13 @@ export function InsightsFilterFields({ value, onChange }: { value: CrmFilter; on
 export function useInsightsFilterChips(filter: CrmFilter, setFilter: (fn: (f: CrmFilter) => CrmFilter) => void) {
   const { t, fmtNumber } = useT(dict)
   const plan = usePlan()
-  const companies = useOptions('companies', plan.companies && !!filter.company && filter.company !== 'none')
-  const branches = useOptions('branches', plan.branches && !!filter.branch && filter.branch !== 'none')
+  const companyName = useCompanyName(plan.companies ? filter.company : null)
+  const branches = useBranches(plan.branches && !!filter.branch && filter.branch !== 'none')
   const chips: Array<{ id: string; label: string; clear: () => void }> = []
   if (filter.rfm?.length) chips.push({ id: 'rfm', label: t('chip_rfm', { v: filter.rfm.map(s => t(`seg_${s}` as never)).join(', ') }), clear: () => setFilter(f => ({ ...f, rfm: [] })) })
   if (filter.churnMin !== null && filter.churnMin !== undefined) chips.push({ id: 'churn', label: t('chip_churn', { n: fmtNumber(filter.churnMin) }), clear: () => setFilter(f => ({ ...f, churnMin: null })) })
   if (filter.company) {
-    const name = filter.company === 'none' ? t('f_company_none') : companies.data?.find(c => c.id === filter.company)?.name || '…'
-    chips.push({ id: 'company', label: t('chip_company', { v: name }), clear: () => setFilter(f => ({ ...f, company: null })) })
+    chips.push({ id: 'company', label: t('chip_company', { v: companyName }), clear: () => setFilter(f => ({ ...f, company: null })) })
   }
   if (filter.branch) {
     const name = filter.branch === 'none' ? t('f_branch_none') : branches.data?.find(b => b.id === filter.branch)?.name || '…'

@@ -8,6 +8,7 @@ import messages from '@/locales/dashboard/crm-integrations/connectors'
 import type { ProviderDef } from '@/lib/integrations/registry'
 import { MSG_LANGS, NOTIFY_DEFS, pickLang, type MsgLang } from '@/lib/integrations/messages'
 import type { DetailResponse } from './DetailOverview'
+import { OfficialTemplates } from '@/components/whatsapp/OfficialTemplates'
 import { errMessage } from './shared'
 
 type Key = keyof typeof messages.en
@@ -24,6 +25,8 @@ export function MessagesTab({ data, def, canEdit, onSaved }: { data: DetailRespo
   const [instanceId, setInstanceId] = useState<string>('')
   const [cartDelay, setCartDelay] = useState<string>('60')
   const [editing, setEditing] = useState<string | null>(null)
+  // The text in the box: it may be empty while somebody writes a new one.
+  const [draft, setDraft] = useState('')
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -68,6 +71,7 @@ export function MessagesTab({ data, def, canEdit, onSaved }: { data: DetailRespo
             const custom = (templates[d.key] || '').trim()
             const text = custom || d.defaults[previewLang]
             const open = editing === d.key
+            const write = (v: string) => { setDraft(v); setTemplates(tp => ({ ...tp, [d.key]: v.trim() === d.defaults[previewLang].trim() ? '' : v })) }
             return (
               <li key={d.key} className="p-5 sm:px-6">
                 <div className="flex items-start justify-between gap-4">
@@ -79,28 +83,27 @@ export function MessagesTab({ data, def, canEdit, onSaved }: { data: DetailRespo
                 </div>
                 {open ? (
                   <div className="mt-4 space-y-3">
-                    <Field label={t('n_text_label')} hint={t('n_text_hint')}>
-                      <Textarea rows={6} maxLength={1000} showCount dir="auto" value={text}
-                        onChange={e => setTemplates(tp => ({ ...tp, [d.key]: e.target.value }))} />
+                    <Field label={t('n_text_label')} hint={draft.trim() ? t('n_text_hint') : t('n_text_empty')}>
+                      <Textarea rows={6} maxLength={1000} showCount dir="auto" value={draft} onChange={e => write(e.target.value)} />
                     </Field>
                     <div>
                       <p className="mb-1.5 text-xs font-medium text-muted">{t('n_placeholders')}</p>
                       <div className="flex flex-wrap gap-1.5">
                         {d.placeholders.map(p => (
-                          <button key={p} type="button" onClick={() => setTemplates(tp => ({ ...tp, [d.key]: `${(tp[d.key] || d.defaults[previewLang]).trimEnd()} {{${p}}}` }))}
+                          <button key={p} type="button" onClick={() => write(`${draft.trimEnd()} {{${p}}}`.trimStart())}
                             className="rounded-full bg-chip px-2.5 py-1 font-mono text-xs text-chip-ink transition hover:brightness-95" dir="ltr">{`{{${p}}}`}</button>
                         ))}
                       </div>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      <Button size="sm" variant="ghost" icon={ArrowUturnLeftIcon} onClick={() => setTemplates(tp => ({ ...tp, [d.key]: '' }))}>{t('n_reset')}</Button>
+                      <Button size="sm" variant="ghost" icon={ArrowUturnLeftIcon} onClick={() => write(d.defaults[previewLang])}>{t('n_reset')}</Button>
                       <Button size="sm" variant="secondary" onClick={() => setEditing(null)}>{t('n_done')}</Button>
                     </div>
                   </div>
                 ) : (
                   <div className="mt-3 flex items-start gap-3">
                     <MessageBubble text={text} lang={previewLang} muted={!notify[d.key]} />
-                    {canEdit && <Button size="icon-sm" variant="ghost" icon={PencilSquareIcon} onClick={() => setEditing(d.key)} aria-label={t('n_edit')} />}
+                    {canEdit && <Button size="icon-sm" variant="ghost" icon={PencilSquareIcon} onClick={() => { setDraft(text); setEditing(d.key) }} aria-label={t('n_edit')} />}
                   </div>
                 )}
               </li>
@@ -114,7 +117,7 @@ export function MessagesTab({ data, def, canEdit, onSaved }: { data: DetailRespo
           <CardHeader title={t('n_options')} />
           <div className="mt-4 space-y-4">
             <Field label={t('n_language')} hint={t('n_language_hint')}>
-              <Select value={language} onChange={e => setLanguage(e.target.value)} disabled={!canEdit}
+              <Select value={language} onChange={e => { setLanguage(e.target.value); setEditing(null) }} disabled={!canEdit}
                 options={[{ value: 'auto', label: t('n_lang_auto') }, ...MSG_LANGS.map(l => ({ value: l, label: t(`lang_${l}` as Key) }))]} />
             </Field>
             <Field label={t('n_instance')}>
@@ -124,7 +127,7 @@ export function MessagesTab({ data, def, canEdit, onSaved }: { data: DetailRespo
             {def.capabilities.includes('abandoned_cart') && (
               <Field label={t('n_cart_delay')} hint={t('n_cart_delay_hint')}>
                 <Select value={cartDelay} onChange={e => setCartDelay(e.target.value)} disabled={!canEdit}
-                  options={delays.map(m => ({ value: String(m), label: m < 60 ? t('n_minutes', { n: m }) : t('n_hours', { n: m / 60 }) }))} />
+                  options={delays.map(m => ({ value: String(m), label: m <= 60 ? t('n_minutes', { n: m }) : t('n_hours', { n: m / 60 }) }))} />
               </Field>
             )}
             {!connected.length && <p className="rounded-card bg-warning-bg p-3 text-sm text-warning">{t('n_no_number')}</p>}
@@ -136,6 +139,7 @@ export function MessagesTab({ data, def, canEdit, onSaved }: { data: DetailRespo
           </div>
         )}
       </div>
+      <div className="xl:col-span-2"><OfficialTemplates area="stores" /></div>
     </div>
   )
 }

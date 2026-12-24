@@ -3,6 +3,7 @@ import {
   ClockIcon, TagIcon, UserPlusIcon, StopCircleIcon,
 } from '@heroicons/react/24/outline'
 import type { Tone } from '@/components/ui'
+import { normalizeText } from '@/lib/bot-text'
 import type messages from '@/locales/dashboard/chatbot'
 
 type Key = keyof typeof messages.en
@@ -13,8 +14,8 @@ export type ChatbotT = (key: Key, vars?: Record<string, string | number | null |
  * Chatbot flow data model (stored as-is in chatbot_flows.nodes / .edges and
  * walked by lib/chatbot-engine.ts):
  *   node  { id, type, data, position: { x, y } }
- *   edge  { id, source, target, label }  — label is a button's text for
- *         "buttons" nodes, 'true' / 'false' for "condition", null otherwise.
+ *   edge  { id, source, target, label }  — label is a button's id for
+ *         "buttons" nodes (its text in flows saved long ago), 'true' / 'false' for "condition", null otherwise.
  */
 export type NodeType = 'start' | 'message' | 'question' | 'buttons' | 'condition' | 'delay' | 'tag' | 'assign' | 'end'
 
@@ -73,11 +74,37 @@ export const CONDITION_OPERATORS: Array<{ value: string; label: Key }> = [
   { value: 'not_empty', label: 'op_not_empty' },
 ]
 
+/** A stored flow as the editor works on it: every button has an id, and its branch is tied to that id instead of its text. */
+export function openFlow(nodes: FlowNode[], edges: FlowEdge[]): { nodes: FlowNode[]; edges: FlowEdge[] } {
+  const own = nodes.map(n => (n.type === 'buttons' && Array.isArray(n.data?.buttons)
+    ? { ...n, data: { ...n.data, buttons: (n.data.buttons as FlowButton[]).map(b => (b.id ? b : { ...b, id: uid() })) } } : n))
+  return {
+    nodes: own,
+    edges: edges.map(e => {
+      const buttons = own.find(n => n.id === e.source && n.type === 'buttons')?.data.buttons as FlowButton[] | undefined
+      if (!buttons || !e.label || buttons.some(b => b.id === e.label)) return e
+      const b = buttons.find(x => x.text === e.label) || buttons.find(x => normalizeText(x.text) === normalizeText(e.label!))
+      return b ? { ...e, label: b.id } : e
+    }),
+  }
+}
+
+/** The first buttons step whose choices cannot be told apart, or have no text. */
+export function buttonsProblem(nodes: FlowNode[]): { nodeId: string; problem: 'same' | 'empty' } | null {
+  for (const n of nodes) {
+    if (n.type !== 'buttons') continue
+    const texts = ((n.data?.buttons || []) as FlowButton[]).map(b => normalizeText(b.text || ''))
+    if (texts.some(x => !x)) return { nodeId: n.id, problem: 'empty' }
+    if (new Set(texts).size < texts.length) return { nodeId: n.id, problem: 'same' }
+  }
+  return null
+}
+
 /** Edge labels of a node's outgoing slots (each slot holds at most one edge). */
 export function slotLabels(node: FlowNode): Array<string | null> {
   if (node.type === 'end') return []
   if (node.type === 'condition') return ['true', 'false']
-  if (node.type === 'buttons') return ((node.data.buttons || []) as FlowButton[]).filter(b => b.text).map(b => b.text)
+  if (node.type === 'buttons') return ((node.data.buttons || []) as FlowButton[]).filter(b => b.text).map(b => b.id)
   return [null]
 }
 
@@ -87,7 +114,7 @@ export function slotsOf(node: FlowNode, t: ChatbotT): Array<{ label: string | nu
   if (node.type === 'condition') return [{ label: 'true', title: t('slot_true') }, { label: 'false', title: t('slot_false') }]
   if (node.type === 'buttons') {
     const buttons: FlowButton[] = node.data.buttons || []
-    return buttons.filter(b => b.text).map(b => ({ label: b.text, title: t('slot_button', { text: b.text }) }))
+    return buttons.filter(b => b.text).map(b => ({ label: b.id, title: t('slot_button', { text: b.text }) }))
   }
   if (node.type === 'question') return [{ label: null, title: t('slot_after_answer') }]
   return [{ label: null, title: t('slot_then') }]

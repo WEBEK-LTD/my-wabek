@@ -11,7 +11,7 @@ import {
   Avatar, Badge, Button, Card, Checkbox, ConfirmDialog, DataTable, EmptyState, Field, Input, Modal, PageHeader, Select, StatCard, Switch, Tabs, Textarea, cn,
 } from '@/components/ui'
 import { useAdminT } from '@/components/admin/i18n'
-import { ErrorState, Notice } from '@/components/admin/shared'
+import { ErrorState, Notice, Pagination } from '@/components/admin/shared'
 import { pgError } from '@/components/platform-growth/shared'
 import { useMoney } from '@/components/platform-growth/affiliates/money'
 import type { Balance, ProgramSettings } from '@/components/platform-growth/affiliates/types'
@@ -34,7 +34,12 @@ interface Pay {
   id: string; affiliate_id: string; amount: number; currency: string; method: string; status: 'requested' | 'approved' | 'paid' | 'rejected'
   reference: string | null; requested_at: string; paid_at: string | null; affiliate: AffInfo | null; payout_details: string | null
 }
-interface Data { settings: ProgramSettings; affiliates: Aff[]; commissions: Comm[]; payouts: Pay[] }
+interface Data {
+  settings: ProgramSettings; page_size: number; total: number
+  counts: { approved: number; pending: number; flagged: number; open_payouts: number }
+  affiliates?: Aff[]; commissions?: Comm[]; payouts?: Pay[]
+}
+type Filter = 'flagged' | 'all'
 
 const ST_TONE = { pending: 'warning', approved: 'success', rejected: 'danger', suspended: 'neutral' } as const
 const CS_TONE = { pending: 'info', approved: 'success', flagged: 'warning', reversed: 'danger' } as const
@@ -44,17 +49,27 @@ const ERR = ['payout_state', 'reference_required', 'already_reversed', 'invalid_
 export default function AdminAffiliatesPage() {
   const { t, fmtNumber } = useAdminT(messages)
   const qc = useQueryClient()
-  const { data, isLoading, isError, refetch } = useQuery<Data>('admin-affiliates', () => axios.get('/api/admin/affiliates').then(r => r.data))
-  const [tab, setTab] = useState('affiliates')
+  const [tab, setTabRaw] = useState('affiliates')
+  const [page, setPage] = useState(1)
+  const [filter, setFilterRaw] = useState<Filter>('flagged')
+  const view = tab === 'settings' ? 'affiliates' : tab
+  const params = { view, page, ...(view === 'commissions' ? { filter } : {}) }
+  const { data, isLoading, isError, isPreviousData, refetch } = useQuery<Data>(['admin-affiliates', params],
+    () => axios.get('/api/admin/affiliates', { params }).then(r => r.data), { keepPreviousData: true })
+  // The last row of the last page was just decided: go back to a page that exists.
+  const pages = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1
+  useEffect(() => { if (data && !isPreviousData && page > pages) setPage(pages) }, [data, isPreviousData, page, pages])
   const codes = useMemo(() => Object.fromEntries(ERR.map(c => [c, t(`err_${c}` as Key)])), [t])
   const saveSettings = useMutation((s: ProgramSettings) => axios.put('/api/admin/affiliates', { settings: s }), {
     onSuccess: () => { toast.success(t('saved')); qc.invalidateQueries('admin-affiliates') },
     onError: (e: unknown) => void toast.error(pgError(e, codes)),
   })
 
-  const affs = data?.affiliates || []
-  const flagged = (data?.commissions || []).filter(c => c.status === 'flagged').length
-  const requests = (data?.payouts || []).filter(p => p.status === 'requested' || p.status === 'approved').length
+  const flagged = data?.counts.flagged || 0
+  const requests = data?.counts.open_payouts || 0
+  const setTab = (id: string) => { setTabRaw(id); setPage(1); if (id === 'commissions') setFilterRaw(flagged > 0 ? 'flagged' : 'all') }
+  const setFilter = (v: Filter) => { setFilterRaw(v); setPage(1) }
+  const loading = (rows: unknown[] | undefined) => isLoading || (isPreviousData && !rows)
 
   return (
     <AdminLayout title={t('page_title')}>
@@ -69,8 +84,8 @@ export default function AdminAffiliatesPage() {
             </div>
           )}
           <div className="grid gap-3.5 [grid-template-columns:repeat(auto-fit,minmax(190px,1fr))]">
-            <StatCard loading={isLoading} icon={UserGroupIcon} label={t('stat_active')} value={fmtNumber(affs.filter(a => a.status === 'approved').length)} />
-            <StatCard loading={isLoading} icon={ClockIcon} label={t('stat_pending')} value={fmtNumber(affs.filter(a => a.status === 'pending').length)} subTone="warning" />
+            <StatCard loading={isLoading} icon={UserGroupIcon} label={t('stat_active')} value={fmtNumber(data?.counts.approved || 0)} />
+            <StatCard loading={isLoading} icon={ClockIcon} label={t('stat_pending')} value={fmtNumber(data?.counts.pending || 0)} subTone="warning" />
             <StatCard loading={isLoading} icon={ShieldCheckIcon} label={t('stat_flagged')} value={fmtNumber(flagged)} />
             <StatCard loading={isLoading} icon={WalletIcon} label={t('stat_requests')} value={fmtNumber(requests)} />
           </div>
@@ -83,10 +98,11 @@ export default function AdminAffiliatesPage() {
                 { id: 'settings', label: t('tab_settings') },
               ]} />
             </div>
-            {tab === 'affiliates' && <AffiliatesTab rows={affs} loading={isLoading} codes={codes} defaultRate={data?.settings.base_rate_pct} />}
-            {tab === 'commissions' && <CommissionsTab rows={data?.commissions || []} loading={isLoading} codes={codes} />}
-            {tab === 'payouts' && <PayoutsTab rows={data?.payouts || []} loading={isLoading} codes={codes} />}
+            {tab === 'affiliates' && <AffiliatesTab rows={data?.affiliates || []} loading={loading(data?.affiliates)} codes={codes} defaultRate={data?.settings.base_rate_pct} />}
+            {tab === 'commissions' && <CommissionsTab rows={data?.commissions || []} loading={loading(data?.commissions)} codes={codes} filter={filter} setFilter={setFilter} />}
+            {tab === 'payouts' && <PayoutsTab rows={data?.payouts || []} loading={loading(data?.payouts)} codes={codes} />}
             {tab === 'settings' && data && <SettingsTab value={data.settings} saving={saveSettings.isLoading} onSave={s => saveSettings.mutate(s)} />}
+            {tab !== 'settings' && data && <Pagination page={page} total={data.total} pageSize={data.page_size} onChange={setPage} className="px-4 pb-4" />}
           </Card>
         </div>
       )}
@@ -99,7 +115,7 @@ function Who({ name, email, code }: { name?: string | null; email?: string | nul
     <div className="flex min-w-0 items-center gap-2.5">
       <Avatar name={name || email || code || '?'} size="sm" />
       <div className="min-w-0">
-        <p className="truncate text-sm font-medium text-ink">{name || email || '—'}</p>
+        <p className="truncate text-sm font-medium text-ink" dir="auto">{name || email || '—'}</p>
         <p dir="ltr" className="truncate text-start text-xs text-muted">{code ? <span className="font-mono">{code}</span> : null}{code && email ? ' · ' : ''}{email}</p>
       </div>
     </div>
@@ -111,10 +127,9 @@ function AffiliatesTab({ rows, loading, codes, defaultRate }: { rows: Aff[]; loa
   const { t, fmtNumber } = useAdminT(messages)
   const money = useMoney()
   const [edit, setEdit] = useState<Aff | null>(null)
-  const sorted = [...rows].sort((a, b) => (a.status === 'pending' ? -1 : 0) - (b.status === 'pending' ? -1 : 0))
   return (
     <>
-      <DataTable<Aff> rows={sorted} loading={loading} rowKey={r => r.id} minWidth={760} caption={t('tab_affiliates')}
+      <DataTable<Aff> rows={rows} loading={loading} rowKey={r => r.id} minWidth={760} caption={t('tab_affiliates')}
         empty={<EmptyState size="sm" icon={MegaphoneIcon} title={t('empty_affiliates')} description={t('empty_affiliates_desc')} />}
         columns={[
           { key: 'a', header: t('col_affiliate'), cell: r => <Who name={r.name} email={r.email} code={r.code} /> },
@@ -171,28 +186,25 @@ function ManageModal({ aff, onClose, codes }: { aff: Aff | null; onClose: () => 
 }
 
 /* ── Commissions ────────────────────────────────────────────── */
-function CommissionsTab({ rows, loading, codes }: { rows: Comm[]; loading: boolean; codes: Record<string, string> }) {
+function CommissionsTab({ rows, loading, codes, filter, setFilter }: { rows: Comm[]; loading: boolean; codes: Record<string, string>; filter: Filter; setFilter: (v: Filter) => void }) {
   const { t, fmtDate } = useAdminT(messages)
   const money = useMoney()
   const qc = useQueryClient()
-  const hasFlagged = rows.some(r => r.status === 'flagged')
-  const [filter, setFilter] = useState<'flagged' | 'all'>(hasFlagged ? 'flagged' : 'all')
   const [reverse, setReverse] = useState<Comm | null>(null)
   const m = useMutation(({ id, action }: { id: string; action: 'approve' | 'reverse' }) => axios.patch(`/api/admin/affiliates/commissions/${id}`, { action }), {
     onSuccess: () => { toast.success(t('updated')); qc.invalidateQueries('admin-affiliates'); setReverse(null) },
     onError: (e: unknown) => void toast.error(pgError(e, codes)),
   })
-  const list = filter === 'flagged' ? rows.filter(r => r.status === 'flagged') : rows
   return (
     <>
       <div className="flex justify-end px-4 pt-4">
-        <Tabs size="sm" variant="segmented" value={filter} onChange={v => setFilter(v as 'flagged' | 'all')}
+        <Tabs size="sm" variant="segmented" value={filter} onChange={v => setFilter(v as Filter)}
           tabs={[{ id: 'flagged', label: t('filter_flagged') }, { id: 'all', label: t('filter_all') }]} />
       </div>
-      <DataTable<Comm> rows={list} loading={loading} rowKey={r => r.id} minWidth={820} caption={t('tab_commissions')}
+      <DataTable<Comm> rows={rows} loading={loading} rowKey={r => r.id} minWidth={820} caption={t('tab_commissions')}
         empty={<EmptyState size="sm" icon={CheckCircleIcon} title={filter === 'flagged' ? t('empty_commissions_flagged') : t('empty_commissions')} />}
         columns={[
-          { key: 'd', header: t('col_date'), cell: r => <span className="text-ink">{fmtDate(r.created_at)}</span> },
+          { key: 'd', header: t('col_date'), cell: r => <span className="whitespace-nowrap text-ink">{fmtDate(r.created_at)}</span> },
           { key: 'a', header: t('col_affiliate'), cell: r => <span dir="ltr" className="font-mono text-xs font-semibold text-ink">{r.affiliate?.code || '—'}</span> },
           { key: 'c', header: t('col_customer'), hideBelow: 'md', cell: r => <span dir="ltr" className="truncate text-xs text-muted">{r.referred_email || '—'}</span> },
           { key: 'g', header: t('col_paid_amount'), align: 'end', hideBelow: 'lg', cell: r => <span dir="ltr" className="tabular text-muted">{money(r.gross_amount, r.currency)}</span> },
@@ -200,7 +212,7 @@ function CommissionsTab({ rows, loading, codes }: { rows: Comm[]; loading: boole
           { key: 'f', header: t('col_flags'), cell: r => r.fraud_flags.length ? (
             <div className="flex flex-wrap gap-1">{r.fraud_flags.map(f => <Badge key={f} tone="warning" size="sm">{t(`flag_${f}` as Key)}</Badge>)}</div>
           ) : <span className="text-xs text-success">{t('no_flags')}</span> },
-          { key: 's', header: t('col_status'), cell: r => <Badge tone={CS_TONE[r.status]} dot>{t(`cs_${r.status}` as Key)}</Badge> },
+          { key: 's', header: t('col_status'), cell: r => { const st = r.status === 'pending' && Date.parse(r.available_at) <= Date.now() ? 'approved' : r.status; return <Badge tone={CS_TONE[st]} dot>{t(`cs_${st}` as Key)}</Badge> } },
           { key: 'x', header: <span className="sr-only">{t('actions')}</span>, align: 'end', cell: r => r.status === 'reversed' ? null : (
             <div className="flex justify-end gap-1.5">
               {r.status === 'flagged' && <Button size="xs" loading={m.isLoading && m.variables?.id === r.id && m.variables.action === 'approve'} onClick={() => m.mutate({ id: r.id, action: 'approve' })}>{t('approve')}</Button>}
@@ -228,14 +240,13 @@ function PayoutsTab({ rows, loading, codes }: { rows: Pay[]; loading: boolean; c
     onError: (e: unknown) => void toast.error(pgError(e, codes)),
   })
   const open = (s: string) => s === 'requested' || s === 'approved'
-  const sorted = [...rows].sort((a, b) => Number(open(b.status)) - Number(open(a.status)))
   return (
     <>
       <div className="px-4 pt-4"><Notice tone="info" icon={BanknotesIcon}>{t('s_manual')}</Notice></div>
-      <DataTable<Pay> rows={sorted} loading={loading} rowKey={r => r.id} minWidth={820} caption={t('tab_payouts')}
+      <DataTable<Pay> rows={rows} loading={loading} rowKey={r => r.id} minWidth={820} caption={t('tab_payouts')}
         empty={<EmptyState size="sm" icon={WalletIcon} title={t('empty_payouts')} />}
         columns={[
-          { key: 'd', header: t('col_date'), cell: r => <span className="text-ink">{fmtDate(r.requested_at)}</span> },
+          { key: 'd', header: t('col_date'), cell: r => <span className="whitespace-nowrap text-ink">{fmtDate(r.requested_at)}</span> },
           { key: 'a', header: t('col_affiliate'), cell: r => <Who name={r.affiliate?.name} email={r.affiliate?.email} code={r.affiliate?.code} /> },
           { key: 'm', header: t('col_amount'), align: 'end', cell: r => <span dir="ltr" className="tabular font-semibold text-ink">{money(r.amount, r.currency)}</span> },
           { key: 'me', header: t('col_method'), hideBelow: 'md', cell: r => <span className="text-muted">{t(`method_${r.method}` as Key)}</span> },

@@ -12,13 +12,14 @@ export interface QuoteRow {
 export interface QuoteStats {
   total: number; sent: number; viewed: number; accepted: number; declined: number; accepted_value: number; open_value: number
   currency: string | null; used_this_month: number; limit_month: number
+  by_currency?: { currency: string; open_value: number; accepted_value: number }[]
 }
 
 export interface LoyaltyMember { id: string; phone: string; name: string | null; contact_id: string | null; points_balance: number; lifetime_points: number; total_spent: number; orders_count: number; last_order_at: string | null }
 export interface LoyaltyTx { id: string; kind: string; points: number; order_ref: string | null; amount: number | null; note: string | null; created_at: string; account?: { phone: string; name: string | null } | null }
 export interface LoyaltyReward { id: string; name: string; description: string | null; points_cost: number; discount_type: 'percent' | 'fixed'; discount_value: number; valid_days: number; is_active: boolean }
 
-export interface AutoCampaign { kind: 'birthday' | 'renewal' | 'winback'; id: string | null; enabled: boolean; config: { send_hour: number; inactive_days: number; days_before: number[]; coupon: { enabled: boolean } }; last_run_at: string | null; last_run_sent: number; sent_30d: number; failed_30d: number }
+export interface AutoCampaign { kind: 'birthday' | 'renewal' | 'winback'; id: string | null; enabled: boolean; config: { send_hour: number; inactive_days: number; days_before: number[]; coupon: { enabled: boolean } }; last_run_at: string | null; last_run_sent: number; run_state?: string | null; sent_30d: number; failed_30d: number }
 
 export interface EmailCampaign { id: string; name: string; subject: string; status: string; scheduled_at: string | null; started_at: string | null; completed_at: string | null; total: number; last_error: string | null; created_at: string; stats: EmailStats; preheader?: string | null; from_name?: string | null }
 

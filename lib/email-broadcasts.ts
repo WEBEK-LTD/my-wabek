@@ -4,9 +4,13 @@
 // pages/api/email/unsubscribe.ts. Schema: supabase/migrations/039_email_broadcasts.sql.
 import { createHmac } from 'crypto'
 import { supabaseAdmin } from './supabase'
-import { emailTemplate, sendEmail } from './email'
+import { emailDir, emailTemplate, platformBrand, sendEmail } from './email'
+import type { EmailBrand } from './email'
+import { RELEASE } from './whats-new/release'
+import { releaseEmailHtml, releaseEmailText } from './whats-new/email'
 import { escapeHtml, getJwtSecret, safeEqual } from './security'
-import { getSetting } from './settings'
+import { getSetting, settingObject } from './settings'
+import { planCodeOf, planRefs } from './plan-codes'
 
 type DB = ReturnType<typeof supabaseAdmin>
 
@@ -32,13 +36,15 @@ export interface BroadcastContent {
   subject: Partial<Record<BroadcastLang, string>>
   body: Partial<Record<BroadcastLang, string>>
   button: { url: string; label: Partial<Record<BroadcastLang, string>> } | null
+  /** The "What's new" design with the features of this release (lib/whats-new/release.ts). */
+  release?: string
 }
 
 /** Stored shape of email_broadcasts.body: the texts per language + the optional button. */
-export type StoredBody = Partial<Record<BroadcastLang, string>> & { button?: BroadcastContent['button'] }
+export type StoredBody = Partial<Record<BroadcastLang, string>> & { button?: BroadcastContent['button']; release?: string }
 
 export function contentToStored(c: BroadcastContent): { subject: Record<string, string>; body: StoredBody } {
-  return { subject: { ...c.subject } as Record<string, string>, body: { ...c.body, ...(c.button ? { button: c.button } : {}) } }
+  return { subject: { ...c.subject } as Record<string, string>, body: { ...c.body, ...(c.button ? { button: c.button } : {}), ...(c.release ? { release: c.release } : {}) } }
 }
 
 export function contentFromStored(subject: unknown, body: unknown): BroadcastContent {
@@ -49,6 +55,7 @@ export function contentFromStored(subject: unknown, body: unknown): BroadcastCon
     if (typeof s[l] === 'string' && s[l]) out.subject[l] = s[l] as string
     if (typeof b[l] === 'string' && b[l]) out.body[l] = b[l] as string
   }
+  if (b.release === RELEASE.id) out.release = RELEASE.id
   const btn = b.button as { url?: unknown; label?: Record<string, unknown> } | undefined
   if (btn && typeof btn.url === 'string' && /^https:\/\//i.test(btn.url)) {
     const label: Partial<Record<BroadcastLang, string>> = {}
@@ -68,7 +75,7 @@ const str = (v: unknown) => (typeof v === 'string' ? v : '')
 /** Validates client input. Returns the normalised content or an English error message. */
 export function parseContent(input: unknown): { content: BroadcastContent } | { error: string } {
   if (!input || typeof input !== 'object') return { error: 'Content is required' }
-  const raw = input as { subject?: Record<string, unknown>; body?: Record<string, unknown>; button?: { url?: unknown; label?: Record<string, unknown> } | null }
+  const raw = input as { subject?: Record<string, unknown>; body?: Record<string, unknown>; button?: { url?: unknown; label?: Record<string, unknown> } | null; release?: unknown }
   const content: BroadcastContent = { subject: {}, body: {}, button: null }
   for (const l of BROADCAST_LANGS) {
     const subject = str(raw.subject?.[l]).replace(/[\r\n]+/g, ' ').trim()
@@ -80,6 +87,7 @@ export function parseContent(input: unknown): { content: BroadcastContent } | { 
     content.body[l] = body
   }
   if (!filledLangs(content).length) return { error: 'Write the email in at least one language' }
+  if (raw.release === RELEASE.id) content.release = RELEASE.id
   const url = str(raw.button?.url).trim()
   if (url) {
     let ok = false
@@ -131,7 +139,8 @@ const A_STYLE = 'color:#0f766e;text-decoration:underline'
  * after the markup is built, HTML-escaped, so a user's name cannot inject
  * markup or links.
  */
-export function renderBodyHtml(text: string, vars: RecipientVars): string {
+export function renderBodyHtml(text: string, vars: RecipientVars, lang: BroadcastLang = 'en'): string {
+  const font = emailDir(lang).font
   const paragraphs = text.split(/\n{2,}/).map(p => p.trim()).filter(Boolean)
   return paragraphs.map(p => {
     let h = escapeHtml(p)
@@ -143,7 +152,7 @@ export function renderBodyHtml(text: string, vars: RecipientVars): string {
       })
     h = h.replace(/\n/g, '<br>')
     h = subVars(h, vars, escapeHtml)
-    return `<p style="${P_STYLE}">${h}</p>`
+    return `<p class="em-text" style="${P_STYLE};font-family:${font}">${h}</p>`
   }).join('\n')
 }
 
@@ -155,13 +164,13 @@ export function renderBodyText(text: string, vars: RecipientVars): string {
   return subVars(plain, vars, v => v)
 }
 
-export interface Brand { name: string; color: string }
+export interface Brand { name: string; color: string; mail?: EmailBrand }
 
 export async function getBrand(): Promise<Brand> {
-  const s = await getSetting('brand_settings', null) as { brand_name?: unknown; brand_color?: unknown } | null
-  const name = (typeof s?.brand_name === 'string' && s.brand_name.trim()) || process.env.NEXT_PUBLIC_APP_NAME || 'WABEK'
-  const color = typeof s?.brand_color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(s.brand_color) ? s.brand_color : '#00D46A'
-  return { name, color }
+  const s = settingObject(await getSetting('brand_settings', null))
+  const color = typeof s.brand_color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(s.brand_color) ? s.brand_color : '#00D46A'
+  const mail = await platformBrand()
+  return { name: mail.name, color, mail }
 }
 
 export const appBaseUrl = () => (process.env.NEXT_PUBLIC_APP_URL || 'https://waabek.com').replace(/\/+$/, '')
@@ -178,12 +187,19 @@ export function renderEmail(c: BroadcastContent, lang: BroadcastLang, vars: Reci
   const button = c.button
     ? `<p style="margin:8px 0 24px"><a href="${escapeHtml(c.button.url)}" target="_blank" rel="noopener" style="display:inline-block;background:${brand.color};color:#000;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;font-size:15px">${escapeHtml(subVars(btnLabel, vars, v => v))}</a></p>`
     : ''
+  if (c.release && brand.mail) {
+    const label = subVars(btnLabel, vars, v => v)
+    const html = releaseEmailHtml({ lang: L, brand: brand.mail, subject, introHtml: renderBodyHtml(body, vars, L), button: c.button ? { url: c.button.url, label } : null, stopUrl: unsubscribeUrl })
+    const text = [renderBodyText(body, vars), releaseEmailText(L, brand.name), c.button ? `${label}: ${c.button.url}` : '',
+      `--\n${tx.reason.replace('{brand}', brand.name)}${unsubscribeUrl ? `\n${tx.unsubscribe}: ${unsubscribeUrl}` : ''}`].filter(Boolean).join('\n\n')
+    return { lang: L, subject, html, text }
+  }
   const reason = escapeHtml(tx.reason.replace('{brand}', brand.name))
   const unsub = unsubscribeUrl
     ? ` <a href="${escapeHtml(unsubscribeUrl)}" style="color:#6b7280;text-decoration:underline">${escapeHtml(tx.unsubscribe)}</a>`
     : ''
   const content = `<div dir="${rtl ? 'rtl' : 'ltr'}" lang="${L}" style="text-align:${rtl ? 'right' : 'left'}">
-${renderBodyHtml(body, vars)}
+${renderBodyHtml(body, vars, L)}
 ${button}
 <p style="margin:24px 0 0;padding-top:16px;border-top:1px solid #e5e7eb;font-size:12px;line-height:1.6;color:#9ca3af">${reason}${unsub}</p>
 </div>`
@@ -223,7 +239,7 @@ export function unsubscribeUrl(userId: string, lang: BroadcastLang): string | nu
 
 export const SEGMENTS = ['all', 'paying', 'trial', 'expiring', 'expired'] as const
 export type Segment = (typeof SEGMENTS)[number]
-export const SOURCES = ['any', 'stripe', 'apple'] as const
+export const SOURCES = ['any', 'stripe', 'apple', 'google', 'reseller', 'manual'] as const
 export type PaySource = (typeof SOURCES)[number]
 export const AUDIENCE_LANGS = ['en', 'ar', 'fr', 'tr'] as const
 
@@ -234,13 +250,13 @@ export const AUDIENCE_LANGS = ['en', 'ar', 'fr', 'tr'] as const
  * unless include_team_members is true. Emails are de-duplicated.
  */
 export interface Audience {
-  /** all = every active account · paying = active/past_due subscription with a billing id ·
-   *  trial = trialing subscription or no plan with a running trial · expiring = plan ends within N days ·
-   *  expired = plan_expires_at in the past */
+  /** all = every active account · paying = active/past_due subscription, billed by a store, Stripe, a reseller or support ·
+   *  trial = running platform trial or trialing subscription · expiring = plan ends within N days and does not renew by itself ·
+   *  expired = back on Free after a paid plan or trial (users.plan_ended_at, migration 500) */
   segment: Segment
   source: PaySource          // segment = paying
   expiring_days: number      // segment = expiring (1–365)
-  plans: string[]            // plan ids and/or 'free' (no plan); empty = any plan
+  plans: string[]            // plan ids and/or 'free' (the Free plan or no plan); empty = any plan
   languages: string[]        // users.language (NULL counts as en); empty = any
   signup_from: string | null // YYYY-MM-DD (inclusive)
   signup_to: string | null   // YYYY-MM-DD (inclusive)
@@ -284,13 +300,16 @@ export interface Recipient {
 
 interface UserRow {
   id: string; email: string | null; name: string | null; language: string | null
-  plan_id: string | null; trial_ends_at: string | null
+  plan_id: string | null
 }
 
 /** Loaded once per request: plan names, the subscription-based user sets, schema support. */
 export interface AudienceContext {
   planNames: Map<string, string>
   subUsers: Set<string> | null
+  /** Subscriptions that renew by themselves (segment = expiring). */
+  renewing: Set<string> | null
+  freePlans: Set<string>
   optOutSupported: boolean
 }
 
@@ -307,43 +326,61 @@ const PAGE = 1000
 
 export async function loadAudienceContext(db: DB, a: Audience): Promise<AudienceContext> {
   const planNames = new Map<string, string>()
-  const { data: plans, error: pErr } = await db.from('plans').select('id, name')
-  if (pErr) throw new AudienceError(`plans: ${pErr.message}`)
-  for (const p of plans || []) planNames.set(String(p.id), String(p.name || ''))
-
-  let subUsers: Set<string> | null = null
-  if (a.segment === 'paying' || a.segment === 'trial') {
-    subUsers = new Set()
-    for (let from = 0; ; from += PAGE) {
-      let q = db.from('subscriptions').select('user_id').order('id', { ascending: true }).range(from, from + PAGE - 1)
-      if (a.segment === 'trial') q = q.eq('status', 'trialing')
-      else {
-        q = q.in('status', ['active', 'past_due']).not('stripe_subscription_id', 'is', null).neq('stripe_subscription_id', '')
-        if (a.source === 'apple') q = q.like('stripe_subscription_id', 'apple:%')
-        else if (a.source === 'stripe') q = q.not('stripe_subscription_id', 'like', 'apple:%')
-      }
-      const { data, error } = await q
-      if (error) throw new AudienceError(`subscriptions: ${error.message}`)
-      for (const r of data || []) if (r.user_id) subUsers.add(String(r.user_id))
-      if (!data || data.length < PAGE) break
+  const freePlans = new Set<string>()
+  try {
+    for (const p of await planRefs(db)) {
+      planNames.set(String(p.id), String(p.name || ''))
+      if (planCodeOf(p) === 'free') freePlans.add(String(p.id))
     }
+  } catch (e) { throw new AudienceError(`plans: ${(e as Error)?.message}`) }
+
+  // Every page of the user ids of a query on a table with an id.
+  const userIds = async (table: string, page: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>, into: Set<string>) => {
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await page(from, from + PAGE - 1)
+      if (error) throw new AudienceError(`${table}: ${error.message}`)
+      const rows = (data || []) as { user_id: string | null }[]
+      for (const r of rows) if (r.user_id) into.add(String(r.user_id))
+      if (rows.length < PAGE) return
+    }
+  }
+  const nowIso = new Date().toISOString()
+  let subUsers: Set<string> | null = null
+  let renewing: Set<string> | null = null
+  if (a.segment === 'paying') {
+    subUsers = new Set()
+    await userIds('subscriptions', (from, to) => {
+      let q = db.from('subscriptions').select('user_id').in('status', ['active', 'past_due'])
+      if (a.source === 'manual') q = q.not('manual_payment_id', 'is', null)
+      else if (a.source === 'apple') q = q.like('stripe_subscription_id', 'apple:%')
+      else if (a.source === 'google') q = q.like('stripe_subscription_id', 'google:%')
+      else if (a.source === 'reseller') q = q.like('stripe_subscription_id', 'rs:%')
+      else if (a.source === 'stripe') q = q.like('stripe_subscription_id', 'sub_%')
+      else q = q.or('stripe_subscription_id.not.is.null,manual_payment_id.not.is.null')
+      return q.order('id', { ascending: true }).range(from, to)
+    }, subUsers)
+  } else if (a.segment === 'trial') {
+    subUsers = new Set()
+    await userIds('platform_trials', (from, to) => db.from('platform_trials').select('user_id').eq('status', 'active').gt('ends_at', nowIso).order('id', { ascending: true }).range(from, to), subUsers)
+    await userIds('subscriptions', (from, to) => db.from('subscriptions').select('user_id').eq('status', 'trialing').order('id', { ascending: true }).range(from, to), subUsers)
+  } else if (a.segment === 'expiring') {
+    renewing = new Set()
+    await userIds('subscriptions', (from, to) => db.from('subscriptions').select('user_id').in('status', ['active', 'trialing'])
+      .not('stripe_subscription_id', 'is', null).not('cancel_at_period_end', 'is', true).order('id', { ascending: true }).range(from, to), renewing)
   }
 
   const { error: colErr } = await db.from('users').select('marketing_opt_out').limit(1)
   if (colErr && !isMissingRelation(colErr, 'marketing_opt_out')) throw new AudienceError(`users: ${colErr.message}`)
-  return { planNames, subUsers, optOutSupported: !colErr }
+  return { planNames, subUsers, renewing, freePlans, optOutSupported: !colErr }
 }
 
-function matches(u: UserRow, a: Audience, ctx: AudienceContext, now: number): boolean {
+function matches(u: UserRow, a: Audience, ctx: AudienceContext): boolean {
   if (!u.email || !u.email.includes('@')) return false
-  if (a.segment === 'paying' && !ctx.subUsers?.has(u.id)) return false
-  if (a.segment === 'trial') {
-    const ownTrial = !u.plan_id && !!u.trial_ends_at && Date.parse(u.trial_ends_at) > now
-    if (!ctx.subUsers?.has(u.id) && !ownTrial) return false
-  }
+  if ((a.segment === 'paying' || a.segment === 'trial') && !ctx.subUsers?.has(u.id)) return false
+  if (a.segment === 'expiring' && ctx.renewing?.has(u.id)) return false
   if (a.plans.length) {
-    const key = u.plan_id || 'free'
-    if (!a.plans.includes(key)) return false
+    const free = !u.plan_id || ctx.freePlans.has(u.plan_id)
+    if (!(free && a.plans.includes('free')) && !(u.plan_id && a.plans.includes(u.plan_id))) return false
   }
   if (a.languages.length && !a.languages.includes(u.language || 'en')) return false
   return true
@@ -365,7 +402,7 @@ export async function scanRecipients(
   let after = opts.afterId || null
   for (;;) {
     let q = db.from('users')
-      .select('id, email, name, language, plan_id, trial_ends_at')
+      .select('id, email, name, language, plan_id')
       .not('is_active', 'is', false)
       .order('id', { ascending: true })
       .limit(PAGE)
@@ -379,13 +416,13 @@ export async function scanRecipients(
         .gte('plan_expires_at', new Date(now).toISOString())
         .lte('plan_expires_at', new Date(now + a.expiring_days * 86400000).toISOString())
     } else if (a.segment === 'expired') {
-      q = q.lt('plan_expires_at', new Date(now).toISOString())
+      q = q.or(`plan_ended_at.not.is.null,plan_expires_at.lt.${new Date(now).toISOString()}`)
     }
     const { data, error } = await q
     if (error) throw new AudienceError(`users: ${error.message}`)
     const rows = (data || []) as UserRow[]
     for (const u of rows) {
-      if (!matches(u, a, ctx, now)) continue
+      if (!matches(u, a, ctx)) continue
       const email = String(u.email).trim().toLowerCase()
       if (seen.has(email)) continue
       seen.add(email)

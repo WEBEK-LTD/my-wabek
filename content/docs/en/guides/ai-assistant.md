@@ -15,16 +15,16 @@ The **AI Auto-Reply** page turns on an assistant that replies to customers autom
 ## Turning it on
 
 1. Open **AI Auto-Reply**.
-2. Choose the number under **Select Instance**. Settings are separate for each number.
+2. Choose the number under **Choose a WhatsApp number**. Settings are separate for each number.
 3. Enable the assistant and fill in the settings:
 
 | Setting | Description |
 |---|---|
-| Company / Brand Name | Your business name, used in the default instructions |
-| System Prompt | The instructions the assistant follows: who you are, what it answers, what it declines |
-| Max Reply Length (tokens) | Maximum reply length |
-| Temperature (0–1) | Lower values give more consistent replies, higher values more varied ones |
-| Escalation Keywords | Words that stop the assistant and notify you (default: `agent,human,انسان,موظف,بشري`) |
+| Company or brand name | Your business name, used in the default instructions |
+| System instructions | The instructions the assistant follows: who you are, what it answers, what it declines |
+| Maximum reply length | Maximum reply length |
+| Creativity | Lower values give more consistent replies, higher values more varied ones |
+| Escalation words | Words that stop the assistant and notify you (default: `agent,human,انسان,موظف,بشري`). If you remove every word, no word hands a chat over |
 
 4. Save.
 
@@ -43,14 +43,14 @@ and tell the customer that a member of staff will follow up.
 
 When the customer types one of the escalation keywords:
 
-1. The assistant stops replying to that customer (the contact shows an **AI Off** badge).
+1. The assistant stops replying to that customer. The inbox shows **AI paused** above the conversation, and the contact's page shows **Auto-reply paused**.
 2. You get a "Customer requested human agent" notification linking to the inbox.
 
-To turn the assistant back on for that customer, open the contact's page and click **Enable AI**. The same button lets you switch the assistant off for a specific customer manually.
+To turn the assistant back on for that customer, press **Turn AI back on** in the conversation, or use the **AI auto-reply** switch on the contact's page. The same switch turns the assistant off for one customer.
 
 ## Testing
 
-Use **Test AI Response** to type a sample question and see the reply before going live.
+Type a sample question in the test chat next to the settings to see the reply before going live. It uses the settings on the page, even before you save them.
 
 ## When does the assistant reply?
 

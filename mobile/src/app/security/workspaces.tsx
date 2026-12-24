@@ -5,7 +5,6 @@ import { router } from 'expo-router'
 import { useOpsT, type OpsKey } from '@/i18n/ops'
 import { api, ApiError } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
-import { useFeatures } from '@/lib/features'
 import { useApi, useErrorText } from '@/lib/useApi'
 import type { WorkspacesAnswer } from '@/lib/ops/types'
 import { C } from '@/lib/theme'
@@ -19,8 +18,7 @@ export default function Workspaces() {
   const o = useOpsT()
   const toast = useToast()
   const errText = useErrorText()
-  const { refreshMe } = useAuth()
-  const features = useFeatures()
+  const { switchAccount } = useAuth()
   const q = useApi<WorkspacesAnswer>('/api/governance/workspaces')
   const [busy, setBusy] = useState<string | null>(null)
 
@@ -29,9 +27,7 @@ export default function Workspaces() {
   const go = async (id: string | null, name: string) => {
     setBusy(id || 'home')
     try {
-      await api('/api/governance/workspaces/switch', { method: 'POST', body: { workspace_id: id } })
-      await refreshMe()
-      await features.refresh()
+      await switchAccount(() => api('/api/governance/workspaces/switch', { method: 'POST', body: { workspace_id: id } }))
       toast(o('ws_switched', { name }))
       router.replace('/home')
     } catch (e) {

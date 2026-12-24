@@ -89,9 +89,9 @@ Keys with explicit permissions need `crm:read` for `GET` and `crm:write` for eve
 | `owner_member_id` | A member id, or `none` for unassigned deals |
 | `contact_id`, `conversation_id` | Deals of a contact / conversation |
 | `q` | Text contained in the title |
-| `created_from`, `created_to` | Creation date range, `YYYY-MM-DD` |
+| `created_from`, `created_to` | Creation date range, `YYYY-MM-DD`, in the account's time zone |
 | `close_from`, `close_to` | Expected close date range, `YYYY-MM-DD` |
-| `sort` | `created_at` (default), `updated_at`, `value`, `expected_close_date`, `position` |
+| `sort` | `created_at` (default), `updated_at`, `value`, `expected_close_date`, `position`, `title`, `stage`, `owner`, `probability` |
 | `order` | `asc` or `desc` |
 | `limit`, `offset` | Page size (1–500, default 100) and offset |
 

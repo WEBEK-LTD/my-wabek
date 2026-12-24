@@ -8,7 +8,8 @@ import {
   dealIntervals, pipelineSummary, revenueBy, revenueSeries, sourceKey, stageFunnel, stageVelocity, winSummary,
   type DealRow, type StageRow, type StageChange,
 } from '../../lib/reports/core/sales'
-import { agentStats, csatBy } from '../../lib/reports/core/agents'
+import { csatBy } from '../../lib/reports/core/agents'
+import { agentStats } from './reply-stats'
 import { computeStatement, planFor, sanitizeRules, type CommissionPlan } from '../../lib/reports/core/commission'
 import { goalProgress, periodBounds, rank, sanitizeGoal } from '../../lib/reports/core/goals'
 import { isStalled, suggestActions, type PersonDay } from '../../lib/reports/core/brief'

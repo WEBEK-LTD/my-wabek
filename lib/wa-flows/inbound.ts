@@ -19,6 +19,7 @@ import { mapAnswers, parseFlowResponse, quoteDealTitle, quoteSummary, type Mappe
 import { flowText } from './texts'
 import { loadCustomDefs, type FlowRow } from './server'
 import { sanitizeQuoteSettings, type BuiltMap } from './types'
+import { countBotRun } from '@/lib/bot-jobs'
 
 type DB = ReturnType<typeof supabaseAdmin>
 
@@ -53,6 +54,7 @@ export async function handleFlowReply(p: FlowReplyInput): Promise<boolean> {
     .update({ status: 'responded', responded_at: new Date().toISOString(), response: parsed.values })
     .eq('id', send.id).neq('status', 'responded').select('id')
   if (!claimed?.length) return true
+  const again = !!send.responded_at // the customer is choosing another time
 
   const { data: flowRow } = await db.from('wa_flows').select('*').eq('id', send.flow_id).eq('user_id', ownerId).maybeSingle()
   const flow = flowRow as FlowRow | null
@@ -89,9 +91,13 @@ export async function handleFlowReply(p: FlowReplyInput): Promise<boolean> {
     ...(Object.keys(answers.custom).length ? { custom: answers.custom } : {}),
     raw: parsed.values,
   }
-  await db.from('wa_flow_sends').update({ result, response: readable, ...(contactId && !send.contact_id ? { contact_id: contactId } : {}) }).eq('id', send.id)
-  const { data: cur } = await db.from('wa_flows').select('responses_count').eq('id', flow.id).maybeSingle()
-  await db.from('wa_flows').update({ responses_count: ((cur as { responses_count?: number } | null)?.responses_count || 0) + 1 }).eq('id', flow.id)
+  await db.from('wa_flow_sends').update({
+    result, response: readable, ...(contactId && !send.contact_id ? { contact_id: contactId } : {}),
+    // We asked the customer to tap the same button again: it must open, and the next answer counts.
+    ...(result.alternatives ? { status: 'sent' } : {}),
+  }).eq('id', send.id)
+  if (again) return true
+  await countBotRun('wa_flow', flow.id)
   return true
 }
 

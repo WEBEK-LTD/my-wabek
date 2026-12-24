@@ -7,6 +7,7 @@ import {
   normalizeExtracted, overallScore, parseAgentDecision, parseCoaching, parseInsight, parseSummary, parseToneProfile,
   preHandoff, routedPriority, selectToneExamples, speedScore, toneBlock, underLimit, unsupportedAmounts, validateAction,
   type AgentContext,
+  currentMood, normLang,
 } from '../../lib/ai-crm/core'
 import {
   budgetTurns, cleanCustomerText, extractJson, fenceConversation, fenceText, isSensitiveMessage, looksLikeInjection, redactSensitive,
@@ -22,7 +23,7 @@ function ctx(over: Partial<AgentContext> = {}): AgentContext {
     maxDiscountPct: 10, confidenceThreshold: 0.6, handoffLowConfidence: true,
     allowedTopics: [], blockedTopics: ['legal'],
     products: new Map([[P1, { name: 'Sofa', price: 1200, currency: 'SAR', in_stock: true }]]),
-    slots: new Set([`${S1}|2026-12-14T09:00:00.000Z`]),
+    slots: new Map([[`${S1}|2026-12-14 12:00`, '2026-12-14T09:00:00.000Z']]), prices: [1200],
     fieldKeys: new Set(['budget', 'timeline']),
     stageIds: new Set([ST]), hasOpenDeal: false,
     groundingText: 'Sofa 1200 SAR. Delivery 50 SAR.',
@@ -82,6 +83,11 @@ test('language guess', () => {
   assert.equal(guessLanguage('Bonjour, quel est le prix ?'), 'fr')
   assert.equal(guessLanguage('Hello, what is the price?'), 'en')
   assert.equal(guessLanguage('👍'), null)
+  assert.equal(guessLanguage('Quel est le tarif de livraison'), 'fr')
+  assert.equal(guessLanguage('Kaç TL?'), 'tr')
+  assert.equal(guessLanguage('i want 2 shirts'), 'en')
+  // Latin letters without a known word: the model looks for itself.
+  for (const s of ['Hola quiero saber el precio', 'bkam el se3r', 'qué precio tiene', 'Berapa harganya kak', 'ok']) assert.equal(guessLanguage(s), null, s)
 })
 
 test('agent hours: always / within / outside', () => {
@@ -93,6 +99,20 @@ test('agent hours: always / within / outside', () => {
   assert.equal(agentActiveNow('within', wh, 'UTC', monNight), false)
   assert.equal(agentActiveNow('outside', wh, 'UTC', monNight), true)
   assert.equal(agentActiveNow('outside', wh, 'Bad/Zone', monNoon), false)
+})
+
+test('language codes: names first, two letters only when it is a code', () => {
+  assert.deepEqual(['turkish', 'Spanish', 'tr', 'pt-BR', 'Arabic (Egypt)', 'klingon', ''].map(normLang), ['tr', 'es', 'tr', 'pt', 'ar', null, null])
+})
+
+test('only a current mood counts', () => {
+  const now = Date.parse('2026-03-01T12:00:00Z')
+  const ins = { sentiment: 'angry', analyzed_at: '2026-03-01T10:00:00Z' }
+  assert.equal(currentMood(ins, null, now), 'angry')
+  assert.equal(currentMood(ins, '2026-03-01T09:00:00Z', now), 'angry')
+  assert.equal(currentMood(ins, '2026-03-01T10:30:00Z', now), null, 'a person has answered since')
+  assert.equal(currentMood({ ...ins, analyzed_at: '2026-03-01T05:00:00Z' }, null, now), null, 'too old')
+  assert.equal(currentMood(null, null, now), null)
 })
 
 test('pre hand-off rules', () => {
@@ -111,8 +131,9 @@ test('pre hand-off rules', () => {
 
 test('agent actions are validated against catalog, slots, fields and capabilities', () => {
   const c = ctx()
-  assert.equal(validateAction({ type: 'book', service_id: S1, start: '2026-12-14T09:00:00.000Z' }, c).ok, true)
-  assert.deepEqual(validateAction({ type: 'book', service_id: S1, start: '2026-12-14T10:00:00.000Z' }, c), { ok: false, reason: 'slot_not_offered' })
+  // The model answers with the local time it was shown; the slot's own start is what gets booked.
+  for (const start of ['2026-12-14 12:00', '2026-12-14T12:00:00']) assert.deepEqual(validateAction({ type: 'book', service_id: S1, start }, c), { ok: true, action: { type: 'book', service_id: S1, start: '2026-12-14T09:00:00.000Z' } })
+  for (const start of ['2026-12-14 09:00', '2026-12-14T12:00:00Z', '2026-12-14T12:00:00+03:00', '']) assert.deepEqual(validateAction({ type: 'book', service_id: S1, start }, c), { ok: false, reason: 'slot_not_offered' })
   assert.deepEqual(validateAction({ type: 'send_product', product_id: 'nope' }, c), { ok: false, reason: 'unknown_product' })
   assert.deepEqual(validateAction({ type: 'send_quote', items: [{ product_id: P1, quantity: 1 }], discount_pct: 25 }, c), { ok: false, reason: 'discount_over_max' })
   assert.equal(validateAction({ type: 'send_quote', items: [{ product_id: P1, quantity: 2 }], discount_pct: 10 }, c).ok, true)
@@ -140,8 +161,12 @@ test('agent decision: grounded reply passes, guardrails hand off', () => {
   const blocked = parseAgentDecision(JSON.stringify({ reply: 'About your lawsuit…', confidence: 0.9, topic: 'legal' }), ctx())
   assert.equal(blocked.handoff, 'blocked_topic')
 
-  const scoped = parseAgentDecision(JSON.stringify({ reply: 'Sure', confidence: 0.9, topic: 'weather' }), ctx({ allowedTopics: ['pricing', 'delivery'] }))
-  assert.equal(scoped.handoff, 'out_of_scope')
+  // The model judges the scope: its label need not match the owner's words (here Arabic topics, English label).
+  const arabic = ctx({ allowedTopics: ['الأسعار', 'التوصيل'] })
+  assert.equal(parseAgentDecision(JSON.stringify({ reply: 'Sure', confidence: 0.9, topic: 'pricing', in_scope: true }), arabic).handoff, null)
+  assert.equal(parseAgentDecision(JSON.stringify({ reply: 'Sure', confidence: 0.9, topic: 'pricing' }), arabic).handoff, null)
+  assert.equal(parseAgentDecision(JSON.stringify({ reply: 'Sunny', confidence: 0.9, topic: 'weather', in_scope: false }), arabic).handoff, 'out_of_scope')
+  assert.equal(parseAgentDecision(JSON.stringify({ reply: 'Sure', confidence: 0.9, topic: 'law', blocked_topic: 1 }), ctx({ blockedTopics: ['قانوني'] })).handoff, 'blocked_topic')
 
   const greeting = parseAgentDecision(JSON.stringify({ reply: 'Hello!', confidence: 0.9, topic: 'greeting' }), ctx({ allowedTopics: ['pricing'] }))
   assert.equal(greeting.handoff, null)
@@ -158,6 +183,11 @@ test('agent decision: grounded reply passes, guardrails hand off', () => {
 test('claims checks handle Arabic digits and currencies', () => {
   assert.deepEqual(unsupportedAmounts('السعر ١٢٠٠ ريال', 'Sofa 1200 SAR'), [])
   assert.deepEqual(unsupportedAmounts('Only $99!', 'Sofa 1200 SAR'), ['$99'])
+  // Totals of known prices: pieces, several products, delivery, an allowed discount.
+  const facts = 'Shirt 100 SAR, belt 45.5 SAR. Delivery 30 SAR. Discount 10%', prices = [100, 45.5]
+  for (const ok of ['Two shirts are 200 SAR', 'Shirt and belt: 145.50 SAR', '3 shirts with delivery: 330 SAR', '2 shirts less 10% = 180 SAR, you save 20 SAR', 'ثلاثة قمصان ٣٠٠ ريال']) assert.deepEqual(unsupportedAmounts(ok, facts, prices), [], ok)
+  assert.deepEqual(unsupportedAmounts('A shirt is 80 SAR', facts, prices), ['80 SAR'])
+  assert.deepEqual(unsupportedAmounts('2 shirts less 25% = 150 SAR', facts, prices), ['25%', '150 SAR'])
   assert.deepEqual(discountOverMax('خصم 20%', 10), [20])
   assert.deepEqual(discountOverMax('We are 100% sure', 10), [])
   assert.deepEqual(discountOverMax('10% off', 10), [])

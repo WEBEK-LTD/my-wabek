@@ -8,6 +8,7 @@ import { C } from '@/lib/theme'
 import { OPEN_STATUSES, ORDER_FILTERS, ORDER_TONE, PAYMENT_TONE, amountDue, type Order, type OrderFilter } from '@/lib/orders'
 import { Avatar, Badge, Chips, Empty, Loader, Ltr, Screen, T, TopBar } from '@/components/ui'
 import { GateView, SearchBox, useDebounced } from '@/components/CrmKit'
+import { usePhone } from '@/lib/usePhone'
 
 interface ListAnswer { orders: Order[]; total: number; counts: Record<string, number> }
 
@@ -56,7 +57,8 @@ export default function Orders() {
 function OrderRow({ order }: { order: Order }) {
   const { t, fmtRelative } = useI18n()
   const money = useMoney()
-  const name = order.customer_name || (order.customer_phone ? `+${order.customer_phone}` : t('orders_no_name'))
+  const { who } = usePhone()
+  const name = who(order.customer_name, order.customer_phone, t('orders_no_name'))
   const due = amountDue(order)
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={t('order_n', { n: String(order.number) })} onPress={() => router.push(`/orders/${order.id}`)}

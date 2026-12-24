@@ -138,7 +138,7 @@ export default function AdminInvoicesPage() {
           <div className="flex min-w-0 items-center gap-3">
             <Avatar name={name || email || '?'} size="sm" />
             <div className="min-w-0">
-              <p className="max-w-[180px] truncate font-medium text-ink">{name || '—'}</p>
+              <p className="max-w-[180px] truncate font-medium text-ink" dir="auto">{name || '—'}</p>
               <p dir="ltr" className="max-w-[180px] truncate text-start text-xs text-muted">{email || i.customer_id || '—'}</p>
             </div>
           </div>
@@ -185,6 +185,9 @@ export default function AdminInvoicesPage() {
       {t('appleBody')}{' '}
       <a href={APP_STORE_REPORTS} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold underline underline-offset-2">
         {t('appleLink')}<ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" aria-hidden="true" />
+      </a>{' · '}
+      <a href="https://play.google.com/console/developers" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold underline underline-offset-2">
+        {t('playLink')}<ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" aria-hidden="true" />
       </a>
     </Notice>
   )

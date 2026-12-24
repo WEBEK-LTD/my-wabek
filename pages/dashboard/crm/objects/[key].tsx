@@ -1,5 +1,5 @@
 // CRM › Custom object records (roadmap #97): list, form and detail generated from the schema.
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
@@ -11,23 +11,12 @@ import { Button, Card, ConfirmDialog, DataTable, EmptyState, PageHeader, SearchI
 import { LoadError } from '@/components/analytics/LoadError'
 import { SchemaEditor, type ObjectType } from '@/components/insights/objects/SchemaEditor'
 import { RecordForm, type ObjectRecord } from '@/components/insights/objects/RecordForm'
+import { FieldValue } from '@/components/insights/objects/FieldValue'
 import { iconFor } from '@/components/insights/objects/icons'
 import { ImportCsvModal } from '@/components/insights/ImportCsvModal'
-import { contactLabel, insErrorText, useAreaAccess, useInsT, useMoney } from '@/components/insights/shared'
+import { contactLabel, insErrorText, useAreaAccess, useInsT } from '@/components/insights/shared'
 import { useT } from '@/lib/i18n-local'
-import type { ObjectField } from '@/lib/crm-objects/core'
 import dict from '@/locales/dashboard/insights/objects'
-
-function Value({ f, v }: { f: ObjectField; v: string | undefined }) {
-  const { fmtDate, fmtNumber } = useT(dict)
-  const money = useMoney(f.currency)
-  if (!v) return <span className="text-muted">—</span>
-  if (f.type === 'currency') return <span className="tabular">{money(Number(v))}</span>
-  if (f.type === 'number') return <span className="tabular">{fmtNumber(Number(v))}</span>
-  if (f.type === 'date') return <span className="tabular">{fmtDate(v)}</span>
-  if (f.type === 'file') return <a href={v} target="_blank" rel="noreferrer noopener" className="text-link hover:underline" onClick={e => e.stopPropagation()}>↗</a>
-  return <span dir="auto">{v}</span>
-}
 
 export default function ObjectRecordsPage() {
   const { t, fmtNumber, fmtRelative } = useT(dict)
@@ -53,13 +42,17 @@ export default function ObjectRecordsPage() {
   const type = q.data?.type
   const rows = q.data?.records || []
   const pages = Math.max(1, Math.ceil((q.data?.total || 0) / 50))
+  // Deleting the last records of the last page: step back to one that exists.
+  useEffect(() => { if (q.data && !q.isFetching && page > pages) setPage(pages) }, [q.data, q.isFetching, page, pages])
   const refresh = () => { qc.invalidateQueries(['crm-object-records', key]); qc.invalidateQueries('crm-objects') }
 
   // ?record=<id> deep link (company 360) opens the record.
+  const tRef = useRef(t), tiRef = useRef(ti)
+  tRef.current = t; tiRef.current = ti
   useEffect(() => {
     const id = router.query.record
     if (typeof id !== 'string' || !id || !key) return
-    axios.get(`/api/crm/objects/${key}/records/${id}`).then(r => setEditing(r.data.record)).catch(() => {})
+    axios.get(`/api/crm/objects/${key}/records/${id}`).then(r => setEditing(r.data.record)).catch(e => toast.error(e?.response?.status === 404 ? tRef.current('record_gone') : insErrorText(e, tiRef.current)))
   }, [router.query.record, key])
 
   const delTypeM = useMutation(() => axios.delete(`/api/crm/objects/${key}`), { onSuccess: () => { toast.success(t('deleted')); qc.invalidateQueries('crm-objects'); router.push('/dashboard/crm/objects') }, onError: (e: unknown) => { toast.error(insErrorText(e, ti)) } })
@@ -72,10 +65,10 @@ export default function ObjectRecordsPage() {
     { key: 'title', header: primary?.label || type.label, cell: r => (
       <div className="min-w-0">
         <span className="block truncate font-medium text-ink" dir="auto">{r.title || '—'}</span>
-        {shown[0] && r.values?.[shown[0].key] && <span className="block truncate text-xs text-muted sm:hidden">{shown[0].label}: <Value f={shown[0]} v={r.values[shown[0].key]} /></span>}
+        {shown[0] && r.values?.[shown[0].key] && <span className="block truncate text-xs text-muted sm:hidden">{shown[0].label}: <FieldValue f={shown[0]} v={r.values[shown[0].key]} /></span>}
       </div>
     ) },
-    ...shown.map((f, i) => ({ key: f.key, header: f.label, hideBelow: (i === 0 ? 'sm' : i === 1 ? 'md' : 'lg') as 'sm' | 'md' | 'lg', align: (f.type === 'number' || f.type === 'currency' ? 'end' : 'start') as 'end' | 'start', cell: (r: ObjectRecord) => <Value f={f} v={r.values?.[f.key]} /> })),
+    ...shown.map((f, i) => ({ key: f.key, header: f.label, hideBelow: (i === 0 ? 'sm' : i === 1 ? 'md' : 'lg') as 'sm' | 'md' | 'lg', align: (f.type === 'number' || f.type === 'currency' ? 'end' : 'start') as 'end' | 'start', cell: (r: ObjectRecord) => <FieldValue f={f} v={r.values?.[f.key]} /> })),
     ...(type.relations.contact || type.relations.company || type.relations.deal ? [{
       key: 'links', header: t('col_links'), hideBelow: 'md' as const, cell: (r: ObjectRecord) => (
         <div className="flex flex-col gap-0.5 text-xs">
@@ -122,7 +115,7 @@ export default function ObjectRecordsPage() {
                 </div>
                 <Card padding="none">
                   <DataTable columns={columns} rows={q.isLoading ? undefined : rows} loading={q.isLoading || !type} rowKey={r => r.id} minWidth={0} skeletonRows={5}
-                    onRowClick={access.canEdit ? r => setEditing(r) : undefined} empty={<EmptyState title={t('no_results')} size="sm" />} />
+                    onRowClick={r => setEditing(r)} empty={<EmptyState title={t('no_results')} size="sm" />} />
                   {pages > 1 && (
                     <div className="flex items-center justify-between gap-3 border-t border-line-soft px-4 py-3">
                       <Button size="sm" variant="ghost" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>{t('prev')}</Button>
@@ -138,10 +131,10 @@ export default function ObjectRecordsPage() {
       </div>
       {type && (
         <>
-          <RecordForm open={creating || !!editing} onClose={() => { setCreating(false); setEditing(null); if (router.query.record) router.replace(`/dashboard/crm/objects/${key}`, undefined, { shallow: true }) }} type={type} record={editing} onSaved={refresh} />
+          <RecordForm open={creating || !!editing} onClose={() => { setCreating(false); setEditing(null); if (router.query.record) router.replace(`/dashboard/crm/objects/${key}`, undefined, { shallow: true }) }} type={type} readOnly={!access.canEdit} record={editing} onSaved={refresh} />
           <SchemaEditor open={schemaOpen} onClose={() => setSchemaOpen(false)} type={type} onSaved={refresh} />
           <ImportCsvModal open={importOpen} onClose={() => setImportOpen(false)} endpoint={`/api/crm/objects/${key}/import`} onDone={refresh}
-            labels={{ title: t('import_title', { name: type.label_plural }), desc: t('import_desc'), pick: t('import_pick'), rows: n => t('import_rows', { n: fmtNumber(n) }), run: t('import_run'), cancel: t('cancel'), error: t('err_generic'),
+            labels={{ title: t('import_title', { name: type.label_plural }), desc: t('import_desc'), pick: t('import_pick'), rows: n => t('import_rows', { n: fmtNumber(n) }), run: t('import_run'), cancel: t('cancel'),
               done: r => t('import_done', { created: fmtNumber(r.created), updated: fmtNumber(r.updated), skipped: fmtNumber(r.skipped) }) }} />
           <ConfirmDialog open={delType} onClose={() => setDelType(false)} onConfirm={() => delTypeM.mutate()} title={t('delete_object_title')} description={t('delete_object_desc')} confirmLabel={t('delete')} cancelLabel={t('cancel')} destructive loading={delTypeM.isLoading} />
           <ConfirmDialog open={!!delRecord} onClose={() => setDelRecord(null)} onConfirm={() => { if (delRecord) delRecM.mutate(delRecord.id) }} title={t('delete_record_title')} description={delRecord?.title} confirmLabel={t('delete')} cancelLabel={t('cancel')} destructive loading={delRecM.isLoading} />

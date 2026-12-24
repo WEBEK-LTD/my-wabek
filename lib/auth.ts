@@ -1,5 +1,5 @@
 import { SignJWT, jwtVerify } from 'jose'
-import { effectivePermissions, levelAllows, type PermGroup, type PermissionMap } from './team-permissions'
+import { agencyPermissions, effectivePermissions, levelAllows, type PermGroup, type PermissionMap } from './team-permissions'
 import { NextApiRequest, NextApiResponse } from 'next'
 import bcrypt from 'bcryptjs'
 import { randomBytes, createHash } from 'crypto'
@@ -24,6 +24,11 @@ function jwtKey(): Uint8Array {
 export function isJwtConfigured(): boolean {
   return !!getJwtSecret()
 }
+
+/** The one answer (HTTP 403) for the owner and the team of a suspended or deleted account, on requests and at sign-in. */
+export const ACCOUNT_SUSPENDED_ERROR = { error: 'Account suspended', code: 'account_suspended' } as const
+/** The answer (HTTP 403) for a team member whose place in the team is suspended or gone. */
+export const TEAM_ACCESS_ENDED_ERROR = { error: 'Team access revoked', code: 'team_access_revoked' } as const
 
 // Supabase signs its own access/anon/service tokens with SUPABASE_JWT_SECRET,
 // which may be our signing key (fallback above). Those tokens must never be
@@ -116,8 +121,17 @@ export async function hashPassword(password: string): Promise<string> {
 // costs the same as a real comparison — no timing oracle.
 const DUMMY_HASH = '$2a$12$nN0.JxEmJ8neFHgcfXEpX.wnjpWuRWj0./TttE8E22MH6hMI2CFz.'
 
+/**
+ * Did this person ever choose a password? Accounts made by Google, Facebook, a link or Wix
+ * hold '' or a filler (a random id, "!wix-…") that no password matches: they are asked to
+ * set one, never for "the current one".
+ */
+export function hasPassword(hash: string | null | undefined): boolean {
+  return typeof hash === 'string' && /^\$2[aby]\$\d{2}\$.{53}$/.test(hash)
+}
+
 export async function comparePassword(password: string, hash: string | null | undefined): Promise<boolean> {
-  const usable = typeof hash === 'string' && /^\$2[aby]\$\d{2}\$.{53}$/.test(hash)
+  const usable = hasPassword(hash)
   try {
     const ok = await bcrypt.compare(String(password ?? ''), usable ? (hash as string) : DUMMY_HASH)
     return usable && ok
@@ -198,6 +212,9 @@ export async function bumpTokenVersion(userId: string): Promise<number | null> {
   try {
     const { revokeAllSessionsQuietly } = await import('./governance/sessions')
     await revokeAllSessionsQuietly(userId, userId)
+    // So do the notifications on the phones that were signed in.
+    const { forgetPushTokens } = await import('./push-tokens')
+    await forgetPushTokens({ personId: userId })
   } catch { /* best effort */ }
   try {
     const { data, error } = await db.rpc('bump_token_version', { p_user_id: userId })
@@ -308,7 +325,8 @@ export async function getAuthUser(req: NextApiRequest): Promise<AuthResult> {
   if (loaded.failed) return { ok: false, status: 503, error: 'Service unavailable' }
   const u = loaded.row
   if (!u) return { ok: false, status: 401, error: 'Invalid or expired token' }
-  if (u.is_active === false) return { ok: false, status: 403, error: 'Account suspended' }
+  // WABEK support may look into a suspended account.
+  if (u.is_active === false && !imp) return { ok: false, status: 403, ...ACCOUNT_SUSPENDED_ERROR }
 
   const tokenTv = typeof claims.tv === 'number' ? claims.tv : 0
   const dbTv = typeof u.token_version === 'number' ? u.token_version : 0
@@ -318,6 +336,11 @@ export async function getAuthUser(req: NextApiRequest): Promise<AuthResult> {
     if (!(await adminCheck)) return { ok: false, status: 401, error: 'Session expired. Please log in again.', code: 'session_revoked' }
     // Support access opens an account owner's dashboard, never a member login or a workspace.
     if (u.sub_account_of || u.role === 'admin') return { ok: false, status: 401, error: 'Invalid or expired token' }
+  }
+
+  if (!imp && u.role !== 'admin') {
+    const { maintenanceError, maintenanceOn } = await import('./maintenance')
+    if (await maintenanceOn()) return { ok: false, status: 503, ...maintenanceError(pickLang(req.cookies?.['wabek_lang'], req.headers?.['accept-language'])) }
   }
 
   const base: JWTPayload = {
@@ -355,22 +378,26 @@ export async function getAuthUser(req: NextApiRequest): Promise<AuthResult> {
 /** The account a signed-in person acts for: their own, the owner's (team member) or a client workspace (agency). */
 async function resolveAccount(u: UserRow, base: JWTPayload, ws: string | null): Promise<AuthResult> {
   // Sub-account (team member): all data calls run against the owner's ID,
-  // but only while the membership is active.
+  // but only while the membership and the owner's account are active.
   if (u.sub_account_of) {
     try {
       const { supabaseAdmin } = await import('./supabase')
-      const { data: memberships, error } = await supabaseAdmin().from('team_members')
-        .select('*')
-        .eq('owner_id', u.sub_account_of)
-        .eq('user_id', u.id)
-        .eq('status', 'active')
-        .limit(1)
-      if (error) {
-        console.error('[auth] membership lookup failed:', error.message)
+      const [{ data: memberships, error }, owner] = await Promise.all([
+        supabaseAdmin().from('team_members')
+          .select('*')
+          .eq('owner_id', u.sub_account_of)
+          .eq('user_id', u.id)
+          .eq('status', 'active')
+          .limit(1),
+        loadUserRow(u.sub_account_of),
+      ])
+      if (error || owner.failed) {
+        if (error) console.error('[auth] membership lookup failed:', error.message)
         return { ok: false, status: 503, error: 'Service unavailable' }
       }
       const m = memberships?.[0]
-      if (!m) return { ok: false, status: 403, error: 'Team access revoked' }
+      if (!m) return { ok: false, status: 403, ...TEAM_ACCESS_ENDED_ERROR }
+      if (owner.row?.is_active === false) return { ok: false, status: 403, ...ACCOUNT_SUSPENDED_ERROR }
       const memberRole: MemberRole = (['admin', 'agent', 'viewer'] as const).includes(m.role) ? m.role : 'viewer'
       const memberPermissions = effectivePermissions(memberRole, (m as { permissions?: unknown }).permissions)
       return { ok: true, payload: { ...base, userId: u.sub_account_of, actualUserId: u.id, memberRole, memberPermissions } }
@@ -388,7 +415,7 @@ async function resolveAccount(u: UserRow, base: JWTPayload, ws: string | null): 
       const { workspaceAccess } = await import('./governance/guard')
       const access = await workspaceAccess(u.id, ws)
       if (access) {
-        return { ok: true, payload: { ...base, userId: ws, actualUserId: u.id, memberRole: access.role, memberPermissions: effectivePermissions(access.role, access.permissions), ws } }
+        return { ok: true, payload: { ...base, userId: ws, actualUserId: u.id, memberRole: access.role, memberPermissions: agencyPermissions(access.role, access.permissions), ws } }
       }
     } catch { /* fall back to the own account */ }
   }
@@ -589,6 +616,10 @@ export interface NewUserFields {
   isVerified: boolean
   avatarUrl?: string
   referredBy?: string | null
+  /** Language the person signed up in (en, ar, fr, tr). */
+  language?: string
+  /** Time zone of the device they signed up on. */
+  timezone?: string | null
 }
 
 export type CreatedUser = {
@@ -607,7 +638,9 @@ export async function createUserAccount(f: NewUserFields): Promise<{ ok: true; u
   const { v4: uuidv4 } = await import('uuid')
   const db = supabaseAdmin()
 
-  const { data: freePlan } = await db.from('plans').select('id').eq('name', 'Free').limit(1)
+  const { planByCode } = await import('./plan-codes')
+  // Not found or no answer: the database puts the account on the Free plan itself.
+  const freePlan = await planByCode(db, 'free').catch(() => null)
   const rawDays = Number(await getSetting('default_trial_days', 14))
   const trialDays = Number.isFinite(rawDays) && rawDays >= 0 ? rawDays : 14
 
@@ -618,12 +651,14 @@ export async function createUserAccount(f: NewUserFields): Promise<{ ok: true; u
     phone: f.phone || null,
     password_hash: f.passwordHash,
     role: 'user',
-    plan_id: freePlan?.[0]?.id || null,
+    plan_id: freePlan?.id || null,
     api_key: generateApiKey().key,
     is_active: true,
     is_verified: f.isVerified,
     trial_ends_at: new Date(Date.now() + trialDays * 24 * 60 * 60 * 1000).toISOString(),
     referred_by: f.referredBy || null,
+    ...(f.language ? { language: f.language } : {}),
+    ...(f.timezone ? { timezone: f.timezone } : {}),
     ...(f.avatarUrl ? { avatar_url: f.avatarUrl } : {}),
   }
   let { data, error } = await db.from('users').insert(row).select().single()
@@ -675,7 +710,7 @@ export interface SupabaseOAuthUser {
  *    chosen at sign-up are removed, pending codes and sessions are revoked, and
  *    the account becomes verified. Whoever set that password can't use it any more.
  */
-export async function findOrCreateOAuthUser(oauthUser: SupabaseOAuthUser): Promise<
+export async function findOrCreateOAuthUser(oauthUser: SupabaseOAuthUser, signUp: { referredBy?: string | null; language?: string; timezone?: string | null } = {}): Promise<
   | { ok: true; user: CreatedUser; avatar: string; claimed?: boolean; created?: boolean }
   | { ok: false; status: number; error: string; code: string }
 > {
@@ -703,7 +738,7 @@ export async function findOrCreateOAuthUser(oauthUser: SupabaseOAuthUser): Promi
   }
 
   if (existing) {
-    if (existing.is_active === false) return { ok: false, status: 403, error: 'Account suspended', code: 'account_suspended' }
+    if (existing.is_active === false) return { ok: false, status: 403, ...ACCOUNT_SUSPENDED_ERROR }
     let user: CreatedUser = existing
     let claimed = false
     if (existing.is_verified === false) {
@@ -736,8 +771,11 @@ export async function findOrCreateOAuthUser(oauthUser: SupabaseOAuthUser): Promi
     return { ok: false, status: 403, error: 'Registration is currently disabled', code: 'registration_disabled' }
   }
 
+  const { maintenanceError, maintenanceOn } = await import('./maintenance')
+  if (await maintenanceOn()) return { ok: false, status: 503, ...maintenanceError('en') }
+
   // The provider verified the address, so the account is verified from the start.
-  const created = await createUserAccount({ email, name, passwordHash: '', isVerified: true, avatarUrl: avatar || undefined })
+  const created = await createUserAccount({ email, name, passwordHash: '', isVerified: true, avatarUrl: avatar || undefined, ...signUp })
   if (!created.ok) return { ok: false, status: 500, error: 'Failed to create user', code: 'server_error' }
   return { ok: true, user: created.user, avatar, created: true }
 }

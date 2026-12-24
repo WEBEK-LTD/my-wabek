@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { v1Growth } from '@/lib/growth/v1'
 import { activeRewards, applyPoints, findAccount, getOrCreateAccount } from '@/lib/growth/loyalty'
+import { apiRecordAccess, OUT_OF_SCOPE, recipientOutOfScope } from '@/lib/governance/scope'
 import { digits } from '@/lib/growth/core/loyalty-core'
 
 // GET  /api/v1/growth/loyalty?phone=   — points balance + rewards  (contacts:read)
@@ -10,6 +11,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!g) return
   const phone = digits(req.method === 'GET' ? req.query.phone : g.body.phone)
   if (phone.length < 7) return res.status(400).json({ error: 'phone required (international format, digits)' })
+  if (await recipientOutOfScope(await apiRecordAccess(g.auth), { phone })) return res.status(404).json(OUT_OF_SCOPE)
   if (req.method === 'GET') {
     const [account, rewards] = await Promise.all([findAccount(g.auth.userId, phone), activeRewards(g.auth.userId)])
     return res.status(200).json({

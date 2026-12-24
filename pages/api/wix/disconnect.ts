@@ -1,7 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireWixCaller } from '@/lib/wix-auth'
-import { disconnectWAWeb } from '@/lib/wa-web'
+import { disconnectWAWeb } from '@/lib/wa-web-state'
 import { resolveProvider } from '@/lib/wa-smart-send'
 
 // POST { wa_instance_id } — disconnect one of the account's WhatsApp numbers
@@ -28,7 +28,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       await disconnectWAWeb(inst.id) // also marks the row disconnected
     } catch (e) {
       console.error('[wix disconnect] WA Web logout failed:', (e as Error)?.message)
+      return res.status(503).json({ error: 'Cannot reach WA Web server', code: 'wa_server_unreachable' })
     }
+    return res.status(200).json({ success: true })
   }
   await db.from('whatsapp_instances')
     .update({ status: 'disconnected', updated_at: new Date().toISOString() })

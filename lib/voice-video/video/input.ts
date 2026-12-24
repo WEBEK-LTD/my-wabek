@@ -1,4 +1,5 @@
 // Validation of AI video templates and campaigns (pure).
+import type { AudienceLimit } from '@/lib/governance/scope-logic'
 import { sanitizeOverlay } from './text'
 
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
@@ -42,7 +43,7 @@ export function parseTemplateInput(b: Record<string, unknown>, opts: { partial: 
   return { ok: true, values: v }
 }
 
-export interface AudienceInput { contact_ids?: string[]; tags?: string[]; tag_operator?: 'any' | 'all'; segment_id?: string; all?: boolean }
+export interface AudienceInput { contact_ids?: string[]; tags?: string[]; tag_operator?: 'any' | 'all'; segment_id?: string; all?: boolean; limit?: AudienceLimit }
 
 export function parseAudience(raw: unknown): AudienceInput | null {
   const a = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>

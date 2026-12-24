@@ -24,7 +24,10 @@ import { errorBody, useTeamRole } from '@/components/campaigns/shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/contacts'
 import { contactLabel, phoneText } from '@/lib/channels/phone-display'
+import { cleanEmail, isEmail } from '@/lib/contact-input'
+import { phoneProblem } from '@/lib/integrations/util'
 import common from '@/locales/dashboard/common-a'
+import { MAX_BULK_TAGS, MAX_CONTACT_TAGS, splitTags } from '@/lib/tags'
 
 interface Contact {
   id: string; phone: string; name: string | null; email: string | null; tags: string[] | null
@@ -35,7 +38,7 @@ interface TagFacets { tags: Array<{ tag: string; count: number }>; distinct: num
 type BulkAction = 'delete' | 'block' | 'unblock' | 'add_tag' | 'remove_tag'
 type StatusFilter = 'all' | 'active' | 'blocked' | 'opted_out'
 type ExportFormat = 'csv' | 'xlsx'
-interface BulkResult { action: BulkAction; matched: number; affected: number; tags?: string[] }
+interface BulkResult { action: BulkAction; matched: number; affected: number; remaining: number; tags?: string[] }
 
 const PAGE_SIZE = 100
 const CHIP_LIMIT = 12
@@ -138,7 +141,7 @@ export default function ContactsPage() {
   // ?tag=vip (e.g. from the segments page) pre-filters the list.
   useEffect(() => {
     const q = router.query.tag
-    if (typeof q === 'string' && q) setTagFilter(q.split(',').map(s => s.trim()).filter(Boolean))
+    if (typeof q === 'string' && q) setTagFilter(splitTags(q))
   }, [router.query.tag])
 
   const clearSelection = () => { setSelected(new Set()); setAllMatching(false) }
@@ -181,21 +184,22 @@ export default function ContactsPage() {
   const invalidate = () => { qc.invalidateQueries('contacts'); qc.invalidateQueries('contacts-tags'); qc.invalidateQueries('segments') }
 
   /* ── Single contact ─────────────────────────────── */
-  const { register, handleSubmit, reset, formState: { errors } } = useForm<{ phone: string; name: string; email: string; tags: string }>()
+  const { register, handleSubmit, reset, setError, formState: { errors } } = useForm<{ phone: string; name: string; email: string; tags: string }>()
   const createMut = useMutation(
     (body: object) => axios.post('/api/contacts', body),
     {
       onSuccess: () => { invalidate(); reset(); setShowAdd(false); toast.success(t('added_toast')) },
       onError: (e: unknown) => {
-        const st = (e as { response?: { status?: number } })?.response?.status
-        toast.error(st === 409 ? t('exists') : apiError(e, t('add_failed')))
+        const d = errorBody(e)
+        if (d?.field === 'phone' || d?.field === 'email') setError(d.field, { type: d.code }, { shouldFocus: true })
+        else toast.error(apiError(e, t('add_failed')))
       },
     },
   )
   const onSubmit = (f: { phone: string; name: string; email: string; tags: string }) => {
     createMut.mutate({
-      phone: f.phone.trim(), name: f.name.trim() || undefined, email: f.email.trim() || undefined,
-      tags: f.tags ? f.tags.split(',').map(s => s.trim()).filter(Boolean) : [],
+      phone: f.phone.trim(), name: f.name.trim() || undefined, email: cleanEmail(f.email) || undefined,
+      tags: splitTags(f.tags).slice(0, MAX_CONTACT_TAGS),
     })
   }
 
@@ -234,15 +238,15 @@ export default function ContactsPage() {
   const bulkMut = useMutation(
     async ({ action, tags }: { action: BulkAction; tags?: string[] }): Promise<BulkResult> => {
       const { data: r } = await axios.post('/api/contacts/bulk', { action, tags, ...bulkTarget() })
-      return { action, matched: Number(r.matched) || 0, affected: Number(r.affected ?? r.deleted) || 0, tags }
+      return { action, matched: Number(r.matched) || 0, affected: Number(r.affected ?? r.deleted) || 0, remaining: Number(r.remaining) || 0, tags }
     },
     {
-      onSuccess: ({ action, affected, tags }) => {
+      onSuccess: ({ action, affected, remaining, tags }) => {
         invalidate()
         const n = formatNumber(affected)
         const list = (tags || []).join(t('list_sep'))
         const msg: Record<BulkAction, string> = {
-          delete: t('bulk_deleted', { n }), block: t('bulk_blocked', { n }), unblock: t('bulk_unblocked', { n }),
+          delete: remaining ? t('bulk_deleted_part', { n, rest: formatNumber(remaining) }) : t('bulk_deleted', { n }), block: t('bulk_blocked', { n }), unblock: t('bulk_unblocked', { n }),
           add_tag: t('bulk_tagged', { tags: list, n }), remove_tag: t('bulk_untagged', { tags: list, n }),
         }
         toast.success(msg[action])
@@ -530,13 +534,16 @@ export default function ContactsPage() {
       {/* Add contact */}
       <Modal open={showAdd} onClose={() => setShowAdd(false)} icon={UserIcon} title={t('new_contact')}
         footer={<><Button variant="secondary" onClick={() => setShowAdd(false)}>{tc('cancel')}</Button><Button type="submit" form="add-contact" loading={createMut.isLoading}>{t('add')}</Button></>}>
-        <form id="add-contact" onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
-          <Field label={t('f_phone')} required hint={t('f_phone_hint')} error={errors.phone ? t('f_phone_error') : undefined}>
+        <form id="add-contact" noValidate onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
+          <Field label={t('f_phone')} required hint={t('f_phone_hint')} error={errors.phone ? t(errors.phone.type === 'contact_exists' ? 'exists' : 'f_phone_error') : undefined}>
             <Input dir="ltr" type="tel" icon={PhoneIcon} placeholder="+966501234567"
-              {...register('phone', { required: true, validate: v => v.replace(/\D/g, '').length >= 5 })} />
+              {...register('phone', { validate: v => !phoneProblem(v) })} />
           </Field>
-          <Field label={t('f_name')}><Input icon={UserIcon} placeholder={t('f_name_ph')} {...register('name')} /></Field>
-          <Field label={t('f_email')}><Input dir="ltr" type="email" icon={EnvelopeIcon} placeholder="ahmed@example.com" {...register('email')} /></Field>
+          <Field label={t('f_name')}><Input icon={UserIcon} placeholder={t('f_name_ph')} maxLength={200} {...register('name')} /></Field>
+          <Field label={t('f_email')} error={errors.email ? t('f_email_error') : undefined}>
+            <Input dir="ltr" type="email" icon={EnvelopeIcon} placeholder="ahmed@example.com"
+              {...register('email', { validate: v => !cleanEmail(v) || isEmail(cleanEmail(v)) })} />
+          </Field>
           <Field label={t('f_tags')} hint={t('f_tags_hint')}><Input icon={TagIcon} placeholder={t('f_tags_ph')} {...register('tags')} /></Field>
         </form>
       </Modal>
@@ -564,9 +571,9 @@ export default function ContactsPage() {
       <Modal open={!!tagModal} onClose={() => setTagModal(null)} size="sm" icon={tagModal === 'remove_tag' ? MinusCircleIcon : TagIcon}
         title={tagModal === 'remove_tag' ? t('remove_tag') : t('add_tag')}
         description={t(tagModal === 'remove_tag' ? 'bulk_untag_desc' : 'bulk_tag_desc', { n: formatNumber(selectedCount) })}
-        footer={<><Button variant="secondary" onClick={() => setTagModal(null)}>{tc('cancel')}</Button><Button type="submit" form="bulk-tag" variant={tagModal === 'remove_tag' ? 'danger-soft' : 'primary'} loading={bulkMut.isLoading} disabled={!bulkTag.trim()}>{tagModal === 'remove_tag' ? t('remove') : t('add')}</Button></>}>
-        <form id="bulk-tag" className="flex flex-col gap-3" onSubmit={e => { e.preventDefault(); if (bulkTag.trim() && tagModal) bulkMut.mutate({ action: tagModal, tags: [bulkTag.trim()] }) }}>
-          <Field label={t('f_tag')}><Input value={bulkTag} maxLength={100} onChange={e => setBulkTag(e.target.value)} placeholder="vip" autoFocus list="contacts-known-tags" /></Field>
+        footer={<><Button variant="secondary" onClick={() => setTagModal(null)}>{tc('cancel')}</Button><Button type="submit" form="bulk-tag" variant={tagModal === 'remove_tag' ? 'danger-soft' : 'primary'} loading={bulkMut.isLoading} disabled={!splitTags(bulkTag).length}>{tagModal === 'remove_tag' ? t('remove') : t('add')}</Button></>}>
+        <form id="bulk-tag" className="flex flex-col gap-3" onSubmit={e => { e.preventDefault(); const tags = splitTags(bulkTag).slice(0, MAX_BULK_TAGS); if (tags.length && tagModal) bulkMut.mutate({ action: tagModal, tags }) }}>
+          <Field label={t('f_tag')}><Input value={bulkTag} maxLength={500} dir="auto" onChange={e => setBulkTag(e.target.value)} placeholder="vip" autoFocus list="contacts-known-tags" /></Field>
           <datalist id="contacts-known-tags">{facetTags.slice(0, 200).map(f => <option key={f.tag} value={f.tag} />)}</datalist>
           {facetTags.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
@@ -592,7 +599,7 @@ export default function ContactsPage() {
               return (
                 <li key={seg.id} className="flex items-center gap-3 rounded-card border border-line p-3">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium text-ink">{seg.name}</p>
+                    <p className="truncate font-medium text-ink" dir="auto">{seg.name}</p>
                     <p className="text-xs text-muted">
                       {tags ? <>{t('seg_tags_added')} {tags.map(tag => <Badge key={tag} tone="brand" size="sm" className="ms-1">{tag}</Badge>)}</> : t('seg_not_tags')}
                     </p>

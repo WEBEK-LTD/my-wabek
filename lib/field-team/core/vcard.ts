@@ -17,7 +17,7 @@ export interface VCardInput {
 }
 
 /** RFC 6350 / 2426 text escaping. */
-export const vEscape = (s: string) => s.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/\r/g, '').replace(/,/g, '\\,').replace(/;/g, '\;')
+export const vEscape = (s: string) => s.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/\r/g, '').replace(/,/g, '\\,').replace(/;/g, '\\;')
 
 /** Fold lines longer than 75 octets (UTF-8), continuation lines start with a space. */
 export function foldLine(line: string): string {

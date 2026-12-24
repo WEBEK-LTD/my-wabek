@@ -21,13 +21,14 @@ interface Member {
 }
 
 function MyStatus({ me, onSaved }: { me: Member | undefined; onSaved: () => void }) {
-  const { t, fmtRelative } = useT(dict)
+  const { t, fmtRelative, fmtDateTime } = useT(dict)
   const { t: tc } = useAutoT()
   const [status, setStatus] = useState<'available' | 'away'>('available')
   const [note, setNote] = useState('')
   const [until, setUntil] = useState('none')
   const [busy, setBusy] = useState(false)
-  useEffect(() => { if (me) { setStatus(me.status); setNote(me.note || ''); setUntil('none') } }, [me])
+  // The page asks again every minute: what is being typed stays, only another saved status fills the form.
+  useEffect(() => { if (me) { setStatus(me.status); setNote(me.note || ''); setUntil(me.status === 'away' && me.away_until ? 'saved' : 'none') } }, [me?.id, me?.status, me?.note, me?.away_until]) // eslint-disable-line react-hooks/exhaustive-deps
   const untilIso = () => {
     const d = new Date()
     if (until === '1h') return new Date(d.getTime() + 3600_000).toISOString()
@@ -37,7 +38,7 @@ function MyStatus({ me, onSaved }: { me: Member | undefined; onSaved: () => void
   }
   const save = async (next: 'available' | 'away') => {
     setBusy(true)
-    try { await axios.put('/api/crm/automation/presence', { status: next, note: next === 'away' ? note : '', away_until: next === 'away' ? untilIso() : null }); setStatus(next); toast.success(t('status_saved')); onSaved() }
+    try { await axios.put('/api/crm/automation/presence', next === 'away' ? { status: next, note, ...(until === 'saved' ? {} : { away_until: untilIso() }) } : { status: next }); setStatus(next); toast.success(t('status_saved')); onSaved() }
     catch (e) { toast.error(autoErrorText(e, tc)) } finally { setBusy(false) }
   }
   return (
@@ -61,6 +62,7 @@ function MyStatus({ me, onSaved }: { me: Member | undefined; onSaved: () => void
             <Field label={t('away_note')}><Input size="sm" dir="auto" maxLength={120} placeholder={t('away_note_ph')} value={note} onChange={e => setNote(e.target.value)} /></Field>
             <Field label={t('away_until')}>
               <Select size="sm" value={until} onChange={e => setUntil(e.target.value)} options={[
+                ...(me?.status === 'away' && me.away_until ? [{ value: 'saved', label: fmtDateTime(me.away_until) }] : []),
                 { value: 'none', label: t('away_until_none') }, { value: '1h', label: t('in_1h') }, { value: '4h', label: t('in_4h') }, { value: 'tomorrow', label: t('tomorrow') },
               ]} />
             </Field>

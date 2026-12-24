@@ -1,4 +1,5 @@
 // Consent log and data-subject requests (#100) — pure helpers. No server imports.
+import { isPlaceholderPhone } from '../channels/types'
 
 export const CONSENT_CHANNELS = ['whatsapp', 'sms', 'email', 'web', 'in_person', 'phone_call', 'import', 'api'] as const
 export const CONSENT_PURPOSES = ['marketing', 'service', 'transactional', 'profiling', 'all'] as const
@@ -37,40 +38,52 @@ export function maskPhone(phone: string | null | undefined): string {
   return `+${d.slice(0, Math.min(3, d.length - 4))}•••••${d.slice(-2)}`
 }
 
-/** Typed confirmation for an erase: the last 4 digits of the phone. */
-export function eraseConfirmationOk(phone: string | null | undefined, typed: unknown): boolean {
-  const d = String(phone || '').replace(/\D/g, '')
-  return d.length >= 4 && typeof typed === 'string' && typed.replace(/\D/g, '') === d.slice(-4)
+/** A message id for log lines: WhatsApp's ids hold the phone number in encoded form, the end alone still finds the message. */
+export const logId = (id: unknown): string => { const s = String(id ?? 'none'); return s.length > 12 ? `…${s.slice(-12)}` : s }
+
+/** A name as people type it: no matter the case, accents, vowel marks, emoji or spaces. */
+const nameKey = (v: unknown): string =>
+  String(v ?? '').normalize('NFKD').toLowerCase().replace(/[\p{M}\p{Cf}]/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+
+/** What confirms an erase: the last 4 digits of the phone; without a phone the name; without both the word DELETE. */
+export function eraseConfirmation(phone: string | null | undefined, name?: string | null): { kind: 'phone' | 'name' | 'word'; value: string } {
+  const digits = isPlaceholderPhone(phone) ? '' : String(phone || '').replace(/\D/g, '')
+  if (digits.length >= 4) return { kind: 'phone', value: digits.slice(-4) }
+  return nameKey(name) ? { kind: 'name', value: String(name).trim() } : { kind: 'word', value: 'DELETE' }
+}
+
+export function eraseConfirmationOk(phone: string | null | undefined, typed: unknown, name?: string | null): boolean {
+  if (typeof typed !== 'string') return false
+  const c = eraseConfirmation(phone, name)
+  return c.kind === 'phone' ? typed.replace(/\D/g, '') === c.value : nameKey(typed) === nameKey(c.value)
 }
 
 /**
+ * Stands in for a phone that was removed: unique, and letters only, because
+ * every send strips the rest and leftover digits could be a real number.
+ */
+export const anonPhone = (id: string): string =>
+  `anon-${id.replace(/-/g, '').slice(0, 20).replace(/\d/g, d => 'ghijklmnop'[Number(d)])}`
+
+/**
  * Contact fields after anonymisation: identifying values cleared, the row kept
- * so reports and order totals still add up. The phone becomes a unique
- * placeholder (contacts.phone is NOT NULL / unique per account).
+ * so reports and order totals still add up.
  */
 export function anonymisedContactPatch(contactId: string): Record<string, unknown> {
   return {
     name: null,
     email: null,
-    phone: `anon-${contactId.replace(/-/g, '').slice(0, 20)}`,
+    phone: anonPhone(contactId),
     tags: [],
     variables: {},
+    notes: null,
+    company_id: null,
+    company_role: null,
     source_detail: null,
     lead_score_breakdown: null,
     opted_out: true,
   }
 }
 
-/** Tables holding a contact's data, with the column that links them (export / erase); `owner` defaults to user_id. */
-export const CONTACT_DATA_TABLES: readonly { table: string; column: string; label: string; owner?: string }[] = [
-  { table: 'messages', column: 'contact_id', label: 'messages' },
-  { table: 'conversation_assignments', column: 'contact_id', label: 'conversations', owner: 'owner_id' },
-  { table: 'crm_deals', column: 'contact_id', label: 'deals' },
-  { table: 'crm_tasks', column: 'contact_id', label: 'tasks' },
-  { table: 'crm_notes', column: 'contact_id', label: 'notes' },
-  { table: 'crm_lifecycle_history', column: 'contact_id', label: 'lifecycle_history' },
-  { table: 'helpdesk_tickets', column: 'contact_id', label: 'tickets' },
-  { table: 'commerce_orders', column: 'contact_id', label: 'orders' },
-  { table: 'appointments', column: 'contact_id', label: 'appointments' },
-  { table: 'consent_records', column: 'contact_id', label: 'consent' },
-]
+/** What an erase did to one kind of data (`data_<key>` is its text). Cleaned = the record stays without personal data. */
+export interface EraseArea { key: string; deleted: number; cleaned: number; failed?: true }

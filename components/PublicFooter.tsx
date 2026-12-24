@@ -1,7 +1,8 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { useWhiteLabel } from '@/hooks/useWhiteLabel'
-import { LANGUAGES, getStoredLang, setStoredLang, t, isRtlLang, whenLangLoaded } from '@/lib/i18n'
+import { LANGUAGES, getStoredLang, t, isRtlLang, whenLangLoaded } from '@/lib/i18n'
+import { changeLanguage } from '@/lib/change-language'
 import { translate } from '@/lib/i18n-local'
 import marketing from '@/locales/public/marketing'
 import { Logo } from '@/components/ui/Logo'
@@ -13,9 +14,11 @@ export interface PublicFooterProps {
   onLangChange?: ((code: string) => void) | null
   /** light (default) on the canvas background, deep on a deep-teal section. */
   variant?: 'light' | 'deep'
+  /** Only these languages in the switch (the docs exist in two). */
+  languages?: readonly string[]
 }
 
-export default function PublicFooter({ lang: langProp = '', onLangChange = null, variant = 'light' }: PublicFooterProps) {
+export default function PublicFooter({ lang: langProp = '', onLangChange = null, variant = 'light', languages }: PublicFooterProps) {
   const { brandName, customLogo, hidePoweredBy } = useWhiteLabel()
   const name = brandName || 'WABEK'
   // The page's language wins when it passes one (derived during render, so the
@@ -32,15 +35,7 @@ export default function PublicFooter({ lang: langProp = '', onLangChange = null,
     return () => window.removeEventListener('langchange', handler)
   }, [])
 
-  // Switches once the dictionary is loaded (right away when it already is).
-  const changeLang = (code: string) => {
-    whenLangLoaded(code, () => {
-      setLang(code)
-      setStoredLang(code)
-      onLangChange?.(code)
-      window.dispatchEvent(new CustomEvent('langchange', { detail: code }))
-    })
-  }
+  const changeLang = (code: string) => changeLanguage(code, () => { setLang(code); onLangChange?.(code) })
 
   const deep = variant === 'deep'
   const muted = deep ? 'text-[#B5D3D0] hover:text-white' : 'text-muted hover:text-ink'
@@ -91,7 +86,7 @@ export default function PublicFooter({ lang: langProp = '', onLangChange = null,
             ))}
           </nav>
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t(lang, 'shell_language')}>
-            {LANGUAGES.map(l => (
+            {LANGUAGES.filter(l => !languages || languages.includes(l.code)).map(l => (
               <button
                 key={l.code}
                 type="button"

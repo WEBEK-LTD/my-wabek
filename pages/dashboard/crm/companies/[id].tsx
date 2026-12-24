@@ -16,30 +16,40 @@ import { LoadError } from '@/components/analytics/LoadError'
 import { ContactPicker } from '@/components/crm/ContactPicker'
 import { PersonChip, StageBadge, usePeople } from '@/components/crm/shared'
 import { CompanyForm, type CompanyRow } from '@/components/insights/companies/CompanyForm'
+import { OrderStatusBadge } from '@/components/commerce/shared'
+import { StatusBadge as TicketStatusBadge } from '@/components/crm-support/tickets/shared'
 import { insErrorText, useAreaAccess, useInsT, useMoney, contactLabel } from '@/components/insights/shared'
+import type { TicketStatus } from '@/lib/crm-support/sla'
 import { useT } from '@/lib/i18n-local'
 import type { CrmContactRef } from '@/lib/crm/types'
+import codDict from '@/locales/dashboard/crm-quick-wins/cod'
 import dict from '@/locales/dashboard/insights/companies'
 
 interface Person360 { id: string; name: string | null; phone: string | null; email: string | null; company_role: string | null; lifecycle_stage: string | null }
 interface Deal360 { id: string; title: string; value: number; currency: string; status: 'open' | 'won' | 'lost'; expected_close_date: string | null; company_id: string | null; stage: { name: string; color: string } | null }
 interface Order360 { id: string; kind: 'commerce' | 'cod'; ref: string; amount: number; currency: string | null; status: string; created_at: string }
-interface Ticket360 { id: string; number: number; subject: string; status: string; priority: string; created_at: string }
+interface Ticket360 { id: string; number: number; subject: string; status: TicketStatus; priority: string; created_at: string }
 interface Record360 { id: string; title: string; updated_at: string; type: { key: string; label: string } | null }
+interface Money { currency: string; amount: number }
 interface Data360 {
   company: CompanyRow; contacts: Person360[]; deals: Deal360[]; orders: Order360[]; tickets: Ticket360[]; records: Record360[]
   suggestions: Array<{ id: string; name: string | null; phone: string | null; email: string | null }>
-  rollups: { contacts: number; open_deals: number; open_deals_value: number; won_deals: number; won_value: number; orders: number; orders_value: number; open_tickets: number; tickets: number; deal_currency: string | null }
+  rollups: { contacts: number; open_deals: number; open_deals_value: number; won_deals: number; won_value: number; orders: number; orders_value: number; open_tickets: number; tickets: number; deal_currency: string | null; open_totals: Money[]; won_totals: Money[]; orders_totals: Money[] }
 }
 
+const COD_TONE: Record<string, 'info' | 'warning' | 'success' | 'danger'> = {
+  pending: 'info', awaiting_reply: 'warning', reschedule_requested: 'warning', confirmed: 'success', rescheduled: 'success', cancelled: 'danger', no_answer: 'danger', failed: 'danger',
+}
 const STATUS_TONE = { open: 'info', won: 'success', lost: 'neutral' } as const
 
 function RoleInput({ companyId, contact, canEdit }: { companyId: string; contact: Person360; canEdit: boolean }) {
   const { t } = useT(dict)
+  const { t: ti } = useInsT()
   const qc = useQueryClient()
   const [v, setV] = useState(contact.company_role || '')
   const save = useMutation(() => axios.patch(`/api/crm/companies/${companyId}/contacts`, { contact_id: contact.id, role: v }), {
     onSuccess: () => { toast.success(t('role_saved')); qc.invalidateQueries(['company', companyId]) },
+    onError: (e: unknown) => { toast.error(insErrorText(e, ti)); setV(contact.company_role || '') },
   })
   if (!canEdit) return <span className="text-xs text-muted" dir="auto">{contact.company_role || t('no_role')}</span>
   return (
@@ -68,7 +78,7 @@ export default function Company360Page() {
 
   const q = useQuery<Data360>(['company', id], () => axios.get(`/api/crm/companies/${id}`).then(r => r.data), { enabled: !!id, retry: false })
   const d = q.data
-  const money = useMoney(d?.rollups.deal_currency || null)
+  const { t: tcod } = useT(codDict)
   const refresh = () => { qc.invalidateQueries(['company', id]); qc.invalidateQueries('companies') }
   const onErr = (e: unknown) => { toast.error(insErrorText(e, ti)) }
 
@@ -107,9 +117,9 @@ export default function Company360Page() {
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
               <StatCard label={t('kpi_contacts')} value={<span className="tabular">{fmtNumber(d.rollups.contacts)}</span>} icon={UsersIcon} />
-              <StatCard label={t('kpi_open_deals')} value={<span className="tabular">{money(d.rollups.open_deals_value)}</span>} icon={BriefcaseIcon} sub={d.rollups.open_deals === 1 ? t('kpi_deals_one') : t('kpi_deals_sub', { n: fmtNumber(d.rollups.open_deals) })} />
-              <StatCard label={t('kpi_won')} value={<span className="tabular">{money(d.rollups.won_value)}</span>} icon={BanknotesIcon} sub={d.rollups.won_deals === 1 ? t('kpi_deals_one') : t('kpi_deals_sub', { n: fmtNumber(d.rollups.won_deals) })} subTone="success" />
-              <StatCard label={t('kpi_orders')} value={<span className="tabular">{money(d.rollups.orders_value)}</span>} icon={ShoppingBagIcon} sub={d.rollups.orders === 1 ? t('kpi_orders_one') : t('kpi_orders_sub', { n: fmtNumber(d.rollups.orders) })} />
+              <StatCard label={t('kpi_open_deals')} value={<Totals list={d.rollups.open_totals} currency={d.rollups.deal_currency} />} icon={BriefcaseIcon} sub={d.rollups.open_deals === 1 ? t('kpi_deals_one') : t('kpi_deals_sub', { n: fmtNumber(d.rollups.open_deals) })} />
+              <StatCard label={t('kpi_won')} value={<Totals list={d.rollups.won_totals} currency={d.rollups.deal_currency} />} icon={BanknotesIcon} sub={d.rollups.won_deals === 1 ? t('kpi_deals_one') : t('kpi_deals_sub', { n: fmtNumber(d.rollups.won_deals) })} subTone="success" />
+              <StatCard label={t('kpi_orders')} value={<Totals list={d.rollups.orders_totals} currency={d.rollups.deal_currency} />} icon={ShoppingBagIcon} sub={d.rollups.orders === 1 ? t('kpi_orders_one') : t('kpi_orders_sub', { n: fmtNumber(d.rollups.orders) })} />
               <StatCard label={t('kpi_tickets')} value={<span className="tabular">{fmtNumber(d.rollups.open_tickets)}</span>} icon={LifebuoyIcon} sub={d.rollups.tickets === 1 ? t('kpi_tickets_one') : t('kpi_tickets_sub', { n: fmtNumber(d.rollups.tickets) })} subTone={d.rollups.open_tickets ? 'warning' : 'muted'} />
             </div>
 
@@ -191,8 +201,8 @@ export default function Company360Page() {
                                 <Link href={o.kind === 'commerce' ? `/dashboard/commerce/orders/${o.id}` : '/dashboard/crm/cod'} className="text-sm font-medium text-ink hover:text-link">{o.ref || '—'}</Link>
                                 <span className="block text-xs text-muted">{fmtDate(o.created_at)}</span>
                               </div>
-                              <Badge size="sm">{o.status}</Badge>
-                              <span className="w-24 text-end text-sm tabular text-ink">{money(o.amount)}</span>
+                              {o.kind === 'commerce' ? <OrderStatusBadge status={o.status} size="sm" /> : <Badge size="sm" tone={COD_TONE[o.status] || 'neutral'} dot>{tcod(`st_${o.status}` as keyof typeof codDict.en)}</Badge>}
+                              <MoneyText v={o.amount} currency={o.currency} />
                             </li>
                           ))}
                         </ul>
@@ -207,7 +217,7 @@ export default function Company360Page() {
                             <li key={x.id} className="flex items-center gap-3 px-4 py-3">
                               <span className="text-xs tabular text-muted">#{x.number}</span>
                               <Link href={`/dashboard/tickets/${x.id}`} className="min-w-0 flex-1 truncate text-sm font-medium text-ink hover:text-link" dir="auto">{x.subject}</Link>
-                              <Badge size="sm" tone={['resolved', 'closed'].includes(x.status) ? 'neutral' : 'warning'}>{x.status}</Badge>
+                              <TicketStatusBadge status={x.status} />
                               <span className="hidden text-xs text-muted sm:block">{fmtRelative(x.created_at)}</span>
                             </li>
                           ))}
@@ -238,7 +248,7 @@ export default function Company360Page() {
                   {c.phone && <div className="flex items-start gap-2"><PhoneIcon className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><dd dir="ltr">{c.phone}</dd></div>}
                   {addr && <div className="flex items-start gap-2"><MapPinIcon className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><dd dir="auto">{addr}</dd></div>}
                   {c.size && <div className="flex items-start gap-2"><BuildingOffice2Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><dd>{t('employees', { v: c.size })}</dd></div>}
-                  <div><dt className="text-xs text-muted">{t('f_owner')}</dt><dd className="mt-1"><PersonChip person={owner} me={me} /></dd></div>
+                  <div><dt className="text-xs text-muted">{t('f_owner')}</dt><dd className="mt-1"><PersonChip person={owner} former={!!c.owner_id && people.length > 0} me={me} /></dd></div>
                   {c.tags?.length > 0 && <div><dt className="text-xs text-muted">{t('f_tags')}</dt><dd className="mt-1 flex flex-wrap gap-1">{c.tags.map(x => <Badge key={x} size="sm">{x}</Badge>)}</dd></div>}
                   {c.notes && <div><dt className="text-xs text-muted">{t('f_notes')}</dt><dd className="mt-1 whitespace-pre-line text-body" dir="auto">{c.notes}</dd></div>}
                 </dl>
@@ -278,7 +288,17 @@ export default function Company360Page() {
   )
 }
 
-function MoneyText({ v, currency }: { v: number; currency: string }) {
+/** One line per currency: amounts of different currencies are never added up. */
+function Totals({ list, currency }: { list: Money[]; currency: string | null }) {
+  const rows = list?.length ? list : [{ currency: currency || '', amount: 0 }]
+  return <span className={rows.length > 1 ? 'block text-lg leading-snug' : 'block'}>{rows.map(m => <TotalLine key={m.currency} {...m} />)}</span>
+}
+function TotalLine({ currency, amount }: Money) {
+  const money = useMoney(currency || null)
+  return <span className="block tabular">{money(amount)}</span>
+}
+
+function MoneyText({ v, currency }: { v: number; currency: string | null }) {
   const money = useMoney(currency)
   return <span className="w-24 shrink-0 text-end text-sm tabular text-ink">{money(v)}</span>
 }

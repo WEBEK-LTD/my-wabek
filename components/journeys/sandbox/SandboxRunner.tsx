@@ -10,9 +10,9 @@ import {
   ArrowPathIcon, BoltIcon, CheckCircleIcon, ChevronLeftIcon, ChevronRightIcon, ForwardIcon, PaperAirplaneIcon, PlayIcon, PlusIcon,
   TrashIcon, XCircleIcon, BookmarkIcon, UserCircleIcon, ListBulletIcon, VariableIcon, ClipboardDocumentCheckIcon, InformationCircleIcon,
 } from '@heroicons/react/24/outline'
-import { Badge, Button, buttonClasses, Dropdown, EmptyState, Field, Input, Modal, Select, Skeleton, Spinner, Switch, Tabs, cn } from '@/components/ui'
+import { Badge, Button, buttonClasses, ConfirmDialog, Dropdown, EmptyState, Field, Input, Modal, ParsedInput, Select, Skeleton, Spinner, Switch, Tabs, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
-import { ASSERTION_TYPES, DEFAULT_SIM_CONTACT, type Assertion, type ScriptStep, type SimContact, type SimMessage, type SimResult, type SimStep } from '@/lib/journeys/sandbox-types'
+import { ASSERTION_TYPES, DEFAULT_SIM_CONTACT, MAX_MESSAGES_CHECK, formatFields, formatTags, parseFields, parseTags, type Assertion, type ScriptStep, type SimContact, type SimMessage, type SimResult, type SimStep } from '@/lib/journeys/sandbox-types'
 import messages from '@/locales/dashboard/journeys/sandbox'
 import nodeMsgs from '@/locales/dashboard/journeys/nodes'
 import { typeLabel } from '../nodeMeta'
@@ -20,14 +20,25 @@ import { useJourneyError } from '../Gate'
 
 export interface SandboxTarget { type: 'journey' | 'automation' | 'chatbot'; id: string; name?: string }
 interface RunResponse { result: SimResult; checks: Array<{ assertion: Assertion; passed: boolean; actual?: string }>; passed: boolean; nodes: Array<{ id: string; type: string; label: string }> }
-interface TestCase { id: string; name: string; contact: SimContact; script: ScriptStep[]; assertions: Assertion[]; last_run_at: string | null; last_passed: boolean | null }
+interface TestCase { id: string; name: string; contact: SimContact; script: ScriptStep[]; assertions: Assertion[]; last_run_at: string | null; last_passed: boolean | null; use_rules: boolean | null; start_at: string | null }
 
+const isCount = (a: Assertion): a is Extract<Assertion, { type: 'messages_at_least' | 'messages_at_most' }> => a.type === 'messages_at_least' || a.type === 'messages_at_most'
+/** The server refuses a count outside this range, and with it the whole run. */
+const usable = (a: Assertion) => !isCount(a) || (Number.isInteger(a.value) && a.value >= 0 && a.value <= MAX_MESSAGES_CHECK)
 
+/** A check as it starts after its kind was chosen. */
+const freshCheck = (type: string): Assertion => ({
+  type, ...(type === 'field_equals' ? { key: '' } : {}), value: type.startsWith('messages_') ? 1 : type === 'status' ? 'waiting' : '',
+} as Assertion)
 
-export function SandboxRunner({ target, layout = 'wide', canSave = true, onFocusNode, segments = [] }: {
+export function SandboxRunner({ target, layout = 'wide', canSave = true, savedTests = true, revision, onFocusNode, segments = [] }: {
   target: SandboxTarget
   layout?: 'wide' | 'narrow'
   canSave?: boolean
+  /** The plan has the sandbox: runs can be saved as tests. */
+  savedTests?: boolean
+  /** Builder: when the draft was saved last; the test runs again after a change. */
+  revision?: string
   /** Builder: highlight the node of the selected trace step on the canvas. */
   onFocusNode?: (id: string | null) => void
   segments?: Array<{ id: string; name: string }>
@@ -48,17 +59,20 @@ export function SandboxRunner({ target, layout = 'wide', canSave = true, onFocus
   const [saveOpen, setSaveOpen] = useState(false)
   const [testName, setTestName] = useState('')
   const [testSendStep, setTestSendStep] = useState<string | null>(null)
-  const startAt = useMemo(() => Date.now(), [target.id])
+  const [startAt, setStartAt] = useState(() => Date.now())
+  const [toDelete, setToDelete] = useState<TestCase | null>(null)
   const chatEnd = useRef<HTMLDivElement>(null)
 
-  useEffect(() => { setScript([]); setAssertions([]); setCursor(null) }, [target.type, target.id])
+  useEffect(() => { setScript([]); setAssertions([]); setCursor(null); setStartAt(Date.now()) }, [target.type, target.id])
 
-  const run = useQuery<RunResponse>(['sandbox-run', target.type, target.id, contact, script, assertions, useRules], () =>
-    axios.post('/api/sandbox/run', { target_type: target.type, target_id: target.id, contact, script, assertions, use_rules: useRules, start_at: startAt }).then(r => r.data),
+  const checks = assertions.filter(usable)
+
+  const run = useQuery<RunResponse>(['sandbox-run', target.type, target.id, revision, contact, script, checks, useRules, startAt], () =>
+    axios.post('/api/sandbox/run', { target_type: target.type, target_id: target.id, contact, script, assertions: checks, use_rules: useRules, start_at: startAt }).then(r => r.data),
   { keepPreviousData: true, retry: false, refetchOnWindowFocus: false })
 
-  const tests = useQuery<{ tests: TestCase[] }>(['sandbox-tests', target.type, target.id], () => axios.get('/api/sandbox/tests', { params: { target_type: target.type, target_id: target.id } }).then(r => r.data), { retry: false })
-  const saveTest = useMutation(() => axios.post('/api/sandbox/tests', { target_type: target.type, target_id: target.id, name: testName, contact, script, assertions }), {
+  const tests = useQuery<{ tests: TestCase[] }>(['sandbox-tests', target.type, target.id], () => axios.get('/api/sandbox/tests', { params: { target_type: target.type, target_id: target.id } }).then(r => r.data), { retry: false, enabled: savedTests })
+  const saveTest = useMutation(() => axios.post('/api/sandbox/tests', { target_type: target.type, target_id: target.id, name: testName, contact, script, assertions: checks, use_rules: useRules, start_at: startAt }), {
     onSuccess: () => { toast.success(t('test_saved')); setSaveOpen(false); setTestName(''); qc.invalidateQueries(['sandbox-tests', target.type, target.id]) },
     onError: (e: unknown) => { toast.error(errText(e, t('save_failed'))) },
   })
@@ -66,7 +80,10 @@ export function SandboxRunner({ target, layout = 'wide', canSave = true, onFocus
     onSuccess: d => { toast[d.passed ? 'success' : 'error'](d.passed ? t('test_passed') : t('test_failed')); qc.invalidateQueries(['sandbox-tests', target.type, target.id]) },
     onError: (e: unknown) => { toast.error(errText(e)) },
   })
-  const deleteTest = useMutation((id: string) => axios.delete(`/api/sandbox/tests/${id}`), { onSuccess: () => qc.invalidateQueries(['sandbox-tests', target.type, target.id]) })
+  const deleteTest = useMutation((id: string) => axios.delete(`/api/sandbox/tests/${id}`), {
+    onSuccess: () => { toast.success(t('test_deleted')); setToDelete(null); qc.invalidateQueries(['sandbox-tests', target.type, target.id]) },
+    onError: (e: unknown) => { toast.error(errText(e)); setToDelete(null) },
+  })
   const testSend = useMutation((nodeId: string) => axios.post('/api/sandbox/test-send', { target_type: target.type, target_id: target.id, node_id: nodeId, contact }).then(r => r.data as { to: string; used: number; limit: number }), {
     onSuccess: d => { toast.success(t('test_sent', { phone: `+${d.to}` })); setTestSendStep(null) },
     onError: (e: unknown) => { toast.error(errText(e)); setTestSendStep(null) },
@@ -85,7 +102,7 @@ export function SandboxRunner({ target, layout = 'wide', canSave = true, onFocus
   }
   const visible: SimMessage[] = useMemo(() => {
     if (!data || !current) return []
-    return data.result.transcript.filter(m => m.at <= current.at)
+    return data.result.transcript.filter(m => (m.step ?? 0) <= current.index)
   }, [data, current])
   useEffect(() => { chatEnd.current?.scrollIntoView({ block: 'end' }) }, [visible.length])
 
@@ -129,7 +146,7 @@ export function SandboxRunner({ target, layout = 'wide', canSave = true, onFocus
           m.dir === 'system' ? (
             <div key={i} className="flex justify-center">
               <span className="max-w-[90%] rounded-lg bg-[#FFF5C4] px-2.5 py-1 text-center text-2xs text-[#54656F] shadow-sm dark:bg-[#2A3A1E] dark:text-[#D9E8B8]" dir="auto">
-                {`sys_${m.code}` in messages.en ? t(`sys_${m.code}` as 'sys_task', { v: m.code === 'deferred' || m.code === 'skipped' ? reasonText(m.text) : m.text }) : m.text}
+                {`sys_${m.code}` in messages.en ? t(`sys_${m.code}` as 'sys_task', { v: m.code === 'deferred' || m.code === 'skipped' || m.code === 'failed' ? reasonText(m.text) : m.text }) : m.text}
               </span>
             </div>
           ) : (
@@ -138,7 +155,7 @@ export function SandboxRunner({ target, layout = 'wide', canSave = true, onFocus
                 m.dir === 'in' ? 'rounded-ss-sm bg-white text-[#111B21] dark:bg-[#1F2C33] dark:text-[#E9EDEF]' : 'rounded-se-sm bg-[#D9FDD3] text-[#111B21] dark:bg-[#005C4B] dark:text-[#E9EDEF]')}>
                 {m.channel && m.channel !== 'whatsapp' && <p className="mb-0.5 text-2xs font-semibold uppercase tracking-wide opacity-70">{t(`ch_${m.channel}` as 'ch_email')}</p>}
                 <p className="whitespace-pre-wrap break-words" dir="auto">{m.text}</p>
-                <p className="mt-0.5 text-end text-[10px] opacity-60" dir="ltr">{fmtTime(m.at)}</p>
+                <p className="mt-0.5 text-end text-[10px] opacity-60">{fmtTime(m.at)}</p>
               </div>
             </div>
           )
@@ -173,7 +190,7 @@ export function SandboxRunner({ target, layout = 'wide', canSave = true, onFocus
           { label: t('ev_api_event'), onClick: () => { setEventValue(''); setEventPrompt('api_event') } },
         ]} />
       <Button size="sm" variant="ghost" icon={ArrowPathIcon} onClick={() => { setScript([]); setCursor(null) }} disabled={!script.length}>{t('reset')}</Button>
-      {canSave && <Button size="sm" variant="ghost" icon={BookmarkIcon} onClick={() => setSaveOpen(true)}>{t('save_test')}</Button>}
+      {canSave && savedTests && <Button size="sm" variant="ghost" icon={BookmarkIcon} disabled={checks.length !== assertions.length} onClick={() => setSaveOpen(true)}>{t('save_test')}</Button>}
       {target.type === 'journey' && <Switch size="sm" checked={useRules} onChange={setUseRules} label={t('use_rules')} className="ms-auto" />}
     </div>
   )
@@ -196,7 +213,7 @@ export function SandboxRunner({ target, layout = 'wide', canSave = true, onFocus
             <div className="flex items-center gap-2">
               <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-3 text-2xs font-semibold tabular-nums text-ink">{i + 1}</span>
               <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink" dir="auto">{inputLabel(s.input)}</span>
-              <span className="shrink-0 text-2xs text-muted" dir="ltr">{fmtTime(s.at)}</span>
+              <span className="shrink-0 text-2xs text-muted">{fmtTime(s.at)}</span>
             </div>
             {s.trace.length > 0 && (
               <ul className="mt-2 space-y-1 border-s-2 border-line ps-3">
@@ -240,12 +257,12 @@ export function SandboxRunner({ target, layout = 'wide', canSave = true, onFocus
       {!assertions.length && <p className="text-xs text-muted">{t('checks_empty')}</p>}
       <ul className="space-y-2">
         {assertions.map((a, i) => {
-          const res = data?.checks[i]
+          const res = usable(a) ? data?.checks[assertions.slice(0, i).filter(usable).length] : undefined
           return (
             <li key={i} className="flex flex-wrap items-center gap-2 rounded-xl border border-line p-2">
               {res ? (res.passed ? <CheckCircleIcon className="h-5 w-5 shrink-0 text-success" aria-label={t('pass')} /> : <XCircleIcon className="h-5 w-5 shrink-0 text-danger" aria-label={t('fail')} />) : <span className="h-5 w-5" />}
               <Select size="sm" value={a.type} aria-label={t('check_type')} className="min-w-0 flex-1"
-                onChange={e => setAssertions(x => x.map((y, j) => (j === i ? ({ type: e.target.value, value: e.target.value.startsWith('messages_') ? 1 : '' } as Assertion) : y)))}
+                onChange={e => setAssertions(x => x.map((y, j) => (j === i ? freshCheck(e.target.value) : y)))}
                 options={ASSERTION_TYPES.map(k => ({ value: k, label: t(`as_${k}` as 'as_status') }))} />
               {a.type === 'field_equals' && <Input size="sm" dir="ltr" value={a.key} aria-label={t('check_key')} placeholder={t('check_key')} className="w-28" onChange={e => setAssertions(x => x.map((y, j) => (j === i ? { ...(y as Extract<Assertion, { type: 'field_equals' }>), key: e.target.value } : y)))} />}
               {a.type === 'status' ? (
@@ -255,11 +272,12 @@ export function SandboxRunner({ target, layout = 'wide', canSave = true, onFocus
                 <Select size="sm" value={String(a.value)} aria-label={t('check_value')} placeholder={t('pick_step')} onChange={e => setAssertions(x => x.map((y, j) => (j === i ? { ...y, value: e.target.value } as Assertion : y)))}
                   options={(data?.nodes || []).map(n => ({ value: n.id, label: nodeName(n.id) }))} />
               ) : (
-                <Input size="sm" value={String(a.value)} type={a.type.startsWith('messages_') ? 'number' : 'text'} dir="auto" aria-label={t('check_value')} className="min-w-0 flex-1"
-                  onChange={e => setAssertions(x => x.map((y, j) => (j === i ? { ...y, value: y.type.startsWith('messages_') ? Number(e.target.value) : e.target.value } as Assertion : y)))} />
+                <Input size="sm" value={String(a.value)} type={isCount(a) ? 'number' : 'text'} min={isCount(a) ? 0 : undefined} max={isCount(a) ? MAX_MESSAGES_CHECK : undefined} invalid={!usable(a)} dir="auto" aria-label={t('check_value')} className="min-w-0 flex-1"
+                  onChange={e => setAssertions(x => x.map((y, j) => (j === i ? { ...y, value: isCount(y) ? (e.target.value === '' ? NaN : Number(e.target.value)) : e.target.value } as Assertion : y)))} />
               )}
-              {res && !res.passed && res.actual !== undefined && <span className="w-full text-2xs text-muted" dir="auto">{t('actual', { v: res.actual || '—' })}</span>}
               <Button size="icon-sm" variant="ghost" icon={TrashIcon} aria-label={t('remove_check')} onClick={() => setAssertions(x => x.filter((_, j) => j !== i))} />
+              {!usable(a) && <span role="alert" className="w-full text-2xs text-danger">{t('check_range', { max: MAX_MESSAGES_CHECK })}</span>}
+              {res && !res.passed && res.actual !== undefined && <span className="w-full text-2xs text-muted" dir="auto">{t('actual', { v: res.actual || '—' })}</span>}
             </li>
           )
         })}
@@ -278,10 +296,9 @@ export function SandboxRunner({ target, layout = 'wide', canSave = true, onFocus
         <Field label={t('c_lifecycle')}><Select value={contact.lifecycle_stage} onChange={e => setContact({ ...contact, lifecycle_stage: e.target.value })}
           options={['lead', 'qualified', 'customer', 'repeat', 'vip', 'at_risk'].map(s => ({ value: s, label: tn(`lc_${s}` as 'lc_lead') }))} /></Field>
       </div>
-      <Field label={t('c_tags')} hint={t('c_tags_hint')}><Input value={contact.tags.join(', ')} dir="auto" onChange={e => setContact({ ...contact, tags: e.target.value.split(/[,،]/).map(x => x.trim()).filter(Boolean) })} /></Field>
+      <Field label={t('c_tags')} hint={t('c_tags_hint')}><ParsedInput value={contact.tags} format={formatTags} parse={parseTags} dir="auto" onChange={tags => setContact({ ...contact, tags })} /></Field>
       <Field label={t('c_fields')} hint={t('c_fields_hint')}>
-        <Input value={Object.entries(contact.fields).map(([k, v]) => `${k}=${v}`).join(', ')} dir="ltr"
-          onChange={e => setContact({ ...contact, fields: Object.fromEntries(e.target.value.split(',').map(p => p.split('=').map(x => x.trim())).filter(p => p[0]).map(([k, ...v]) => [k, v.join('=')])) })} />
+        <ParsedInput value={contact.fields} format={formatFields} parse={parseFields} dir="ltr" onChange={fields => setContact({ ...contact, fields })} />
       </Field>
       {segments.length > 0 && (
         <Field label={t('c_segments')}>
@@ -306,12 +323,12 @@ export function SandboxRunner({ target, layout = 'wide', canSave = true, onFocus
         <li key={tc.id} className="flex items-center gap-2 rounded-xl border border-line p-2.5">
           {tc.last_passed === null ? <span className="h-5 w-5 shrink-0 rounded-full border-2 border-dashed border-line" aria-hidden="true" /> : tc.last_passed
             ? <CheckCircleIcon className="h-5 w-5 shrink-0 text-success" aria-label={t('pass')} /> : <XCircleIcon className="h-5 w-5 shrink-0 text-danger" aria-label={t('fail')} />}
-          <button type="button" className="min-w-0 flex-1 text-start" onClick={() => { setContact(tc.contact); setScript(tc.script); setAssertions(tc.assertions); setCursor(null); setTab('checks') }}>
+          <button type="button" className="min-w-0 flex-1 text-start" onClick={() => { setContact(tc.contact); setScript(tc.script); setAssertions(tc.assertions); setUseRules(tc.use_rules === true); setStartAt(tc.start_at ? Date.parse(tc.start_at) : Date.now()); setCursor(null); setTab('checks') }}>
             <p className="truncate text-[13px] font-medium text-ink" dir="auto">{tc.name}</p>
             <p className="text-2xs text-muted">{tc.last_run_at ? t('last_run', { at: fmtDateTime(tc.last_run_at) }) : t('never_run')} · {t('n_checks', { n: tc.assertions.length })}</p>
           </button>
-          <Button size="icon-sm" variant="ghost" icon={PlayIcon} aria-label={t('run_test')} loading={runTest.isLoading && runTest.variables === tc.id} onClick={() => runTest.mutate(tc.id)} />
-          {canSave && <Button size="icon-sm" variant="ghost" icon={TrashIcon} aria-label={t('delete_test')} onClick={() => deleteTest.mutate(tc.id)} />}
+          {canSave && <Button size="icon-sm" variant="ghost" icon={PlayIcon} aria-label={t('run_test')} loading={runTest.isLoading && runTest.variables === tc.id} onClick={() => runTest.mutate(tc.id)} />}
+          {canSave && <Button size="icon-sm" variant="ghost" icon={TrashIcon} aria-label={t('delete_test')} onClick={() => setToDelete(tc)} />}
         </li>
       ))}
     </ul>
@@ -327,17 +344,16 @@ export function SandboxRunner({ target, layout = 'wide', canSave = true, onFocus
           { id: 'vars', label: t('tab_vars'), icon: VariableIcon },
           { id: 'checks', label: t('tab_checks'), icon: ClipboardDocumentCheckIcon, count: assertions.length ? `${passed}/${assertions.length}` : undefined },
           { id: 'contact', label: t('tab_contact'), icon: UserCircleIcon },
-          { id: 'tests', label: t('tab_tests'), icon: BookmarkIcon, count: tests.data?.tests.length || undefined },
+          ...(savedTests ? [{ id: 'tests', label: t('tab_tests'), icon: BookmarkIcon, count: tests.data?.tests.length || undefined }] : []),
         ]} fullWidth className="overflow-x-auto" />
-      {run.isError ? <p role="alert" className="rounded-xl bg-danger-bg p-3 text-xs text-danger">{errText(run.error)}</p> : (
-        <div className={cn(layout === 'wide' && 'max-h-[560px] overflow-y-auto pe-1')}>
+      {run.isError && <p role="alert" className="rounded-xl bg-danger-bg p-3 text-xs text-danger">{errText(run.error)}</p>}
+      <div className={cn(layout === 'wide' && 'max-h-[560px] overflow-y-auto pe-1')}>
           {tab === 'trace' && (run.isLoading ? <Skeleton lines={4} /> : traceView)}
-          {tab === 'vars' && (varsView || <Skeleton lines={3} />)}
+          {tab === 'vars' && (varsView || (run.isLoading && <Skeleton lines={3} />))}
           {tab === 'checks' && checksView}
           {tab === 'contact' && contactView}
           {tab === 'tests' && testsView}
         </div>
-      )}
     </div>
   )
 
@@ -368,6 +384,8 @@ export function SandboxRunner({ target, layout = 'wide', canSave = true, onFocus
         footer={<><Button variant="secondary" onClick={() => setSaveOpen(false)}>{t('cancel')}</Button><Button loading={saveTest.isLoading} disabled={!testName.trim()} onClick={() => saveTest.mutate()}>{t('save')}</Button></>}>
         <Field label={t('test_name')}><Input autoFocus value={testName} dir="auto" maxLength={120} onChange={e => setTestName(e.target.value)} /></Field>
       </Modal>
+      <ConfirmDialog open={!!toDelete} onClose={() => setToDelete(null)} destructive loading={deleteTest.isLoading} title={t('delete_test_title')} description={t('delete_test_desc', { name: toDelete?.name || '' })}
+        confirmLabel={t('delete_test')} cancelLabel={t('cancel')} onConfirm={() => { if (toDelete) deleteTest.mutate(toDelete.id) }} />
       <Modal open={!!testSendStep} onClose={() => setTestSendStep(null)} size="sm" icon={PaperAirplaneIcon} title={t('test_send_title')} description={t('test_send_desc')}
         footer={<><Button variant="secondary" onClick={() => setTestSendStep(null)}>{t('cancel')}</Button><Button icon={PaperAirplaneIcon} loading={testSend.isLoading} onClick={() => testSendStep && testSend.mutate(testSendStep)}>{t('test_send_confirm')}</Button></>}>
         <p className="text-sm text-body" dir="auto">{nodeName(testSendStep)}</p>

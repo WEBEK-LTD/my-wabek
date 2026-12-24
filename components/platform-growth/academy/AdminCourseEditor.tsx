@@ -1,5 +1,5 @@
 // Admin course editor: details, lessons and quiz in the four languages, saved in one request.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
@@ -70,9 +70,13 @@ export function AdminCourseEditor({ courseId, onClose, onSaved }: { courseId: st
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [slugTouched, setSlugTouched] = useState(false)
 
+  // The form is filled once, when the course is opened. Later answers of the server
+  // (after a save, or when the window gets the focus back) do not replace what is typed.
+  const filledFor = useRef<string | null>(null)
   useEffect(() => {
-    if (!courseId) { setF(EMPTY); setOrig(JSON.stringify(toBody(EMPTY))); return }
-    if (data) { const form = toForm(data); setF(form); setOrig(JSON.stringify(toBody(form))); setSlugTouched(true) }
+    if (!courseId || !data || filledFor.current === courseId) return
+    filledFor.current = courseId
+    const form = toForm(data); setF(form); setOrig(JSON.stringify(toBody(form))); setSlugTouched(true)
   }, [courseId, data])
 
   const codes = useMemo(() => {
@@ -84,12 +88,31 @@ export function AdminCourseEditor({ courseId, onClose, onSaved }: { courseId: st
   }, [uiLang])
 
   const dirty = JSON.stringify(toBody(f)) !== orig
-  const save = useMutation(() => (courseId ? axios.put(`/api/admin/academy/courses/${courseId}`, toBody(f)) : axios.post('/api/admin/academy/courses', toBody(f))).then(r => r.data as { id: string }), {
-    onSuccess: r => {
+  const save = useMutation(async (sent: Form) => {
+    const r = await (courseId ? axios.put(`/api/admin/academy/courses/${courseId}`, toBody(sent)) : axios.post('/api/admin/academy/courses', toBody(sent)))
+    const id = (r.data as { id: string }).id
+    const fresh = await axios.get(`/api/admin/academy/courses/${id}`).then(x => x.data as ApiCourse).catch(() => null)
+    return { id, sent, fresh }
+  }, {
+    onSuccess: ({ id, sent, fresh }) => {
       toast.success(courseId ? t('saved') : t('created'))
-      setOrig(JSON.stringify(toBody(f)))
-      qc.invalidateQueries('admin-academy-courses'); qc.invalidateQueries(['admin-academy-course', r.id])
-      onSaved(r.id)
+      if (fresh) {
+        // New lessons and questions got their ids, in the order they were sent. Everything else stays as it is on the screen.
+        const ids = new Map<string, string>()
+        sent.lessons.forEach((l, i) => { if (fresh.lessons[i]) ids.set(l.key, fresh.lessons[i].id) })
+        sent.questions.forEach((q, i) => { if (fresh.questions[i]) ids.set(q.key, fresh.questions[i].id) })
+        const withIds = (form: Form): Form => ({ ...form, lessons: form.lessons.map(l => ({ ...l, id: ids.get(l.key) || l.id })), questions: form.questions.map(q => ({ ...q, id: ids.get(q.key) || q.id })) })
+        filledFor.current = id
+        setSlugTouched(true)
+        setF(withIds)
+        setOrig(JSON.stringify(toBody(withIds(sent))))
+        qc.setQueryData(['admin-academy-course', id], fresh)
+      } else {
+        filledFor.current = null
+        qc.invalidateQueries(['admin-academy-course', id])
+      }
+      qc.invalidateQueries('admin-academy-courses')
+      onSaved(id)
     },
     onError: (e: unknown) => void toast.error(pgError(e, codes)),
   })
@@ -175,7 +198,7 @@ export function AdminCourseEditor({ courseId, onClose, onSaved }: { courseId: st
                     <button type="button" onClick={() => setOpenLesson(open ? null : l.key)} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-3 text-start">
                       <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-surface-3 text-xs font-bold text-ink">{i + 1}</span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate font-medium text-ink">{l.title[lang] || l.title.en || t('untitled')}</span>
+                        <span dir="auto" className="block truncate font-medium text-ink">{l.title[lang] || l.title.en || t('untitled')}</span>
                         <span className="block text-xs text-muted">{t('lesson_n', { n: i + 1 })} · {t('f_duration')}: {fmtNumber(l.duration_min)}{l.video_url ? ' · ▶' : ''}</span>
                       </span>
                       <ChevronDownIcon className={cn('h-4 w-4 shrink-0 text-muted transition-transform', open && 'rotate-180')} aria-hidden="true" />
@@ -220,7 +243,7 @@ export function AdminCourseEditor({ courseId, onClose, onSaved }: { courseId: st
                   <div className="flex items-center gap-2 px-4 py-3 sm:px-6">
                     <button type="button" onClick={() => setOpenQuestion(open ? null : q.key)} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-3 text-start">
                       <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-success-bg text-xs font-bold text-success">{i + 1}</span>
-                      <span className="min-w-0 flex-1 truncate font-medium text-ink">{q.prompt[lang] || q.prompt.en || t('question_n', { n: i + 1 })}</span>
+                      <span dir="auto" className="min-w-0 flex-1 truncate font-medium text-ink">{q.prompt[lang] || q.prompt.en || t('question_n', { n: i + 1 })}</span>
                       <Badge size="sm" className="hidden sm:inline-flex" tone={q.correct.length ? 'neutral' : 'warning'}>{q.options.length} · ✓{q.correct.length}</Badge>
                       <ChevronDownIcon className={cn('h-4 w-4 shrink-0 text-muted transition-transform', open && 'rotate-180')} aria-hidden="true" />
                     </button>
@@ -265,7 +288,7 @@ export function AdminCourseEditor({ courseId, onClose, onSaved }: { courseId: st
           {courseId && <Button variant="danger-soft" icon={TrashIcon} onClick={() => setConfirmDelete(true)}>{t('delete')}</Button>}
           {dirty && <span className="text-sm text-warning">{t('unsaved')}</span>}
         </div>
-        <Button loading={save.isLoading} disabled={!dirty || !f.title.en} onClick={() => save.mutate()}>{courseId ? t('save') : t('create')}</Button>
+        <Button loading={save.isLoading} disabled={!dirty || !f.title.en} onClick={() => save.mutate(f)}>{courseId ? t('save') : t('create')}</Button>
       </div>
 
       <ConfirmDialog open={confirmDelete} onClose={() => setConfirmDelete(false)} onConfirm={() => del.mutateAsync().then(() => setConfirmDelete(false))}

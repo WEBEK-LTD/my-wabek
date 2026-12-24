@@ -62,7 +62,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     if (typeof b.link_email === 'string' && b.link_email.trim()) {
       // A public lead → the account that signed up with this email.
-      const { data: u } = await db.from('users').select('id').ilike('email', b.link_email.trim().replace(/[%_]/g, '')).limit(1).maybeSingle()
+      const { data: u, error: lookErr } = await db.from('users').select('id').eq('email', b.link_email.trim().toLowerCase()).maybeSingle()
+      if (lookErr) throw lookErr
       if (!u) return res.status(404).json({ error: 'No account with this email', code: 'user_not_found' })
       patch.user_id = u.id
       await db.from('migration_project_events').update({ user_id: u.id }).eq('project_id', id).is('user_id', null)

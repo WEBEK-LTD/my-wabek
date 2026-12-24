@@ -3,11 +3,12 @@
 // the inbox or the support desk; the plan must include the knowledge base.
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireAuth } from '@/lib/auth'
+import { getAllowedInstances } from '@/lib/inbox-access'
 import { getUserPlan } from '@/lib/middleware'
 import { supabaseAdmin } from '@/lib/supabase'
 import { effectivePermissions, levelAllows } from '@/lib/team-permissions'
 import { dbFail, getHelpdeskSettings, isUuid, planAllows, str } from '@/lib/crm-support/server'
-import { plainText, rankArticles } from '@/lib/crm-support/kb-search'
+import { readableText, rankArticles } from '@/lib/crm-support/kb-search'
 import { KB_CONTEXT_MIN_SCORE } from '@/lib/crm-support/kb-answer'
 import { loadPublishedArticles, publicArticleUrl } from '@/lib/crm-support/kb'
 
@@ -33,7 +34,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!q && isUuid(conversationId)) {
     const db = supabaseAdmin()
     const { data: conv } = await db.from('conversation_assignments').select('contact_id, instance_id').eq('id', conversationId).eq('owner_id', ownerId).maybeSingle()
-    if (!conv) return res.status(404).json({ error: 'Conversation not found' })
+    const allowed = await getAllowedInstances(db, user.actualUserId || ownerId, ownerId)
+    if (!conv || (allowed && !allowed.includes(conv.instance_id))) return res.status(404).json({ error: 'Conversation not found' })
     let mq = db.from('messages').select('content, direction').eq('user_id', ownerId).eq('contact_id', conv.contact_id)
       .order('created_at', { ascending: false }).limit(10)
     if (conv.instance_id) mq = mq.eq('instance_id', conv.instance_id)
@@ -55,7 +57,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     available: true,
     query: q.slice(0, 300),
     suggestions: hits.map(h => {
-      const body = plainText(h.doc.body)
+      const body = readableText(h.doc.body)
       const url = publicArticleUrl(settings, h.doc)
       return {
         id: h.doc.id,

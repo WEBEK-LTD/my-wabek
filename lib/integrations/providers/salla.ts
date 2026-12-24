@@ -95,6 +95,9 @@ export function mapOrder(o: Obj): NormalizedOrder {
     isCod: /^(cod|cash_on_delivery)$/i.test(method) || /cash/i.test(method),
     paid: ['completed', 'delivered', 'shipped', 'delivering', 'in_progress'].includes(slug) && !/^(cod|cash)/i.test(method),
     total: { amount: num(total.amount ?? total), currency: str(total.currency || o.currency || 'SAR') },
+    taxTotal: amounts.tax ? num(amounts.tax.amount?.amount ?? amounts.tax.amount) : undefined,
+    shippingTotal: amounts.shipping_cost ? num(amounts.shipping_cost) : undefined,
+    taxIncluded: (o.items || []).some((i: Obj) => i.amounts?.price_without_tax) && amounts.tax ? false : undefined,
     customer: mapCustomer(o.customer),
     shippingAddress: addr ? { line1: str(addr.street_number || addr.address || addr.shipping_address), city: str(addr.city), country: str(addr.country_code || addr.country) } : undefined,
     items: (o.items || []).map((i: Obj) => ({

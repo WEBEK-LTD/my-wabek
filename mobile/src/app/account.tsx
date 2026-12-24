@@ -8,10 +8,11 @@ import Constants from 'expo-constants'
 import { useFieldT } from '@/i18n/field'
 import { useI18n } from '@/i18n'
 import { useAuth } from '@/lib/auth'
-import { API_URL } from '@/lib/api'
+import { useSignOut } from '@/lib/useSignOut'
+import { api, API_URL } from '@/lib/api'
 import { useApi } from '@/lib/useApi'
-import { getItem, setItem } from '@/lib/storage'
-import { pushPermission, registerPush, updatePush, type PushPrefs } from '@/lib/push'
+import { setItem, KEYS } from '@/lib/storage'
+import { pushPermission, registerPush, savedPushPrefs, updatePush, type PushPrefs } from '@/lib/push'
 import { biometricInfo, isLockEnabled, setLockEnabled, authenticate, type Biometric } from '@/lib/lock'
 import { C, shadow } from '@/lib/theme'
 import type { DashboardStats } from '@/lib/types'
@@ -24,14 +25,13 @@ import { useManager } from '@/lib/ops/useManager'
 import { MenuSection } from '@/components/ops/MenuSection'
 import type { WorkspacesAnswer } from '@/lib/ops/types'
 
-const PREFS_KEY = 'wabek_push_prefs'
-
 type PlanFeatures = { plan: { id: string; name: string } | null; features: { max_messages_month?: number | null } }
 
 export default function Account() {
   const ft = useFieldT()
   const { t, lang, setLang, fmtDate, fmtNumber } = useI18n()
-  const { me, isAdmin, signOut } = useAuth()
+  const { me, isAdmin } = useAuth()
+  const confirmSignOut = useSignOut()
   const toast = useToast()
   const o = useOpsT()
   const { can } = useFeatures()
@@ -50,16 +50,15 @@ export default function Account() {
   useEffect(() => {
     void biometricInfo().then(setBio)
     void isLockEnabled().then(setLock)
-    void getItem(PREFS_KEY).then(v => { if (v) try { setPrefs({ ...prefs, ...JSON.parse(v) }) } catch { /* ignore */ } })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    void savedPushPrefs().then(p => setPrefs(cur => ({ ...cur, ...p })))
   }, [])
   useFocusEffect(useCallback(() => { void pushPermission().then(setPerm) }, []))
 
   const method = bio.kind === 'face' ? t('biometric_face') : t('biometric_finger')
-  const used = stats.data?.stats.sent_this_month ?? 0
+  const used = stats.data?.stats.messages_used_this_month ?? stats.data?.stats.sent_this_month ?? 0
   const max = plan.data?.features?.max_messages_month ?? null
   const pct = max && max > 0 ? Math.min(100, Math.round((used / max) * 100)) : 0
-  const renew = me?.plan_expires_at ? t('renews_on', { date: fmtDate(me.plan_expires_at) }) : me?.trial_ends_at ? t('trial_until', { date: fmtDate(me.trial_ends_at) }) : ''
+  const renew = me?.plan_expires_at ? t('plan_until', { date: fmtDate(me.plan_expires_at) }) : me?.trial_ends_at ? t('trial_until', { date: fmtDate(me.trial_ends_at) }) : ''
   const twoStep = me?.otp_mode === 'always' ? t('two_step_always') : me?.otp_mode === 'new_device' ? t('two_step_new') : t('two_step_off')
   const web = (path: string) => () => void WebBrowser.openBrowserAsync(`${API_URL}${path}`)
 
@@ -73,26 +72,21 @@ export default function Account() {
   const setPref = async (k: keyof PushPrefs, v: boolean) => {
     const next = { ...prefs, [k]: v }
     setPrefs(next)
-    await setItem(PREFS_KEY, JSON.stringify(next))
+    await setItem(KEYS.pushPrefs, JSON.stringify(next))
     try {
       if (!(await updatePush({ prefs: { [k]: v } })) && v) await registerPush()
-    } catch { /* saved locally; synced on next start */ }
+    } catch { /* saved on the phone; sent with the registration at the next start */ }
   }
 
   const switchLang = () => {
     const next = lang === 'en' ? 'ar' : 'en'
     const apply = async () => {
-      try { await updatePush({ locale: next }) } catch { /* ignore */ }
+      // Emails and notices of this person follow (the account's language on the server).
+      await Promise.allSettled([api('/api/settings/profile', { method: 'PUT', body: { language: next } }), updatePush({ locale: next })])
       await setLang(next)
     }
     if (Platform.OS === 'web') return void apply()
     Alert.alert(t('restart_title'), t('restart_body'), [{ text: t('cancel'), style: 'cancel' }, { text: t('restart'), onPress: () => void apply() }])
-  }
-
-  const confirmSignOut = () => {
-    const go = async () => { await signOut(); router.replace('/welcome') }
-    if (Platform.OS === 'web') return void go()
-    Alert.alert(t('sign_out'), t('sign_out_q'), [{ text: t('cancel'), style: 'cancel' }, { text: t('sign_out'), style: 'destructive', onPress: () => void go() }])
   }
 
   return (
@@ -122,12 +116,13 @@ export default function Account() {
               <T w="bold" size={12} color={C.deep} style={{ lineHeight: 16 }}>{plan.data?.plan?.name || t('plan_free')}</T>
             </LinearGradient>
             <T size={13} color={C.muted} style={{ flex: 1 }} numberOfLines={1}>{renew}</T>
-            {/* iOS: plans are bought with In-App Purchase (App Store guideline 3.1.1). */}
-            <Pressable accessibilityRole="link" onPress={Platform.OS === 'ios' ? () => router.push('/plans') : web('/dashboard/billing')} hitSlop={8}>
-              <T w="semibold" size={13} color={C.chipInk}>{Platform.OS === 'ios' ? t(plan.data?.plan ? 'manage_plan' : 'upgrade_plan') : t('manage_plan')}</T>
+            {/* Plans are bought with the store's billing only: App Store on iOS, Google Play on Android
+                (App Store guideline 3.1.1, Google Play Payments policy) — never a web payment link. */}
+            <Pressable accessibilityRole="link" onPress={() => router.push('/plans')} hitSlop={8}>
+              <T w="semibold" size={13} color={C.chipInk}>{t(plan.data?.plan ? 'manage_plan' : 'upgrade_plan')}</T>
             </Pressable>
           </View>
-          {max ? (
+          {max && stats.data && !stats.data.restricted ? (
             <>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 14 }}>
                 <T size={12.5} color={C.muted}>{t('messages_this_month')}</T>

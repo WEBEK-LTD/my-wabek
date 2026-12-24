@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/router'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
@@ -12,29 +12,33 @@ import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
 import { Badge, Button, Card, CardHeader, Checkbox, Dropdown, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, Textarea, cn } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
-import { CommerceGate, OrderStatusBadge, PaymentStatusBadge, ProductThumb, apiErr, useMoney } from '@/components/commerce/shared'
+import { CommerceGate, OrderStatusBadge, PaymentStatusBadge, ProductThumb, apiErr, labelOf, moneyStep, useMoney } from '@/components/commerce/shared'
 import { TotalsList } from '@/components/commerce/OrderFormModal'
 import { useT } from '@/lib/i18n-local'
 import { mapsUrl } from '@/lib/commerce/geo'
+import { roundMoney } from '@/lib/commerce/money'
 import type { OrderRow, OrderItemRow } from '@/lib/commerce/orders'
 import messages from '@/locales/dashboard/commerce/orders'
 import common from '@/locales/dashboard/commerce/common'
+import { localDay } from '@/lib/reports/core/dates'
+import { deviceTimeZone } from '@/lib/timezones'
+import { sendErrorText } from '@/lib/send-error-text'
 
 interface Payment { id: string; provider: string; method: string | null; amount: number; currency: string; status: string; url: string | null; reference_code: string | null; expires_at: string | null; paid_at: string | null; created_at: string; installment_id: string | null }
-interface Installment { id: string; seq: number; amount: number; currency: string; due_date: string; status: string; paid_at: string | null; reminder_count: number }
+interface Installment { id: string; seq: number; amount: number; open_amount: number; currency: string; due_date: string; status: string; paid_at: string | null; reminder_count: number }
 interface OrderEvent { id: string; type: string; from_value: string | null; to_value: string | null; actor_id: string | null; details: Record<string, any>; created_at: string }
 interface Detail {
   order: OrderRow; items: OrderItemRow[]; events: OrderEvent[]; payments: Payment[]; installments: Installment[]
-  zone: { id: string; name: string } | null; actors: Record<string, string>; next_statuses: string[]; can_approve: boolean
+  zone: { id: string; name: string } | null; has_zones: boolean; actors: Record<string, string>; next_statuses: string[]; hold: 'approval_pending' | 'approval_rejected' | null; can_approve: boolean
 }
 interface Methods { providers: { provider: string; methods: string[]; currencies: string[]; verified: boolean }[]; manual: string[] }
 
-const today = () => new Date().toISOString().slice(0, 10)
+const today = () => localDay(Date.now(), deviceTimeZone())
 
 export default function OrderDetailPage() {
   const router = useRouter()
   const id = String(router.query.id || '')
-  const { t, fmtDateTime, fmtDate, fmtNumber } = useT(messages)
+  const { t, fmtDateTime, fmtDate, fmtNumber, lang: uiLang } = useT(messages)
   const { t: tc } = useT(common)
   const money = useMoney()
   const qc = useQueryClient()
@@ -65,21 +69,24 @@ export default function OrderDetailPage() {
   const order = data?.order
   const lang = order ? order.language : 'en'
   const statusLabel = (s: string) => tc(`st_${s}` as 'st_new')
-  const methodLabel = (m: string | null) => (m ? tc(`pay_${m}` as 'pay_card') : '—')
+  const methodLabel = (m: string | null) => (m ? labelOf(tc, 'pay', m) : '—')
+  const paidBy = (p: { provider: string; method: string | null }) => [labelOf(tc, 'prov', p.provider), ...(p.method ? [methodLabel(p.method)] : [])].join(' · ')
 
   const eventText = (e: OrderEvent) => {
     switch (e.type) {
       case 'created': return t('ev_created')
       case 'status': return t('ev_status', { from: statusLabel(String(e.from_value)), to: statusLabel(String(e.to_value)) })
-      case 'payment': return t('ev_payment', { to: e.to_value === 'link' ? `${tc(`prov_${e.details.provider}` as 'prov_stripe')} · ${methodLabel(e.details.method)}` : e.to_value && ['pending', 'paid', 'partially_paid', 'failed', 'expired'].includes(e.to_value) ? (e.to_value === 'expired' ? t('pst_expired') : tc(`ps_${e.to_value}` as 'ps_paid')) : String(e.to_value) })
-      case 'notification': return e.details?.ok === false ? t('ev_notification_failed', { error: e.details?.error === 'outside_window' ? tc('outside_window').split('.')[0] : String(e.details?.error || '') }) : t('ev_notification', { to: e.to_value === 'summary' ? t('f_summary') : statusLabel(String(e.to_value)) })
+      case 'payment': return t('ev_payment', { to: e.to_value === 'link' ? paidBy({ provider: e.details.provider, method: e.details.method }) : e.to_value && ['unpaid', 'pending', 'paid', 'partially_paid', 'failed', 'expired', 'refunded'].includes(e.to_value) ? (e.to_value === 'expired' ? t('pst_expired') : tc(`ps_${e.to_value}` as 'ps_paid')) : String(e.to_value) })
+      case 'notification': return e.details?.ok === false ? t('ev_notification_failed', { error: sendErrorText(String(e.details?.error || ''), uiLang) }) : t('ev_notification', { to: e.to_value === 'summary' ? t('f_summary') : e.to_value?.startsWith('installment_') ? t('ev_installment_reminder') : statusLabel(String(e.to_value)) })
       case 'address': return t('ev_address')
-      case 'approval': return t('ev_approval', { to: e.to_value === 'approved' ? t('approved') : t('rejected') })
+      case 'approval': return e.to_value === 'approved' ? t('approved') : e.details?.total === undefined || !order ? t('rejected') : t('ev_rejected', { pct: fmtNumber(Number(e.details.discount_pct)), from: money(e.details.from_total, order.currency), to: money(e.details.total, order.currency) })
+      case 'full_price': return t('ev_full_price')
       case 'installments': return t('ev_installments', { to: e.to_value === 'created' ? t('inst_created') : t('inst_removed') })
       default: return t('ev_note')
     }
   }
 
+  const payable = !!data && !!order && !data.hold && !['paid', 'refunded'].includes(order.payment_status) && !['cancelled', 'returned'].includes(order.status)
   const totals = useMemo(() => order ? ({ subtotal: Number(order.subtotal), discountTotal: Number(order.discount_total), vatTotal: Number(order.vat_total), deliveryFee: Number(order.delivery_fee), total: Number(order.total) }) : null, [order])
 
   return (
@@ -97,10 +104,10 @@ export default function OrderDetailPage() {
               title={t('order_n', { number: order.number })}
               description={<span className="flex flex-wrap items-center gap-2">
                 <OrderStatusBadge status={order.status} /><PaymentStatusBadge status={order.payment_status} />
-                <span className="text-sm text-muted">{t('placed', { date: fmtDateTime(order.created_at) })} · {t('via', { source: tc(`src_${order.source}` as 'src_manual') })}</span>
+                <span className="text-sm text-muted">{t('placed', { date: fmtDateTime(order.created_at) })} · {t('via', { source: labelOf(tc, 'src', order.source) })}</span>
               </span>}
               actions={canEdit ? <>
-                <Button variant="secondary" icon={PaperAirplaneIcon} loading={sendSummary.isLoading} onClick={() => sendSummary.mutate()}>{t('send_summary')}</Button>
+                {!data.hold && <Button variant="secondary" icon={PaperAirplaneIcon} loading={sendSummary.isLoading} onClick={() => sendSummary.mutate()}>{t('send_summary')}</Button>}
                 {data.next_statuses.length > 0 && (
                   <Dropdown label={t('move_to')} align="end"
                     trigger={<span className="inline-flex h-11 items-center gap-2 rounded-btn bg-[#04282C] px-4 text-sm font-semibold text-[#EAF7F5] dark:bg-[#EAF7F5] dark:text-[#04282C]"><ArrowPathIcon className="h-4 w-4" aria-hidden="true" />{t('move_to')}</span>}
@@ -113,8 +120,18 @@ export default function OrderDetailPage() {
                 <ShieldCheckIcon className="h-6 w-6 shrink-0 text-warning" aria-hidden="true" />
                 <p className="flex-1 text-sm text-warning">{t('approval_banner', { pct: fmtNumber(Number(order.discount_pct)) })}</p>
                 {data.can_approve && <div className="flex gap-2">
-                  <Button size="sm" variant="danger-soft" icon={XMarkIcon} onClick={() => patch.mutate({ approval: 'reject' }, { onSuccess: () => { toast.success(t('rejected')) } })}>{t('reject')}</Button>
-                  <Button size="sm" icon={CheckCircleIcon} onClick={() => patch.mutate({ approval: 'approve' }, { onSuccess: () => { toast.success(t('approved')) } })}>{t('approve')}</Button>
+                  <Button size="sm" variant="danger-soft" icon={XMarkIcon} loading={patch.isLoading} onClick={() => patch.mutate({ approval: 'reject' }, { onSuccess: () => { toast.success(t('rejected')) } })}>{t('reject')}</Button>
+                  <Button size="sm" icon={CheckCircleIcon} loading={patch.isLoading} onClick={() => patch.mutate({ approval: 'approve' }, { onSuccess: () => { toast.success(t('approved')) } })}>{t('approve')}</Button>
+                </div>}
+              </div>
+            )}
+            {data.hold === 'approval_rejected' && (
+              <div className="flex flex-col gap-3 rounded-card border border-warning/30 bg-warning-bg p-4 sm:flex-row sm:items-center" role="status">
+                <ShieldCheckIcon className="h-6 w-6 shrink-0 text-warning" aria-hidden="true" />
+                <p className="flex-1 text-sm text-warning">{t('rejected_banner')}</p>
+                {canEdit && <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="danger-soft" icon={XMarkIcon} onClick={() => setStatusTo('cancelled')}>{t('cancel_order')}</Button>
+                  <Button size="sm" icon={CheckCircleIcon} loading={patch.isLoading} onClick={() => patch.mutate({ approval: 'full_price' }, { onSuccess: () => { toast.success(t('ev_full_price')) } })}>{t('full_price')}</Button>
                 </div>}
               </div>
             )}
@@ -128,7 +145,7 @@ export default function OrderDetailPage() {
                       <li key={i.id} className="flex items-center gap-3 px-5 py-3">
                         <ProductThumb src={i.image_url} alt="" className="h-12 w-12" />
                         <div className="min-w-0 flex-1">
-                          <p className="truncate font-medium text-ink">{i.name}</p>
+                          <p className="truncate font-medium text-ink" dir="auto">{i.name}</p>
                           <p className="tabular flex flex-wrap gap-x-2 text-xs text-muted">{i.sku && <bdi dir="ltr">{i.sku}</bdi>}<span>{fmtNumber(i.quantity)} × {money(i.unit_price, order.currency)}</span></p>
                         </div>
                         <span className="tabular font-semibold text-ink">{money(i.line_total, order.currency)}</span>
@@ -143,7 +160,7 @@ export default function OrderDetailPage() {
 
                 <Card padding="none">
                   <CardHeader title={t('payments_title')} icon={CreditCardIcon} divider />
-                  {canEdit && order.payment_status !== 'paid' && !['cancelled', 'returned'].includes(order.status) && (
+                  {canEdit && payable && (
                     <div className="flex flex-wrap gap-2 border-b border-line-soft px-5 py-3">
                       <Button size="sm" icon={CreditCardIcon} onClick={() => setPayOpen({})}>{t('request_payment')}</Button>
                       <Button size="sm" variant="secondary" icon={BanknotesIcon} onClick={() => setRecordOpen(true)}>{t('record_payment')}</Button>
@@ -154,7 +171,7 @@ export default function OrderDetailPage() {
                       {data.payments.map(p => (
                         <li key={p.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
                           <div className="min-w-0 flex-1">
-                            <p className="font-medium text-ink">{tc(`prov_${p.provider}` as 'prov_stripe')} · {methodLabel(p.method)}</p>
+                            <p className="font-medium text-ink">{paidBy(p)}</p>
                             <p className="text-xs text-muted">{fmtDateTime(p.created_at)}{p.expires_at && p.status === 'pending' ? ` · ${t('pay_expires', { date: fmtDateTime(p.expires_at) })}` : ''}</p>
                           </div>
                           {p.reference_code && <code dir="ltr" className="rounded-lg bg-surface-2 px-2 py-1 font-mono text-xs text-ink">{p.reference_code}</code>}
@@ -179,7 +196,7 @@ export default function OrderDetailPage() {
                   {data.installments.length === 0 ? (
                     <div className="flex flex-col items-start gap-3 px-5 py-5 sm:flex-row sm:items-center">
                       <p className="flex-1 text-sm text-muted">{t('inst_none')}</p>
-                      {canEdit && order.payment_status !== 'paid' && !['cancelled', 'returned'].includes(order.status) && <Button size="sm" variant="secondary" icon={CalendarDaysIcon} onClick={() => setInstOpen(true)}>{t('inst_create')}</Button>}
+                      {canEdit && payable && <Button size="sm" variant="secondary" icon={CalendarDaysIcon} onClick={() => setInstOpen(true)}>{t('inst_create')}</Button>}
                     </div>
                   ) : (
                     <ul className="divide-y divide-line-soft">
@@ -190,10 +207,10 @@ export default function OrderDetailPage() {
                             <span className="tabular flex h-8 w-8 items-center justify-center rounded-full bg-surface-3 text-xs font-semibold text-ink">{fmtNumber(i.seq)}</span>
                             <div className="min-w-0 flex-1">
                               <p className="tabular font-medium text-ink">{money(i.amount, i.currency)}</p>
-                              <p className="text-xs text-muted">{t('inst_due', { date: fmtDate(`${i.due_date}T12:00:00`) })}{i.reminder_count ? ` · ${t('inst_reminders', { n: fmtNumber(i.reminder_count) })}` : ''}</p>
+                              <p className="text-xs text-muted">{t('inst_due', { date: fmtDate(`${i.due_date}T12:00:00`) })}{i.status === 'due' && Number(i.open_amount) < Number(i.amount) ? ` · ${t('inst_open', { amount: money(i.open_amount, i.currency) })}` : ''}{i.reminder_count ? ` · ${t('inst_reminders', { n: fmtNumber(i.reminder_count) })}` : ''}</p>
                             </div>
-                            <Badge size="sm" tone={i.status === 'paid' ? 'success' : overdue ? 'danger' : 'warning'}>{i.status === 'paid' ? t('inst_paid') : overdue ? t('inst_overdue') : t('pst_pending')}</Badge>
-                            {canEdit && i.status === 'due' && <Button size="xs" variant="secondary" onClick={() => setPayOpen({ installmentId: i.id })}>{t('inst_request')}</Button>}
+                            <Badge size="sm" tone={i.status === 'paid' ? 'success' : i.status === 'cancelled' ? 'neutral' : overdue ? 'danger' : 'warning'}>{i.status === 'paid' ? t('inst_paid') : i.status === 'cancelled' ? t('pst_cancelled') : overdue ? t('inst_overdue') : t('pst_pending')}</Badge>
+                            {canEdit && payable && Number(i.open_amount) > 0 && <Button size="xs" variant="secondary" onClick={() => setPayOpen({ installmentId: i.id })}>{t('inst_request')}</Button>}
                           </li>
                         )
                       })}
@@ -231,7 +248,7 @@ export default function OrderDetailPage() {
                     <div className="mt-2 space-y-2 text-sm">
                       {order.address.city && <p className="font-medium text-ink">{order.address.city}</p>}
                       {order.address.text && <p className="text-body">{order.address.text}</p>}
-                      <p className="text-xs text-muted">{t('zone')}: {data.zone ? data.zone.name : t('outside_zones')} · {money(order.delivery_fee, order.currency)}</p>
+                      <p className="text-xs text-muted">{data.zone ? `${t('zone')}: ${data.zone.name}` : data.has_zones ? t('outside_zones') : t('f_fee')} · {money(order.delivery_fee, order.currency)}</p>
                       {order.address.lat !== undefined && order.address.lat !== null && order.address.lng !== undefined && order.address.lng !== null && (
                         <Button size="sm" variant="ghost" icon={MapPinIcon} iconEnd={ArrowTopRightOnSquareIcon} href={mapsUrl(Number(order.address.lat), Number(order.address.lng))} external>{t('map')}</Button>
                       )}
@@ -258,13 +275,17 @@ export default function OrderDetailPage() {
               </aside>
             </div>
 
-            <StatusModal to={statusTo} onClose={() => setStatusTo(null)} loading={patch.isLoading}
-              onConfirm={(notify, tracking) => patch.mutate({ status: statusTo, notify, tracking }, { onSuccess: () => { toast.success(t('status_changed', { status: statusLabel(String(statusTo)) })); setStatusTo(null) } })} />
-            <PayModal open={!!payOpen} installmentId={payOpen?.installmentId} order={order} installments={data.installments} onClose={() => setPayOpen(null)} onDone={() => { setPayOpen(null); refresh() }} />
-            <RecordPaymentModal open={recordOpen} order={order} onClose={() => setRecordOpen(false)} onDone={() => { setRecordOpen(false); refresh() }} />
-            <InstallmentsModal open={instOpen} orderId={id} onClose={() => setInstOpen(false)} onDone={() => { setInstOpen(false); refresh() }} />
-            <AddressModal open={addrOpen} order={order} onClose={() => setAddrOpen(false)} loading={patch.isLoading}
-              onSave={(address, fee) => patch.mutate({ address, delivery_fee: fee }, { onSuccess: () => { setAddrOpen(false); toast.success(tc('saved')) } })} />
+            {/* Each dialog starts with the order as it is now. */}
+            {statusTo && <StatusModal to={statusTo} canNotify={!data.hold} onClose={() => setStatusTo(null)} loading={patch.isLoading}
+              onConfirm={(notify, tracking) => patch.mutate({ status: statusTo, notify, tracking }, { onSuccess: () => { toast.success(t('status_changed', { status: statusLabel(String(statusTo)) })); setStatusTo(null) } })} />}
+            {payOpen && <PayModal open installmentId={payOpen.installmentId} order={order} installments={data.installments} onClose={() => setPayOpen(null)} onDone={() => { setPayOpen(null); refresh() }} />}
+            {recordOpen && <RecordPaymentModal open order={order} onClose={() => setRecordOpen(false)} onDone={() => { setRecordOpen(false); refresh() }} />}
+            {instOpen && <InstallmentsModal open orderId={id} onClose={() => setInstOpen(false)} onDone={() => { setInstOpen(false); refresh() }} />}
+            {addrOpen && <AddressModal open order={order} onClose={() => setAddrOpen(false)} loading={patch.isLoading}
+              onSave={(address, fee) => patch.mutate({ address, delivery_fee: fee }, { onSuccess: d => {
+                setAddrOpen(false); toast.success(tc('saved'))
+                if (d.events.filter(e => e.type === 'address').pop()?.details.rate_missing) toast(t('warn_fee_rate'), { duration: 8000 })
+              } })} />}
           </div>
         )}
       </CommerceGate>
@@ -272,7 +293,7 @@ export default function OrderDetailPage() {
   )
 }
 
-function StatusModal({ to, onClose, onConfirm, loading }: { to: string | null; onClose: () => void; onConfirm: (notify: boolean, tracking: string | null) => void; loading: boolean }) {
+function StatusModal({ to, canNotify, onClose, onConfirm, loading }: { to: string | null; canNotify: boolean; onClose: () => void; onConfirm: (notify: boolean, tracking: string | null) => void; loading: boolean }) {
   const { t } = useT(messages)
   const { t: tc } = useT(common)
   const [notify, setNotify] = useState(true)
@@ -282,7 +303,7 @@ function StatusModal({ to, onClose, onConfirm, loading }: { to: string | null; o
       footer={<><Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button><Button variant={to === 'cancelled' || to === 'returned' ? 'danger' : 'primary'} loading={loading} onClick={() => onConfirm(notify, tracking.trim() || null)}>{tc('save')}</Button></>}>
       <div className="flex flex-col gap-4">
         {to === 'shipped' && <Field label={t('tracking')} hint={t('tracking_ph')}><Input dir="ltr" value={tracking} onChange={e => setTracking(e.target.value)} maxLength={200} /></Field>}
-        <Checkbox label={t('notify_customer')} checked={notify} onChange={e => setNotify(e.target.checked)} />
+        {canNotify ? <Checkbox label={t('notify_customer')} checked={notify} onChange={e => setNotify(e.target.checked)} /> : <p className="text-sm text-muted">{t('hold_no_message')}</p>}
       </div>
     </Modal>
   )
@@ -297,25 +318,26 @@ function PayModal({ open, onClose, onDone, order, installments, installmentId }:
   const [amount, setAmount] = useState('')
   const [inst, setInst] = useState('')
   const [send, setSend] = useState(true)
+  useEffect(() => { if (open) { setAmount(''); setInst('') } }, [open])
   const options = useMemo(() => {
     const m = data?.methods
     if (!m) return []
     return [
-      ...m.providers.flatMap(p => p.methods.map(method => ({ value: `${p.provider}:${method}`, label: `${tc(`pay_${method}` as 'pay_card')} — ${tc(`prov_${p.provider}` as 'prov_stripe')}`, disabled: p.currencies.length > 0 && !p.currencies.includes(order.currency), verified: p.verified }))),
+      ...m.providers.flatMap(p => p.methods.map(method => ({ value: `${p.provider}:${method}`, label: `${tc(`pay_${method}` as 'pay_card')} — ${labelOf(tc, 'prov', p.provider)}`, disabled: p.currencies.length > 0 && !p.currencies.includes(order.currency), verified: p.verified }))),
       ...m.manual.map(method => ({ value: `manual:${method}`, label: tc(`pay_${method}` as 'pay_card'), disabled: false, verified: true })),
     ]
   }, [data, order.currency, tc])
   const selected = choice || options.find(o => !o.disabled)?.value || ''
   const instId = installmentId || inst
   const instRow = installments.find(i => i.id === instId)
-  const due = instRow ? Number(instRow.amount) : Math.max(0, Number(order.total) - Number(order.amount_paid))
+  const due = instRow ? Number(instRow.open_amount) : roundMoney(Math.max(0, Number(order.total) - Number(order.amount_paid)), order.currency)
   const mut = useMutation(() => {
     const [provider, method] = selected.split(':')
     return axios.post(`/api/commerce/orders/${order.id}/pay`, { provider, method, amount: amount === '' ? undefined : Number(amount), installment_id: instId || undefined, send }).then(r => r.data)
   }, {
     onSuccess: (d) => {
       if (d.sent && d.sent.ok === false) toast.error(d.sent.error === 'outside_window' ? tc('outside_window') : tc('error_generic'))
-      else toast.success(send ? t('pm_sent') : t('pm_created'))
+      else toast.success(d.sent ? t('pm_sent') : t('pm_created'))
       if (d.url && !send) navigator.clipboard?.writeText(d.url).catch(() => undefined)
       onDone()
     },
@@ -334,13 +356,13 @@ function PayModal({ open, onClose, onDone, order, installments, installmentId }:
               {options.map(o => <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}{o.disabled ? ` (${t('pm_currency_no', { currency: order.currency })})` : ''}</option>)}
             </Select>
           </Field>
-          {!installmentId && installments.some(i => i.status === 'due') && (
+          {!installmentId && installments.some(i => Number(i.open_amount) > 0) && (
             <Field label={t('pm_installment')}>
-              <Select value={inst} onChange={e => setInst(e.target.value)} options={[{ value: '', label: t('pm_installment_none') }, ...installments.filter(i => i.status === 'due').map(i => ({ value: i.id, label: `#${i.seq} · ${money(i.amount, i.currency)} · ${i.due_date}` }))]} />
+              <Select value={inst} onChange={e => setInst(e.target.value)} options={[{ value: '', label: t('pm_installment_none') }, ...installments.filter(i => Number(i.open_amount) > 0).map(i => ({ value: i.id, label: `#${i.seq} · ${money(i.open_amount, i.currency)} · ${i.due_date}` }))]} />
             </Field>
           )}
           <Field label={t('pm_amount')} hint={t('pm_amount_hint')}>
-            <Input type="number" min={0} step="0.01" value={amount} placeholder={String(due)} onChange={e => setAmount(e.target.value)} endAdornment={order.currency} />
+            <Input type="number" min={0} step={moneyStep(order.currency)} value={amount} placeholder={String(due)} onChange={e => setAmount(e.target.value)} endAdornment={order.currency} />
           </Field>
           <Checkbox label={t('pm_send')} checked={send} onChange={e => setSend(e.target.checked)} />
         </div>
@@ -354,16 +376,16 @@ function RecordPaymentModal({ open, onClose, onDone, order }: { open: boolean; o
   const { t: tc } = useT(common)
   const [amount, setAmount] = useState('')
   const [method, setMethod] = useState('cash')
-  const due = Math.max(0, Number(order.total) - Number(order.amount_paid))
-  const mut = useMutation(async () => {
-    const r = await axios.post(`/api/commerce/orders/${order.id}/pay`, { provider: 'manual', method: method === 'cash' ? 'cash_on_delivery' : method, amount: amount === '' ? due : Number(amount), send: false })
-    await axios.post(`/api/commerce/payments/${r.data.payment.id}`)
-  }, { onSuccess: () => { toast.success(t('payment_recorded')); onDone() }, onError: (e) => { toast.error(apiErr(e, tc('error_generic'))) } })
+  const [key, setKey] = useState('')
+  // One key per opening: pressing the button again after a lost answer records the money once.
+  useEffect(() => { if (open) { setAmount(''); setKey(`${Date.now()}-${Math.random().toString(36).slice(2)}`) } }, [open])
+  const due = roundMoney(Math.max(0, Number(order.total) - Number(order.amount_paid)), order.currency)
+  const mut = useMutation(() => axios.post(`/api/commerce/orders/${order.id}/pay`, { received: true, method, amount: amount === '' ? due : Number(amount), key }), { onSuccess: () => { toast.success(t('payment_recorded')); onDone() }, onError: (e) => { toast.error(apiErr(e, tc('error_generic'))) } })
   return (
     <Modal open={open} onClose={onClose} size="sm" icon={BanknotesIcon} title={t('rp_title')} description={t('rp_desc')}
       footer={<><Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button><Button loading={mut.isLoading} onClick={() => mut.mutate()}>{t('record_payment')}</Button></>}>
       <div className="flex flex-col gap-4">
-        <Field label={t('pm_amount')}><Input type="number" min={0} step="0.01" value={amount} placeholder={String(due)} onChange={e => setAmount(e.target.value)} endAdornment={order.currency} /></Field>
+        <Field label={t('pm_amount')}><Input type="number" min={0} step={moneyStep(order.currency)} value={amount} placeholder={String(due)} onChange={e => setAmount(e.target.value)} endAdornment={order.currency} /></Field>
         <Field label={t('rp_method')}>
           <Select value={method} onChange={e => setMethod(e.target.value)} options={['cash', 'instapay', 'vodafone_cash', 'bank'].map(m => ({ value: m, label: tc(`pay_${m}` as 'pay_cash') }))} />
         </Field>
@@ -410,7 +432,7 @@ function AddressModal({ open, onClose, onSave, order, loading }: { open: boolean
       footer={<><Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button><Button loading={loading} onClick={() => onSave({ city: city || null, text: text || null, lat: lat === '' ? null : Number(lat), lng: lng === '' ? null : Number(lng) }, fee)}>{tc('save')}</Button></>}>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label={t('f_city')}><Input value={city} onChange={e => setCity(e.target.value)} /></Field>
-        <Field label={t('f_fee')} hint={t('f_fee_auto')}><Input type="number" min={0} step="0.01" dir="ltr" value={fee} onChange={e => setFee(e.target.value)} placeholder={String(order.delivery_fee)} /></Field>
+        <Field label={t('f_fee')} hint={t('f_fee_auto')}><Input type="number" min={0} step={moneyStep(order.currency)} dir="ltr" value={fee} onChange={e => setFee(e.target.value)} placeholder={String(order.delivery_fee)} /></Field>
         <div className="sm:col-span-2"><Field label={t('f_address')}><Textarea rows={2} value={text} onChange={e => setText(e.target.value)} /></Field></div>
         <Field label={t('f_lat')}><Input dir="ltr" inputMode="decimal" value={lat} onChange={e => setLat(e.target.value)} /></Field>
         <Field label={t('f_lng')}><Input dir="ltr" inputMode="decimal" value={lng} onChange={e => setLng(e.target.value)} /></Field>

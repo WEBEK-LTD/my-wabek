@@ -1,4 +1,5 @@
 // Public QR warranty registration page: /warranty/:slug (#80). Mobile first.
+import { toLatinDigits } from '@/lib/bot-text'
 import { useState } from 'react'
 import type { GetServerSideProps } from 'next'
 import Head from 'next/head'
@@ -39,8 +40,9 @@ export default function WarrantyRegisterPage({ page, serial }: Props) {
     if (!page) return
     const errs: Record<string, string> = {}
     if (!form.name.trim()) errs.name = t('f_name')
-    const digits = form.phone.replace(/[^\d]/g, '')
-    if (digits.length < 8 || digits.length > 16) errs.phone = t('f_phone_hint')
+    // Same rule as the server: with the country code, in any digits.
+    const digits = toLatinDigits(form.phone).replace(/[^\d]/g, '').replace(/^00/, '')
+    if (digits.length < 8 || digits.length > 16 || digits.startsWith('0')) errs.phone = t('f_phone_hint')
     if (page.ask_serial && !form.serial.trim()) errs.serial_number = t('f_serial_hint')
     if (!form.consent) errs.consent = t('consent')
     setErrors(errs)
@@ -103,8 +105,8 @@ export default function WarrantyRegisterPage({ page, serial }: Props) {
               <div className="flex items-start gap-3 border-b border-line-soft px-5 py-5">
                 <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-chip text-brand-ink"><ShieldCheckIcon className="h-6 w-6" aria-hidden="true" /></span>
                 <div className="min-w-0">
-                  <h1 className="text-lg font-bold leading-snug" dir="auto">{page.title}</h1>
-                  <p className="text-sm text-body" dir="auto">{page.product_name}{page.business_name ? ` · ${t('by', { name: page.business_name })}` : ''}</p>
+                  <h1 className="text-lg font-bold leading-snug"><bdi>{page.title}</bdi></h1>
+                  <p className="text-sm text-body"><bdi>{page.product_name}</bdi>{page.business_name ? ` · ${t('by', { name: `\u2068${page.business_name}\u2069` })}` : ''}</p>
                   <Badge size="sm" tone="brand" className="mt-2">{t('months', { n: fmtNumber(page.warranty_months) })}</Badge>
                 </div>
               </div>

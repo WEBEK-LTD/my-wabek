@@ -73,7 +73,7 @@ export function CallsTab({ o, numbers, onConnect }: { o: VvOverview; numbers: { 
         ) : (
           <ul className="divide-y divide-line-soft border-t border-line-soft">
             {calls.map(c => {
-              const caller = c.contact?.name || c.from_number || t('unknown_caller')
+              const caller = c.contact?.name || c.from_number || t('hidden_caller')
               const live = c.status === 'in_progress'
               return (
                 <li key={c.id}>
@@ -83,7 +83,7 @@ export function CallsTab({ o, numbers, onConnect }: { o: VvOverview; numbers: { 
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <span className="truncate font-medium text-ink" dir="auto">{caller}</span>
+                        <span className="truncate font-medium text-ink" dir={c.contact?.name || !c.from_number ? 'auto' : 'ltr'}>{caller}</span>
                         {c.contact?.name && c.from_number && <span className="text-xs text-muted" dir="ltr">{c.from_number}</span>}
                         {live ? <Badge tone="brand" size="sm" dot pulse>{t('live')}</Badge>
                           : c.outcome && <Badge tone={outcomeTone(c.outcome)} size="sm">{t(`out_${c.outcome}` as keyof M)}</Badge>}

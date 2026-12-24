@@ -10,4 +10,4 @@ export const IMPORT_SOURCES = [
 ] as const
 export type ImportSource = (typeof IMPORT_SOURCES)[number]
 export const isImportSource = (s: unknown): s is ImportSource => (IMPORT_SOURCES as readonly string[]).includes(String(s))
-export { planRollback, rollbackAllowed, ROLLBACK_DAYS } from './rollback'
+export { batchEnd, planRollback, rollbackAllowed, ROLLBACK_DAYS } from './rollback'

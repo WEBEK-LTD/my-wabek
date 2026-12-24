@@ -1,11 +1,11 @@
-import React, { Fragment, useEffect, useMemo, useState } from 'react'
+import React, { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { Dialog, Transition } from '@headlessui/react'
 import { useMutation, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
   XMarkIcon, TrophyIcon, XCircleIcon, ArrowUturnLeftIcon, TrashIcon, ChatBubbleLeftRightIcon,
-  PlusCircleIcon, ArrowsRightLeftIcon, BanknotesIcon, PencilSquareIcon, UserIcon, ChatBubbleBottomCenterTextIcon,
+  PlusCircleIcon, ArrowsRightLeftIcon, BanknotesIcon, PencilSquareIcon, UserIcon, ChatBubbleBottomCenterTextIcon, DocumentTextIcon,
 } from '@heroicons/react/24/outline'
 import { Avatar, Badge, Button, ConfirmDialog, Field, Input, Select, Skeleton, Textarea, cn } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
@@ -15,10 +15,15 @@ import common from '@/locales/dashboard/common-a'
 import { COMMON_CURRENCIES, effectiveProbability, parseMoney } from '@/lib/crm/logic'
 import { DEAL_SOURCES, type CrmContactRef, type CrmDeal, type CrmDealActivity, type CrmPersonRef } from '@/lib/crm/types'
 import { useDeal, crmKeys, type PipelineWithStages } from './hooks'
+import { getProvider } from '@/lib/integrations/registry'
+import { useDialogLayer } from '@/hooks/useDialogLayer'
 import { ContactPicker } from './ContactPicker'
 import { LostReasonModal } from './LostReasonModal'
 import { useMoney, dateOnly } from './format'
 import { useCrmErrorText } from './errors'
+import { usePlanFeatures } from './shared'
+import { usePermissions } from '@/components/layout/usePermissions'
+import { canUseWhatsApp } from '@/lib/channels/phone-display'
 
 interface Props {
   dealId: string | null
@@ -33,36 +38,60 @@ type Form = {
   expected_close_date: string; owner_member_id: string; contact: CrmContactRef | null; source: string; notes: string
 }
 
+/** Won / lost / open again, or another stage: saved at once, together with what was typed. */
+type QuickChange = { status?: 'won' | 'lost' | 'open'; lost_reason?: string; stage_id?: string }
+
 const toForm = (d: CrmDeal): Form => ({
   title: d.title, value: String(Number(d.value) || 0), currency: d.currency, pipeline_id: d.pipeline_id, stage_id: d.stage_id,
   probability: d.probability === null ? '' : String(d.probability), expected_close_date: d.expected_close_date || '',
   owner_member_id: d.owner_member_id || '', contact: d.contact || null, source: d.source, notes: d.notes || '',
 })
 
+/** The fields that differ. */
+const changed = (a: Form, b: Form): Array<keyof Form> => (Object.keys(a) as Array<keyof Form>)
+  .filter(k => (k === 'contact' ? (a.contact?.id || null) !== (b.contact?.id || null) : a[k] !== b[k]))
+
 /** Slide-over with every deal field, the stage track, won / lost and the activity timeline. */
 export function DealDrawer({ dealId, onClose, pipelines, members, canEdit }: Props) {
   const { t, fmtDate, fmtDateTime, fmtRelative, dir } = useT(messages)
   const { t: tc } = useT(common)
   const { money } = useMoney()
+  const features = usePlanFeatures()
+  const canQuote = usePermissions().can('growth', 'edit') && features.allowQuotes
   const errText = useCrmErrorText()
   const qc = useQueryClient()
   const { data, isLoading, isError, refetch } = useDeal(dealId)
   const deal = data?.deal
   const [form, setForm] = useState<Form | null>(null)
+  /** The deal as the form got it last: a field that still equals it was not touched. */
+  const base = useRef<{ id: string; form: Form } | null>(null)
+  /** The form as it was when the last change was sent. */
+  const sent = useRef<Form | null>(null)
   const [lostOpen, setLostOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const layer = useDialogLayer(!!dealId)
   const [note, setNote] = useState('')
 
-  useEffect(() => { if (deal) setForm(toForm(deal)) }, [deal?.id, deal?.updated_at]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (!dealId) { setForm(null); setNote('') } }, [dealId])
+  // A newer version of the same deal (saved here, or changed by a teammate) only fills the untouched fields.
+  useEffect(() => {
+    if (!deal) return
+    const next = toForm(deal)
+    const old = base.current?.id === deal.id ? base.current.form : null
+    base.current = { id: deal.id, form: next }
+    setForm(f => {
+      if (!f || !old) return next
+      let typed = changed(old, f)
+      // Pipeline and stage belong together.
+      if (typed.includes('pipeline_id')) typed.push('stage_id')
+      else if (next.pipeline_id !== old.pipeline_id) typed = typed.filter(k => k !== 'stage_id')
+      return { ...next, ...Object.fromEntries(typed.map(k => [k, f[k]])) }
+    })
+  }, [deal?.id, deal?.updated_at]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!dealId) { setForm(null); setNote(''); base.current = null } }, [dealId])
 
   const pipeline = pipelines.find(p => p.id === (form?.pipeline_id || deal?.pipeline_id))
   const stage = pipeline?.stages.find(s => s.id === (form?.stage_id || deal?.stage_id))
-  const dirty = useMemo(() => {
-    if (!deal || !form) return false
-    const a = toForm(deal)
-    return (Object.keys(a) as (keyof Form)[]).some(k => k === 'contact' ? (a.contact?.id || null) !== (form.contact?.id || null) : a[k] !== form[k])
-  }, [deal, form])
+  const dirty = useMemo(() => !!deal && !!form && changed(toForm(deal), form).length > 0, [deal, form])
 
   const refresh = (updated?: CrmDeal) => {
     type DealData = { deal: CrmDeal; activities: CrmDealActivity[] }
@@ -72,6 +101,8 @@ export function DealDrawer({ dealId, onClose, pipelines, members, canEdit }: Pro
 
   const update = useMutation((body: Record<string, unknown>) => axios.put(`/api/crm/deals/${dealId}`, body).then(r => r.data.deal as CrmDeal), {
     onSuccess: (d, body) => {
+      // What was sent is saved: these fields show the deal again. What was typed since stays.
+      if (sent.current && base.current?.id === d.id) base.current = { id: d.id, form: sent.current }
       refresh(d)
       if (body.status === 'won') toast.success(t('won_toast'))
       else if (body.status === 'lost') { toast.success(t('lost_toast')); setLostOpen(false) }
@@ -81,7 +112,7 @@ export function DealDrawer({ dealId, onClose, pipelines, members, canEdit }: Pro
     onError: (e: unknown) => void toast.error(errText(e, t('save_failed'))),
   })
   const remove = useMutation(() => axios.delete(`/api/crm/deals/${dealId}`), {
-    onSuccess: () => { setConfirmDelete(false); onClose(); qc.invalidateQueries(['crm']); toast.success(t('deleted')) },
+    onSuccess: () => { setConfirmDelete(false); onClose(); qc.invalidateQueries(['crm'], { predicate: q => q.queryKey[2] !== dealId }); toast.success(t('deleted')) },
     onError: (e: unknown) => void toast.error(errText(e, t('delete_failed'))),
   })
   const addNote = useMutation((body: string) => axios.post(`/api/crm/deals/${dealId}/notes`, { body }), {
@@ -89,27 +120,35 @@ export function DealDrawer({ dealId, onClose, pipelines, members, canEdit }: Pro
     onError: (e: unknown) => void toast.error(errText(e, t('save_failed'))),
   })
 
-  const save = () => {
-    if (!form || !deal) return
+  /** Save the changed fields, and with them `quick`. False: something in the form is wrong. */
+  const save = (quick: QuickChange = {}): boolean => {
+    if (!form || !deal) return false
     const value = parseMoney(form.value || '0')
-    if (value === null) { toast.error(t('err_value')); return }
-    if (!form.title.trim()) { toast.error(t('err_title')); return }
-    update.mutate({
-      title: form.title.trim(), value, currency: form.currency, pipeline_id: form.pipeline_id, stage_id: form.stage_id,
-      probability: form.probability === '' ? null : Number(form.probability), expected_close_date: form.expected_close_date || null,
-      owner_member_id: form.owner_member_id || null, contact_id: form.contact?.id || null, source: form.source, notes: form.notes || null,
-    })
+    if (value === null) { toast.error(t('err_value')); return false }
+    if (!form.title.trim()) { toast.error(t('err_title')); return false }
+    const all: Record<keyof Form, Record<string, unknown>> = {
+      title: { title: form.title.trim() }, value: { value }, currency: { currency: form.currency },
+      pipeline_id: { pipeline_id: form.pipeline_id, stage_id: form.stage_id }, stage_id: { stage_id: form.stage_id },
+      probability: { probability: form.probability === '' ? null : Number(form.probability) }, expected_close_date: { expected_close_date: form.expected_close_date || null },
+      owner_member_id: { owner_member_id: form.owner_member_id || null }, contact: { contact_id: form.contact?.id || null },
+      source: { source: form.source }, notes: { notes: form.notes || null },
+    }
+    sent.current = form
+    update.mutate(Object.assign({}, ...changed(toForm(deal), form).map(k => all[k]), quick))
+    return true
   }
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm(f => (f ? { ...f, [k]: v } : f))
   const ro = !canEdit
   const currencies = Array.from(new Set([form?.currency || 'USD', ...COMMON_CURRENCIES]))
-  const sources = Array.from(new Set([...(DEAL_SOURCES as readonly string[]), form?.source || 'manual']))
-  const sourceLabel = (s: string) => ((DEAL_SOURCES as readonly string[]).includes(s) ? t(`source_${s}` as 'source_manual') : s)
+  const sourceLabel = (s: string) => (`source_${s}` in messages.en ? t(`source_${s}` as 'source_manual') : getProvider(s)?.name || t('source_other'))
+  const own = form?.source || 'manual'
+  // The words other parts of the app write (a journey, a store …) can be kept, not chosen. An unknown one takes the place of "Other".
+  const sources = Array.from(new Set([...(DEAL_SOURCES as readonly string[]), own])).filter(s => s !== 'other' || own === 'other' || sourceLabel(own) !== t('source_other'))
 
   return (
     <>
       <Transition show={!!dealId} as={Fragment}>
-        <Dialog as="div" className="relative z-modal" onClose={() => { if (!lostOpen && !confirmDelete) onClose() }} dir={dir}>
+        <Dialog as="div" {...layer} className="relative z-modal" onClose={onClose} dir={dir}>
           <Transition.Child as={Fragment} enter="ease-out duration-200" enterFrom="opacity-0" enterTo="opacity-100" leave="ease-in duration-150" leaveFrom="opacity-100" leaveTo="opacity-0">
             <div className="fixed inset-0 bg-overlay/45 backdrop-blur-[2px]" aria-hidden="true" />
           </Transition.Child>
@@ -160,7 +199,7 @@ export function DealDrawer({ dealId, onClose, pipelines, members, canEdit }: Pro
                               return (
                                 <button key={s.id} type="button" disabled={ro || update.isLoading} title={s.name}
                                   aria-current={s.id === deal.stage_id ? 'step' : undefined} aria-label={s.name}
-                                  onClick={() => { if (s.id !== deal.stage_id) update.mutate({ stage_id: s.id }) }}
+                                  onClick={() => { if (s.id !== deal.stage_id) save({ stage_id: s.id }) }}
                                   className={cn('h-2.5 flex-1 rounded-full transition hover:opacity-80 disabled:cursor-default disabled:hover:opacity-100', !reached && 'bg-surface-3')}
                                   style={reached ? { backgroundColor: s.color } : undefined} />
                               )
@@ -177,11 +216,17 @@ export function DealDrawer({ dealId, onClose, pipelines, members, canEdit }: Pro
                         <div className="flex flex-wrap gap-2 border-b border-line-soft px-5 py-4 sm:px-6">
                           {deal.status === 'open' ? (
                             <>
-                              <Button size="sm" icon={TrophyIcon} className="flex-1 sm:flex-none" loading={update.isLoading && update.variables?.status === 'won'} onClick={() => update.mutate({ status: 'won' })}>{t('mark_won')}</Button>
+                              <Button size="sm" icon={TrophyIcon} className="flex-1 sm:flex-none" loading={update.isLoading && update.variables?.status === 'won'} onClick={() => save({ status: 'won' })}>{t('mark_won')}</Button>
                               <Button size="sm" variant="danger-soft" icon={XCircleIcon} className="flex-1 sm:flex-none" onClick={() => setLostOpen(true)}>{t('mark_lost')}</Button>
                             </>
                           ) : (
-                            <Button size="sm" variant="secondary" icon={ArrowUturnLeftIcon} loading={update.isLoading} onClick={() => update.mutate({ status: 'open' })}>{t('reopen')}</Button>
+                            <Button size="sm" variant="secondary" icon={ArrowUturnLeftIcon} loading={update.isLoading} onClick={() => save({ status: 'open' })}>{t('reopen')}</Button>
+                          )}
+                          {canQuote && (
+                            <Button size="sm" variant="ghost" icon={DocumentTextIcon} href={`/dashboard/quotes/new?${new URLSearchParams({
+                              deal_id: deal.id, currency: deal.currency,
+                              ...(deal.contact ? { contact_id: deal.contact.id, name: deal.contact.name || '', phone: (canUseWhatsApp(deal.contact.phone) && deal.contact.phone) || '' } : {}),
+                            })}`}>{t('create_quote')}</Button>
                           )}
                           {deal.contact_id && (
                             <Button size="sm" variant="ghost" icon={ChatBubbleLeftRightIcon} href={`/dashboard/chat?contact=${deal.contact_id}`}>{t('open_conversation')}</Button>
@@ -282,7 +327,7 @@ export function DealDrawer({ dealId, onClose, pipelines, members, canEdit }: Pro
       </Transition>
 
       <LostReasonModal open={lostOpen} onClose={() => setLostOpen(false)} saving={update.isLoading} dealTitle={deal?.title}
-        onConfirm={reason => update.mutate({ status: 'lost', lost_reason: reason })} />
+        onConfirm={reason => { if (!save({ status: 'lost', lost_reason: reason })) setLostOpen(false) }} />
       <ConfirmDialog destructive open={confirmDelete} onClose={() => setConfirmDelete(false)} loading={remove.isLoading}
         onConfirm={() => remove.mutate()} title={t('delete_title')} description={t('delete_desc')} confirmLabel={tc('delete')} />
     </>
@@ -293,7 +338,7 @@ function Timeline({ activities, members }: { activities: CrmDealActivity[]; memb
   const { t, fmtRelative, fmtDateTime } = useT(messages)
   const { money } = useMoney()
   if (!activities.length) return <p className="py-4 text-center text-sm text-muted">{t('activity_empty')}</p>
-  const person = (id: unknown) => { const m = members.find(x => x.id === id); return m ? (m.name || m.email || '') : t('unassigned') }
+  const person = (id: unknown) => { const m = members.find(x => x.id === id); return m ? (m.name || m.email || '') : t('former_member') }
   const describe = (a: CrmDealActivity): { icon: React.ElementType; text: string; tone: string } => {
     const d = a.data || {}
     switch (a.type) {

@@ -14,7 +14,7 @@ import { MarketingPage, Section } from '@/components/marketing/MarketingPage'
 import { CtaBand, FaqList, FeatureRow, IconTile, LogoStrip, MiniUiCard, StatsBand } from '@/components/marketing/Blocks'
 import { ProductPreview } from '@/components/marketing/ProductPreview'
 import { StoreBadges } from '@/components/marketing/StoreBadges'
-import { PlanCards, usePublicPlans, type PublicPlan } from '@/components/marketing/plans'
+import { PlanCards, UpgradeNote, usePublicPlans, type PublicPlan } from '@/components/marketing/plans'
 import { useSeo } from '@/components/seo/SeoContext'
 import { offersFromPlans } from '@/lib/seo/head'
 import { featureFaqAnswer, num } from '@/components/marketing/plans'
@@ -73,8 +73,7 @@ function ApiSnippet() {
         </p>
         <pre className="mt-2 whitespace-pre-wrap break-all font-mono"><span className={p}>{'{'}</span>{'\n'}
 {'  '}{k('to')}<span className={p}>: </span>{v('+20100…')}<span className={p}>,</span>{'\n'}
-{'  '}{k('template')}<span className={p}>: </span>{v('order_update')}<span className={p}>,</span>{'\n'}
-{'  '}{k('language')}<span className={p}>: </span>{v('ar')}{'\n'}
+{'  '}{k('message')}<span className={p}>: </span>{v('Your order is on its way')}{'\n'}
 <span className={p}>{'}'}</span></pre>
       </div>
       <div className="border-t border-white/[0.08] bg-white/[0.03] px-4 py-3 sm:px-5">
@@ -82,7 +81,7 @@ function ApiSnippet() {
           <span className="rounded-full bg-[#28C840]/15 px-2 py-0.5 font-semibold text-[#7BE38A]">200 OK</span>
           <span className="text-[#8FB3AF]">42 ms</span>
         </p>
-        <pre className="whitespace-pre-wrap break-all font-mono"><span className={p}>{'{ '}</span>{k('id')}<span className={p}>: </span>{v('msg_8f2c…')}<span className={p}>, </span>{k('status')}<span className={p}>: </span>{v('queued')}<span className={p}>{' }'}</span></pre>
+        <pre className="whitespace-pre-wrap break-all font-mono"><span className={p}>{'{ '}</span>{k('success')}<span className={p}>: true, </span>{k('message_id')}<span className={p}>: </span>{v('wamid.HBgM…')}<span className={p}>{' }'}</span></pre>
       </div>
     </div>
   )
@@ -347,6 +346,7 @@ export default function HomePage({ docs = {} }: { docs?: GroupDocs }) {
         {/* Pricing */}
         <Section id="pricing" eyebrow={t('mk_pricing_title')} title={bal(t('pricing_title'))} subtitle={bal(t('pricing_subtitle'))} className="scroll-mt-24">
           <PlanCards {...plans} onRetry={plans.reload} maxFeatures={4} />
+          <p className="mt-6 flex justify-center text-center text-sm text-muted"><UpgradeNote /></p>
           {more('/pricing', t('pricing_link'))}
         </Section>
 

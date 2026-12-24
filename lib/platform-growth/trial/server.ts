@@ -17,10 +17,12 @@ import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
 import { getUserPlanOrThrow, isPlanExpired } from '@/lib/middleware'
 import {
   DEFAULT_TRIAL_SETTINGS, LIMITED_KINDS, RESELLER_TRIAL_MODES, TRIAL_SETTING_KEY,
-  daysLeft, dueTrialReminders, effectiveCap, isReadOnlyRank, onlyAllowedKeys, pickTrialPlan, readOnlyCount,
+  daysLeft, dueTrialReminders, isReadOnlyRank, onlyAllowedKeys, pickTrialPlan, readOnlyCount,
   sanitizeTrialSettings, trialEligibility, trialOutcome,
   type LimitedKind, type ResellerTrialMode, type TrialSettings,
 } from './core'
+import { planCodeOf, planRefs } from '@/lib/plan-codes'
+import { planLimitValue } from '@/lib/plan-limits'
 
 type DB = ReturnType<typeof supabaseAdmin>
 type Row = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -52,8 +54,8 @@ export async function activePlans(db: DB): Promise<Row[]> {
 }
 
 async function freePlanIds(db: DB): Promise<Set<string>> {
-  const { data } = await db.from('plans').select('id').ilike('name', 'free')
-  return new Set((data || []).map((p: Row) => String(p.id)))
+  const plans = await planRefs(db).catch(() => [])
+  return new Set(plans.filter(p => planCodeOf(p) === 'free').map(p => String(p.id)))
 }
 
 /* ── Reseller choice ──────────────────────────────────────────────────────── */
@@ -211,6 +213,17 @@ export interface TrialStatus {
   read_only: Partial<Record<LimitedKind, number>> | null
 }
 
+/**
+ * The account has a valid plan that is not the trial's. While the trial's end
+ * is still unprocessed (status 'active') the trial plan is on the account
+ * itself; once it is 'expired', whatever plan is there was given afterwards —
+ * also when it is the same plan the trial was for.
+ */
+function hasOwnPlan(user: Row, trial: Row, frees: Set<string>): boolean {
+  if (!user.plan_id || frees.has(String(user.plan_id)) || isPlanExpired(user)) return false
+  return trial.status === 'expired' || user.plan_id !== trial.plan_id
+}
+
 export async function trialStatus(userId: string): Promise<TrialStatus> {
   const db = supabaseAdmin()
   const { data, error } = await db.from('platform_trials').select('status, plan_id, started_at, ends_at').eq('user_id', userId).maybeSingle()
@@ -226,8 +239,7 @@ export async function trialStatus(userId: string): Promise<TrialStatus> {
   if (!ended) return { trial, read_only: null }
   // Upgraded since (a live paid plan) → nothing to show.
   const { data: u } = await db.from('users').select('plan_id, plan_expires_at, trial_ends_at').eq('id', userId).maybeSingle()
-  const frees = await freePlanIds(db)
-  if (u && (u as Row).plan_id && !frees.has(String((u as Row).plan_id)) && (u as Row).plan_id !== row.plan_id && !isPlanExpired(u as Row)) return { trial: null, read_only: null }
+  if (u && hasOwnPlan(u as Row, row, await freePlanIds(db))) return { trial: null, read_only: null }
   return { trial, read_only: await overLimitSummary(userId) }
 }
 
@@ -238,7 +250,11 @@ const KIND_TABLE: Record<LimitedKind, string> = {
   quick_replies: 'quick_replies', segments: 'contact_segments', links: 'tracked_links',
 }
 
-const zeroMeansNone = () => process.env.PLAN_LIMIT_ZERO === 'none'
+/** null = unlimited */
+const capOf = (plan: Record<string, unknown>, kind: LimitedKind): number | null => {
+  const n = planLimitValue(plan, LIMITED_KINDS[kind])
+  return n < 0 ? null : n
+}
 
 // Short per-account cache of "is this account a downgraded trial?" so the
 // edit-endpoint guards cost one query at most per 30 s.
@@ -259,8 +275,7 @@ export async function isDowngradedTrial(userId: string): Promise<boolean> {
       if (ended) {
         const { data: u } = await db.from('users').select('plan_id, plan_expires_at, trial_ends_at').eq('id', userId).maybeSingle()
         const frees = await freePlanIds(db)
-        const paid = !!(u as Row | null)?.plan_id && !frees.has(String((u as Row).plan_id)) && !isPlanExpired(u as Row) && (u as Row).plan_id !== t.plan_id
-        v = !paid
+        v = !u || !hasOwnPlan(u as Row, t, frees)
       }
     }
   } catch { v = false }
@@ -272,7 +287,7 @@ export async function isDowngradedTrial(userId: string): Promise<boolean> {
 async function capFor(userId: string, kind: LimitedKind): Promise<number | null> {
   const plan = await getUserPlanOrThrow(userId)
   if (!plan) return null
-  return effectiveCap(plan[LIMITED_KINDS[kind]], zeroMeansNone())
+  return capOf(plan, kind)
 }
 
 /** Whether one record is read-only (an expired trial's account, beyond its Free limit). Fails open on errors. */
@@ -322,7 +337,7 @@ export async function overLimitSummary(userId: string): Promise<Partial<Record<L
     const db = supabaseAdmin()
     const out: Partial<Record<LimitedKind, number>> = {}
     await Promise.all((Object.keys(LIMITED_KINDS) as LimitedKind[]).map(async kind => {
-      const cap = effectiveCap(plan[LIMITED_KINDS[kind]], zeroMeansNone())
+      const cap = capOf(plan, kind)
       if (cap === null) return
       const { count, error } = await db.from(KIND_TABLE[kind]).select('id', { count: 'exact', head: true }).eq('user_id', userId)
       if (error || count === null) return

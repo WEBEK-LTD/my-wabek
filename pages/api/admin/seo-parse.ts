@@ -4,6 +4,7 @@ import { queryLang } from '@/lib/seo/config'
 import { decodeEntities, parseAttrs } from '@/lib/seo/audit'
 import { fetchPage, requestOrigin } from '@/lib/seo/fetch-page'
 import { loadSeoConfig } from '@/lib/seo/server'
+import { keywordDensity } from '@/lib/seo/words'
 
 interface ParseResult {
   path: string
@@ -27,10 +28,10 @@ function countWords(text: string): number {
 }
 
 function extractText(html: string): string {
-  return html
+  return decodeEntities(html
     .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
     .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
-    .replace(/<[^>]+>/g, ' ')
+    .replace(/<[^>]+>/g, ' '))
     .replace(/\s+/g, ' ')
     .trim()
 }
@@ -44,18 +45,6 @@ function calcReadability(text: string): number {
   // Flesch Reading Ease approximation
   const score = 206.835 - (1.015 * avgWordsPerSentence) - (84.6 * avgSyllables)
   return Math.min(100, Math.max(0, Math.round(score)))
-}
-
-function calcKeywordDensity(text: string, topN = 20): Record<string, number> {
-  const stopWords = new Set(['the','a','an','and','or','but','in','on','at','to','for','of','with','by','from','is','was','are','were','be','been','being','have','has','had','do','does','did','will','would','could','should','may','might','shall','can','that','this','these','those','it','its','i','you','he','she','we','they','my','your','his','her','our','their','what','which','who','when','where','how','not','no','yes','all','any','some','more','most','other','than','then','so','if','as'])
-  const words = text.toLowerCase().split(/\W+/).filter(w => w.length > 3 && !stopWords.has(w))
-  const freq: Record<string, number> = {}
-  words.forEach(w => { freq[w] = (freq[w] || 0) + 1 })
-  const total = words.length
-  const sorted = Object.entries(freq).sort(([,a],[,b]) => b - a).slice(0, topN)
-  const result: Record<string, number> = {}
-  sorted.forEach(([w, count]) => { result[w] = parseFloat((count / total * 100).toFixed(2)) })
-  return result
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -117,7 +106,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Text content
     const text = extractText(html)
     const wordCount = countWords(text)
-    const keywords = calcKeywordDensity(text)
+    const keywords = keywordDensity(text)
     const readabilityScore = calcReadability(text)
 
     const result: ParseResult = {

@@ -15,6 +15,24 @@ export const TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
 
 export const canTransition = (from: OrderStatus, to: OrderStatus): boolean => from !== to && (TRANSITIONS[from] || []).includes(to)
 
+const STEPS: OrderStatus[] = ['new', 'confirmed', 'paid', 'shipped', 'delivered']
+
+/** Moves a store may make on its own orders: any later step (cash on delivery goes straight to shipped), or closing them. */
+export const canStoreMove = (from: OrderStatus, to: OrderStatus): boolean =>
+  !RESTOCK_STATUSES.includes(from) && (RESTOCK_STATUSES.includes(to) || STEPS.indexOf(to) > STEPS.indexOf(from))
+
+/**
+ * An order whose discount waits for a manager, or was refused and nobody went
+ * on with it yet: nothing is sent to the customer, it cannot be confirmed and
+ * nothing can be paid. null = no such hold.
+ */
+export const approvalHold = (o: { status: string; approval_status?: string | null }): 'approval_pending' | 'approval_rejected' | null =>
+  o.approval_status === 'pending' ? 'approval_pending' : o.approval_status === 'rejected' && o.status === 'new' ? 'approval_rejected' : null
+
+/** Moves offered for an order; on hold it can only be closed. */
+export const nextStatuses = (o: { status: OrderStatus; approval_status?: string | null }): OrderStatus[] =>
+  (TRANSITIONS[o.status] || []).filter(to => !approvalHold(o) || RESTOCK_STATUSES.includes(to))
+
 /** Timestamp column stamped when an order enters a status. */
 export const STATUS_TIMESTAMP: Partial<Record<OrderStatus, string>> = {
   confirmed: 'confirmed_at', paid: 'paid_at', shipped: 'shipped_at', delivered: 'delivered_at',
@@ -23,6 +41,9 @@ export const STATUS_TIMESTAMP: Partial<Record<OrderStatus, string>> = {
 
 /** Statuses that put reserved stock back. */
 export const RESTOCK_STATUSES: OrderStatus[] = ['cancelled', 'returned']
+
+/** Statuses after which the customer's address is not waited for any more. */
+export const AWAITS_NOTHING: OrderStatus[] = ['shipped', 'delivered', 'cancelled', 'returned']
 
 type Texts = Record<CommerceLang, string>
 
@@ -86,6 +107,12 @@ export const MESSAGE_TEXTS: Record<string, Texts> = {
     fr: 'Adresse de livraison enregistrée{zone}. Frais de livraison : {fee}. Nouveau total : {total}.',
     tr: 'Teslimat konumu kaydedildi{zone}. Teslimat ücreti: {fee}. Yeni toplam: {total}.',
   },
+  address_saved_no_fee: {
+    en: 'Delivery location saved{zone}. We will confirm the delivery fee with you shortly.',
+    ar: 'تم حفظ موقع التوصيل{zone}. سنؤكد لك رسوم التوصيل قريبًا.',
+    fr: 'Adresse de livraison enregistrée{zone}. Nous vous confirmerons les frais de livraison très bientôt.',
+    tr: 'Teslimat konumu kaydedildi{zone}. Teslimat ücretini kısa süre içinde size bildireceğiz.',
+  },
   address_out_of_zone: {
     en: 'Sorry, this location is outside our delivery zones. A team member will contact you shortly.',
     ar: 'عذرًا، هذا الموقع خارج مناطق التوصيل لدينا. سيتواصل معك أحد أفراد الفريق قريبًا.',
@@ -110,6 +137,12 @@ export const MESSAGE_TEXTS: Record<string, Texts> = {
     fr: 'Merci de virer {amount} pour la commande n°{number}.\n{instructions}\nIndiquez cette référence dans le motif : {reference}\nPuis envoyez-nous une photo du reçu ici.',
     tr: 'Lütfen {number} numaralı sipariş için {amount} gönderin.\n{instructions}\nAçıklamaya şu referansı yazın: {reference}\nArdından dekontun fotoğrafını buraya gönderin.',
   },
+  pay_cod: {
+    en: 'You can pay {amount} for order #{number} in cash when it is delivered.',
+    ar: 'يمكنك دفع {amount} للطلب رقم {number} نقدًا عند الاستلام.',
+    fr: 'Vous pourrez payer {amount} pour la commande n°{number} en espèces à la livraison.',
+    tr: '{number} numaralı siparişin tutarı olan {amount} teslimatta nakit ödenebilir.',
+  },
   installment_due: {
     en: 'Reminder: installment {seq} of order #{number} ({amount}) is due on {date}.',
     ar: 'تذكير: القسط رقم {seq} من الطلب رقم {number} بقيمة {amount} مستحق في {date}.',
@@ -123,10 +156,10 @@ export const MESSAGE_TEXTS: Record<string, Texts> = {
     tr: '{number} numaralı siparişin {seq}. taksiti ({amount}) {date} tarihinde ödenmeliydi ve hâlâ ödenmedi. {link}',
   },
   subscription_reminder: {
-    en: 'Hi {name}, your next {store} delivery ({items}) is scheduled for {date}. Reply PAUSE to skip it.',
-    ar: 'مرحبًا {name}، طلبك الدوري التالي من {store} ({items}) مجدول في {date}. أرسل "إيقاف" لتخطيه.',
-    fr: 'Bonjour {name}, votre prochaine livraison {store} ({items}) est prévue le {date}. Répondez PAUSE pour la sauter.',
-    tr: 'Merhaba {name}, bir sonraki {store} teslimatınız ({items}) {date} tarihinde. Atlamak için DURDUR yazın.',
+    en: 'Hi {name}, your next {store} delivery ({items}) is scheduled for {date}. Reply PAUSE to put your recurring order on hold, and RESUME when you want it again.',
+    ar: 'مرحبًا {name}، طلبك الدوري التالي من {store} ({items}) مجدول في {date}. أرسل "تأجيل" لإيقاف الطلب الدوري مؤقتًا، و"استئناف" عندما تريده من جديد.',
+    fr: 'Bonjour {name}, votre prochaine livraison {store} ({items}) est prévue le {date}. Répondez PAUSE pour suspendre votre commande récurrente, et REPRENDRE quand vous la voulez de nouveau.',
+    tr: 'Merhaba {name}, bir sonraki {store} teslimatınız ({items}) {date} tarihinde. Düzenli siparişinizi duraklatmak için DURDUR, yeniden başlatmak için DEVAM yazın.',
   },
   subscription_paused: {
     en: 'Done — your recurring order is paused. Reply RESUME any time to restart it.',

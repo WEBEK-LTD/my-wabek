@@ -19,7 +19,7 @@ export interface NumberRow {
 
 export type CallOutcome = 'answered' | 'booked' | 'order' | 'lead' | 'forwarded' | 'callback' | 'voicemail' | 'cap_reached' | 'disabled' | 'abandoned'
 
-export interface CallState extends Partial<Effects> { minutes_left_at_start?: number | null; recording_started?: boolean; disclosure?: string; leg_uuid?: string }
+export interface CallState extends Partial<Effects> { minutes_left_at_start?: number | null; recording_started?: boolean; disclosure?: string; leg_uuid?: string; /** The bot asked for a number to call back on. */ asked_number?: boolean }
 
 export interface CallRow {
   id: string; user_id: string; number_id: string | null; provider: 'twilio' | 'vonage'; provider_call_id: string

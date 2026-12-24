@@ -1,40 +1,53 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import { ArrowUpTrayIcon, BuildingOffice2Icon, PhotoIcon, TrashIcon, UserPlusIcon, WrenchScrewdriverIcon } from '@heroicons/react/24/outline'
 import { Button, Card, CardHeader, Field, Input } from '@/components/ui'
 import { useApiError, useAdminT } from '../i18n'
-import { Notice } from '../shared'
-import { Bound, NumberRow, TextRow, ToggleRow, asBool } from './controls'
+import { Notice, SettingRow } from '../shared'
+import { Bound, ToggleRow, asBool } from './controls'
+import { LangPills } from '../seo/ui'
+import { SEO_LANGS, type PageOverride, type SeoLang } from '@/lib/seo/config'
+import { PAGE_META } from '@/lib/seo/page-meta'
 import messages from '@/locales/admin/settings/general'
 
 type Brand = Record<string, string>
 
-export function GeneralSection({ settings, set, brand: brandIn, seo, onSeoSaved }: Bound & {
-  brand: Brand; seo: Record<string, unknown>; onSeoSaved: (next: Record<string, unknown>) => void
+export function GeneralSection({ settings, set, brand: brandIn, homePage, loaded, onSaved }: Bound & {
+  /** SEO texts the admin wrote for the home page (seo_pages['/']). */
+  brand: Brand; homePage?: PageOverride; loaded: boolean; onSaved: () => void
 }) {
-  const { t } = useAdminT(messages)
+  const { t, lang: uiLang } = useAdminT(messages)
   const apiError = useApiError()
   const b = { settings, set }
   const [brand, setBrand] = useState<Brand>({})
+  const [homeTitle, setHomeTitle] = useState<Partial<Record<SeoLang, string>>>({})
+  const [titleLang, setTitleLang] = useState<SeoLang>(uiLang as SeoLang)
   const [busy, setBusy] = useState<string | null>(null)
-  useEffect(() => { setBrand({ ...brandIn, site_title: (seo?.site_title as string) || brandIn?.site_title || '' }) }, [brandIn, seo])
+  // Filled once with what is stored: each field saves on its own, and the reload
+  // after one of them must not take back what is typed in the others.
+  const filled = useRef(false)
+  useEffect(() => {
+    if (filled.current || !loaded) return
+    filled.current = true
+    setBrand({ ...brandIn })
+    setHomeTitle({ ...(homePage?.title || {}) })
+  }, [brandIn, homePage, loaded])
 
   const saveBrandField = async (field: string, url: string, okMsg: string) => {
     setBusy(field)
-    try { await axios.post('/api/admin/save-brand-url', { url, field }); toast.success(okMsg) }
+    try { await axios.post('/api/admin/save-brand-url', { url, field }); toast.success(okMsg); onSaved() }
     catch (e) { toast.error(apiError(e, t('failedSave'))) }
     setBusy(null)
   }
 
-  const saveSiteTitle = async () => {
-    setBusy('site_title')
+  const saveHomeTitle = async () => {
+    setBusy('home_title')
     try {
-      // seo_settings is replaced as a whole — send the full object, not just the title.
-      const next = { ...seo, site_title: brand.site_title || '' }
-      await axios.put('/api/admin/seo', { seo: next })
-      onSeoSaved(next)
-      toast.success(t('browserTabTitleSaved'))
+      await axios.put('/api/admin/seo', { page: { path: '/', title: Object.fromEntries(SEO_LANGS.map(l => [l, (homeTitle[l] || '').trim()])) } })
+      onSaved()
+      toast.success(t('homeTitleSaved'))
     } catch (e) { toast.error(apiError(e, t('failedSave'))) }
     setBusy(null)
   }
@@ -52,6 +65,7 @@ export function GeneralSection({ settings, set, brand: brandIn, seo, onSeoSaved 
         const r = await axios.post('/api/admin/upload-logo', { imageBase64: b64, field })
         if (r.data?.url) setBrand(f => ({ ...f, [field]: r.data.url }))
         toast.success(t('uploaded', { label }))
+        onSaved()
       } catch (err) {
         toast.error(apiError(err, t('uploadFailed')))
         setBrand(f => ({ ...f, [field]: prev || '' }))
@@ -69,9 +83,6 @@ export function GeneralSection({ settings, set, brand: brandIn, seo, onSeoSaved 
       <Card>
         <CardHeader icon={BuildingOffice2Icon} title={t('platform')} />
         <div className="mt-2">
-          <TextRow {...b} k="platform_name" label={t('platformName')} placeholder="WABEK" />
-          <TextRow {...b} k="platform_logo" label={t('logoUrl')} placeholder="https://example.com/logo.png" ltr />
-          <TextRow {...b} k="support_email" label={t('supportEmail')} placeholder="support@waabek.com" ltr />
           <ToggleRow {...b} k="maintenance_mode" label={t('maintenanceMode')} desc={t('showsMaintenancePageEveryone')} />
           {maintenance && <Notice tone="warning" icon={WrenchScrewdriverIcon} className="mt-2">{t('onceSavedUsersWon')}</Notice>}
         </div>
@@ -81,7 +92,9 @@ export function GeneralSection({ settings, set, brand: brandIn, seo, onSeoSaved 
         <CardHeader icon={UserPlusIcon} title={t('registration')} />
         <div className="mt-2">
           <ToggleRow {...b} k="allow_registration" label={t('allowNewRegistrations')} desc={t('turnOffInviteOnly')} />
-          <NumberRow {...b} k="default_trial_days" label={t('trialPeriod')} desc={t('freeTrialDaysNew')} min={0} max={365} suffix={t('days')} />
+          <SettingRow label={t('trialPeriod')} description={t('trialOnItsPage')}>
+            <Link href="/admin/trial" className="text-sm font-medium text-link hover:text-link-hover">{t('openTrialSettings')}</Link>
+          </SettingRow>
         </div>
       </Card>
 
@@ -94,10 +107,20 @@ export function GeneralSection({ settings, set, brand: brandIn, seo, onSeoSaved 
               <Button size="md" variant="secondary" loading={busy === 'app_name'} onClick={() => saveBrandField('app_name', brand.app_name || '', t('nameSaved'))}>{t('save')}</Button>
             </div>
           </Field>
-          <Field label={t('browserTabTitle')} hint={t('leaveEmptyUseApp')}>
+          <Field label={t('supportEmail')} hint={t('supportEmailWhere')}>
             <div className="flex gap-2">
-              <Input wrapperClassName="flex-1" value={brand.site_title || ''} onChange={e => setBrand(f => ({ ...f, site_title: e.target.value }))} placeholder={t('siteTitlePlaceholder')} />
-              <Button size="md" variant="secondary" loading={busy === 'site_title'} onClick={saveSiteTitle}>{t('save')}</Button>
+              <Input wrapperClassName="flex-1" type="email" dir="ltr" value={brand.support_email || ''} onChange={e => setBrand(f => ({ ...f, support_email: e.target.value }))} placeholder="support@waabek.com" />
+              <Button size="md" variant="secondary" loading={busy === 'support_email'} onClick={() => saveBrandField('support_email', (brand.support_email || '').trim(), t('supportEmailSaved'))}>{t('save')}</Button>
+            </div>
+          </Field>
+        </div>
+
+        <div className="space-y-2">
+          <LangPills value={titleLang} onChange={setTitleLang} langs={SEO_LANGS} label={t('homeTitleLang')} filled={l => !!homeTitle[l]} />
+          <Field label={t('homeTitle')} hint={t('homeTitleHint')}>
+            <div className="flex gap-2">
+              <Input wrapperClassName="flex-1" dir="auto" lang={titleLang} maxLength={200} value={homeTitle[titleLang] || ''} onChange={e => setHomeTitle(f => ({ ...f, [titleLang]: e.target.value }))} placeholder={PAGE_META['/'][titleLang].title} />
+              <Button size="md" variant="secondary" loading={busy === 'home_title'} disabled={!loaded} onClick={saveHomeTitle}>{t('save')}</Button>
             </div>
           </Field>
         </div>
@@ -126,7 +149,7 @@ export function GeneralSection({ settings, set, brand: brandIn, seo, onSeoSaved 
                   <Button size="sm" variant="secondary" loading={busy === field} disabled={!val || val.startsWith('data:')} onClick={() => saveBrandField(field, val, t('saved', { label }))}>{t('save')}</Button>
                 </div>
                 <div className="flex items-center gap-2">
-                  <input type="file" accept="image/*,image/svg+xml" id={`file-${field}`} className="sr-only" onChange={upload(field, label)} />
+                  <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/x-icon,.ico" id={`file-${field}`} className="sr-only" onChange={upload(field, label)} />
                   <label htmlFor={`file-${field}`} className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-btn border border-line-strong bg-surface px-3 text-xs font-medium text-ink transition hover:bg-surface-3 focus-within:shadow-ring">
                     <ArrowUpTrayIcon className="h-4 w-4" aria-hidden="true" />{t('uploadFile')}
                   </label>

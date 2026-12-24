@@ -1,4 +1,4 @@
-import React, { forwardRef } from 'react'
+import React, { forwardRef, useEffect, useRef, useState } from 'react'
 import { Switch as HSwitch } from '@headlessui/react'
 import { CheckIcon, ChevronDownIcon } from '@heroicons/react/20/solid'
 import { cn } from './utils'
@@ -6,11 +6,23 @@ import { useFieldControlProps } from './Field'
 
 type ControlSize = 'sm' | 'md' | 'lg'
 
+/**
+ * Width, margin and flex/grid classes from outside belong on the outermost element of a field, the rest on the control.
+ * Tailwind prints `w-full` after `w-28`, so a given width has to replace it instead of standing next to it.
+ */
+const OUTER = /^(?:[\w-]+:)*-?(?:m[trblxyse]?-|(?:min-|max-)?w-|flex-|grow|shrink|basis-|self-|justify-self-|col-|row-|order-|hidden$|block$)/
+function splitClasses(className?: string) {
+  const all = (className || '').split(/\s+/).filter(Boolean).map(c => (c === 'w-auto' ? 'w-fit' : c))
+  return { outer: all.filter(c => OUTER.test(c)).join(' '), inner: all.filter(c => !OUTER.test(c)).join(' ') }
+}
+
 const controlBase =
-  'block w-full rounded-field border bg-surface text-ink outline-none transition-[border-color,box-shadow] duration-150 ' +
+  'block rounded-field border bg-surface text-ink outline-none transition-[border-color,box-shadow] duration-150 ' +
   'placeholder:text-muted/80 hover:border-muted/50 ' +
   'focus:border-brand-teal focus:shadow-ring ' +
-  'disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-muted read-only:bg-surface-2'
+  'disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-muted'
+// Not for Select: to CSS a select is always read-only, and every one looked switched off.
+const readOnly = 'read-only:bg-surface-2'
 const okBorder = 'border-line-strong'
 const badBorder = 'border-danger focus:border-danger focus:shadow-[0_0_0_4px_rgb(var(--danger)/0.15)]'
 const inputSizes: Record<ControlSize, string> = {
@@ -34,6 +46,33 @@ export interface InputProps extends Omit<React.InputHTMLAttributes<HTMLInputElem
 }
 
 /**
+ * A number field shows what is being typed until it loses the focus. The pages turn every keystroke into a number,
+ * often one between a minimum and a maximum; shown at once, 50 could not be typed where 10 is the minimum ("5" became
+ * "10", then "100") and an emptied field filled itself again.
+ */
+function useTypedNumber<T extends React.InputHTMLAttributes<HTMLInputElement>>(props: T): T {
+  const { type, value, onChange, onBlur, onWheel } = props
+  const [typed, setTyped] = useState<string | null>(null)
+  const typing = useRef(false)
+  const last = useRef(value)
+  useEffect(() => {
+    // Changed by something else than typing, such as a reset of the form.
+    if (last.current !== value && !typing.current) setTyped(null)
+    last.current = value
+    typing.current = false
+  })
+  if (type !== 'number' || value === undefined) return props
+  return {
+    ...props,
+    value: typed ?? (Number.isNaN(value) ? '' : String(value ?? '')),
+    onChange: e => { typing.current = true; setTyped(e.target.value); onChange?.(e) },
+    onBlur: e => { setTyped(null); onBlur?.(e) },
+    // Scrolling the page with the mouse over the field must not change the number.
+    onWheel: e => { e.currentTarget.blur(); onWheel?.(e) },
+  }
+}
+
+/**
  * Input — text field. Inside <Field> it picks up id / aria wiring automatically.
  *
  *   <Input placeholder="name@company.com" type="email" />
@@ -43,34 +82,49 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
   { size = 'md', icon: Icon, startAdornment, endAdornment, wrapperClassName, className, ...props },
   ref,
 ) {
-  const { isInvalid, controlProps } = useFieldControlProps(props)
+  const { isInvalid, controlProps } = useFieldControlProps(useTypedNumber(props))
   const hasStart = !!Icon || startAdornment !== undefined
   const hasEnd = endAdornment !== undefined
+  const alone = !hasStart && !hasEnd
+  const { outer, inner } = splitClasses(alone ? cn(className, wrapperClassName) : className)
+  // Icon and adornments stand on the sides of the control's own direction: "+20" stays left of a phone number in Arabic too.
+  const sides = props.dir === 'ltr' ? ['left-0 pl-3.5', 'right-0 pr-3'] : props.dir === 'rtl' ? ['right-0 pr-3.5', 'left-0 pl-3'] : ['start-0 ps-3.5', 'end-0 pe-3']
+  const sideDir = props.dir === 'ltr' || props.dir === 'rtl' ? props.dir : undefined
+  // A long prefix ("/portal/") needs more room than the usual one.
+  const startRef = useRef<HTMLSpanElement>(null)
+  const [room, setRoom] = useState(0)
+  useEffect(() => {
+    const w = startAdornment !== undefined && startRef.current ? startRef.current.offsetWidth + 8 : 0
+    setRoom(w > 40 ? w : 0)
+  }, [startAdornment, Icon])
   const input = (
     <input
       ref={ref}
       className={cn(
-        controlBase,
+        controlBase, readOnly,
+        !(alone && /(^| )w-/.test(outer)) && 'w-full',
         isInvalid ? badBorder : okBorder,
         inputSizes[size],
         hasStart && (Icon && startAdornment ? 'ps-[4.5rem]' : 'ps-10'),
         hasEnd && 'pe-12',
-        className,
+        inner,
+        alone && outer,
       )}
       {...controlProps}
+      style={room ? { ...props.style, paddingInlineStart: room } : props.style}
     />
   )
-  if (!hasStart && !hasEnd) return input
+  if (alone) return input
   return (
-    <div className={cn('relative', wrapperClassName)}>
+    <div className={cn('relative', outer, wrapperClassName)}>
       {hasStart && (
-        <span className="pointer-events-none absolute inset-y-0 start-0 flex items-center gap-1.5 ps-3.5 text-muted">
+        <span ref={startRef} dir={sideDir} className={cn('pointer-events-none absolute inset-y-0 flex items-center gap-1.5 text-muted', sides[0])}>
           {Icon && <Icon className="h-[18px] w-[18px]" aria-hidden="true" />}
           {startAdornment !== undefined && <span className="text-sm">{startAdornment}</span>}
         </span>
       )}
       {input}
-      {hasEnd && <span className="absolute inset-y-0 end-0 flex items-center pe-3 text-sm text-muted">{endAdornment}</span>}
+      {hasEnd && <span className={cn('absolute inset-y-0 flex items-center text-sm text-muted', sides[1])}>{endAdornment}</span>}
     </div>
   )
 })
@@ -86,12 +140,13 @@ export interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextArea
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function Textarea({ className, showCount, rows = 4, ...props }, ref) {
   const { isInvalid, controlProps } = useFieldControlProps(props)
   const len = typeof controlProps.value === 'string' ? controlProps.value.length : undefined
+  const { outer, inner } = splitClasses(className)
   return (
-    <div className="relative">
+    <div className={cn('relative', outer)}>
       <textarea
         ref={ref}
         rows={rows}
-        className={cn(controlBase, isInvalid ? badBorder : okBorder, 'min-h-[88px] resize-y px-3.5 py-3 text-sm leading-relaxed', className)}
+        className={cn(controlBase, readOnly, 'w-full', isInvalid ? badBorder : okBorder, 'min-h-[88px] resize-y px-3.5 py-3 text-sm leading-relaxed', inner)}
         {...controlProps}
       />
       {showCount && props.maxLength && len !== undefined && (
@@ -125,11 +180,12 @@ export interface SelectProps extends Omit<React.SelectHTMLAttributes<HTMLSelectE
  */
 export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select({ size = 'md', options, placeholder, className, children, ...props }, ref) {
   const { isInvalid, controlProps } = useFieldControlProps(props)
+  const { outer, inner } = splitClasses(className)
   return (
-    <div className="relative">
+    <div className={cn('relative', outer)}>
       <select
         ref={ref}
-        className={cn(controlBase, isInvalid ? badBorder : okBorder, inputSizes[size], 'cursor-pointer appearance-none pe-10', className)}
+        className={cn(controlBase, 'w-full', isInvalid ? badBorder : okBorder, inputSizes[size], 'cursor-pointer appearance-none pe-10', inner)}
         {...controlProps}
       >
         {placeholder && <option value="" disabled>{placeholder}</option>}

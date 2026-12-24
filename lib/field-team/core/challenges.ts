@@ -15,8 +15,8 @@ export const METRIC_DEFS: Record<Metric, MetricDef> = {
 }
 export const isMetric = (v: unknown): v is Metric => typeof v === 'string' && (METRICS as readonly string[]).includes(v)
 
-/** One data point for one member (a won deal, a reply, a survey answer…). */
-export interface Sample { member: string; value: number }
+/** One data point for one member (a won deal, a survey answer…), or `n` of them with the sum of their values. */
+export interface Sample { member: string; value: number; n?: number }
 
 export interface Score { score: number | null; n: number; sum: number }
 
@@ -28,8 +28,8 @@ export function aggregate(metric: Metric, samples: Sample[], members: string[]):
   for (const s of samples) {
     const a = acc.get(s.member)
     if (!a || !Number.isFinite(s.value)) continue
-    a.n += 1
-    a.sum += def.agg === 'count' ? 1 : s.value
+    a.n += s.n ?? 1
+    a.sum += def.agg === 'count' ? s.n ?? 1 : s.value
   }
   const out = new Map<string, Score>()
   for (const [m, a] of acc) {
@@ -83,7 +83,7 @@ export function standings(metric: Metric, samples: Sample[], opts: { members: st
     const teams = (opts.teams || []).filter(t => t.name && t.members.length)
     rows = teams.map(t => {
       const set = new Set(t.members)
-      const s = aggregate(metric, samples.filter(x => set.has(x.member)).map(x => ({ member: '_', value: x.value })), ['_']).get('_')!
+      const s = aggregate(metric, samples.filter(x => set.has(x.member)).map(x => ({ ...x, member: '_' })), ['_']).get('_')!
       const q = qualifies(def, s)
       return { key: `team:${t.name}`, member_id: null, team: t.name, members: t.members, score: s.score, samples: s.n, qualified: q, target_hit: targetHit(def, s.score, opts.target, q), progress: progress(def, s.score, opts.target) }
     })
@@ -154,6 +154,17 @@ export function phaseOf(c: { starts_at: string; ends_at: string; status: string 
   return 'live'
 }
 
+/** The first team name used twice (they could not be told apart), or null. */
+export function doubleTeamName(raw: unknown): string | null {
+  const seen = new Set<string>()
+  for (const t of Array.isArray(raw) ? raw : []) {
+    const name = typeof (t as TeamDef)?.name === 'string' ? (t as TeamDef).name.trim().slice(0, 60) : ''
+    if (name && seen.has(name.toLowerCase())) return name
+    seen.add(name.toLowerCase())
+  }
+  return null
+}
+
 /** Clean teams from a request body: names unique, members from `allowed`, a member in one team only. */
 export function sanitizeTeams(raw: unknown, allowed: Set<string>): TeamDef[] {
   if (!Array.isArray(raw)) return []
@@ -183,32 +194,4 @@ export function sanitizePrizes(raw: unknown): Prize[] {
     out.push({ rank, text })
   }
   return out.sort((a, b) => a.rank - b.rank)
-}
-
-// ── Response time ────────────────────────────────────────────────────────────
-
-export interface Msg { contact: string; direction: 'inbound' | 'outbound'; at: string; sentBy: string | null }
-
-/**
- * Minutes between a customer's first unanswered message and the first human
- * reply after it, per conversation (messages sorted by contact then time).
- * Replies without a sender (bots, campaigns, automations) do not count and do
- * not close the wait. Gaps above `capMin` (overnight, weekends) are capped.
- */
-export function replyTimes(msgs: Msg[], capMin = 24 * 60): Sample[] {
-  const out: Sample[] = []
-  const byContact = new Map<string, Msg[]>()
-  for (const m of msgs) { const l = byContact.get(m.contact); if (l) l.push(m); else byContact.set(m.contact, [m]) }
-  for (const list of byContact.values()) {
-    list.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
-    let waitingSince: number | null = null
-    for (const m of list) {
-      if (m.direction === 'inbound') { if (waitingSince === null) waitingSince = Date.parse(m.at); continue }
-      if (!m.sentBy || waitingSince === null) continue
-      const min = Math.max(0, (Date.parse(m.at) - waitingSince) / 60_000)
-      out.push({ member: m.sentBy, value: Math.min(min, capMin) })
-      waitingSince = null
-    }
-  }
-  return out
 }

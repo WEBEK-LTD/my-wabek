@@ -1,7 +1,7 @@
 // Warranties & maintenance — shared types, badges and form modals (#80).
 import { useEffect, useState } from 'react'
-import { useQuery } from 'react-query'
 import axios from 'axios'
+import { useQuery } from 'react-query'
 import { MagnifyingGlassIcon, ShieldCheckIcon, UserIcon, WrenchScrewdriverIcon, QrCodeIcon } from '@heroicons/react/24/outline'
 import { Avatar, Badge, Button, Checkbox, Field, Input, Modal, Select, Switch, Textarea, Tabs, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
@@ -10,6 +10,7 @@ import commonA from '@/locales/dashboard/common-a'
 import { addDays, daysBetween, expiryFromMonths, type MaintenanceState, type WarrantyState } from '@/lib/crm-support/warranty-dates'
 import type { Tone } from '@/components/ui/utils'
 import { contactLabel, phoneText } from '@/lib/channels/phone-display'
+import { useCustomerSearch } from '../useCustomerSearch'
 
 export interface ContactRef { id: string; name: string | null; phone: string }
 export interface Warranty {
@@ -24,6 +25,9 @@ export interface Warranty {
   source: 'dashboard' | 'qr' | 'api'
   remind_days_before: number
   reminder_sent_at: string | null
+  reminder_error?: string | null
+  /** Empty after a failure: it is not tried again by itself. */
+  reminder_retry_at?: string | null
   notes: string | null
   state: WarrantyState
   contacts?: ContactRef | ContactRef[] | null
@@ -38,6 +42,9 @@ export interface MaintenancePlan {
   last_done_on: string | null
   ends_on: string | null
   remind_days_before: number
+  reminder_sent_for?: string | null
+  reminder_error?: string | null
+  reminder_retry_at?: string | null
   is_active: boolean
   notes: string | null
   state: MaintenanceState
@@ -50,6 +57,10 @@ export interface RegPage {
   product_name: string
   warranty_months: number
   ask_serial: boolean
+  /** 'validated': only the printed serials register, so the page always asks for one. */
+  serial_mode?: string
+  /** Printed labels that open this page. */
+  labels: number
   welcome_message: string | null
   instance_id: string | null
   tag: string | null
@@ -91,11 +102,7 @@ export function useCoverageText() {
 export function ContactPicker({ value, onChange }: { value: ContactRef | null; onChange: (c: ContactRef | null) => void }) {
   const { t } = useT(messages)
   const [q, setQ] = useState('')
-  const [debounced, setDebounced] = useState('')
-  useEffect(() => { const h = setTimeout(() => setDebounced(q.trim()), 250); return () => clearTimeout(h) }, [q])
-  const { data, isFetching } = useQuery(['crm-contact-search', debounced],
-    () => axios.get('/api/contacts', { params: { search: debounced, limit: 8 } }).then(r => r.data as { contacts: ContactRef[] }),
-    { enabled: !value && debounced.length >= 1, keepPreviousData: true, retry: false })
+  const { active, hits, isFetching, problem } = useCustomerSearch(value ? '' : q, 1)
 
   if (value) {
     return (
@@ -109,15 +116,16 @@ export function ContactPicker({ value, onChange }: { value: ContactRef | null; o
       </div>
     )
   }
-  const list = data?.contacts || []
   return (
     <div className="flex flex-col gap-1.5">
       <Input icon={MagnifyingGlassIcon} value={q} placeholder={t('f_contact_ph')} onChange={e => setQ(e.target.value)} autoFocus aria-label={t('f_contact')} />
-      {debounced && (
+      {active && (
         <ul className="max-h-52 overflow-y-auto rounded-btn border border-line bg-surface" role="listbox" aria-label={t('f_contact')}>
-          {list.length === 0 && !isFetching ? (
+          {problem ? (
+            <li className="px-3 py-3 text-sm text-danger" role="alert">{problem}</li>
+          ) : hits.length === 0 && !isFetching ? (
             <li className="px-3 py-3 text-sm text-muted">{t('f_contact_none')}</li>
-          ) : list.map(c => (
+          ) : hits.map(c => (
             <li key={c.id}>
               <button type="button" role="option" aria-selected={false} onClick={() => onChange({ id: c.id, name: c.name, phone: c.phone })}
                 className="flex w-full items-center gap-3 px-3 py-2 text-start transition hover:bg-surface-2">
@@ -276,8 +284,8 @@ export function maintenanceBody(v: MaintenanceFormValue) {
   }
 }
 
-export function MaintenanceFormModal({ open, initial, fixedContact, warranties, today, saving, onClose, onSave }: {
-  open: boolean; initial?: MaintenancePlan | null; fixedContact?: ContactRef | null; warranties?: Warranty[]; today: string; saving: boolean
+export function MaintenanceFormModal({ open, initial, fixedContact, today, saving, onClose, onSave }: {
+  open: boolean; initial?: MaintenancePlan | null; fixedContact?: ContactRef | null; today: string; saving: boolean
   onClose: () => void; onSave: (v: MaintenanceFormValue) => void
 }) {
   const { t, fmtNumber } = useT(messages)
@@ -297,7 +305,10 @@ export function MaintenanceFormModal({ open, initial, fixedContact, warranties, 
   useEffect(() => { if (open) setV(make()) }, [open, initial?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const set = <K extends keyof MaintenanceFormValue>(k: K, val: MaintenanceFormValue[K]) => setV(s => ({ ...s, [k]: val }))
   const valid = !!v.contact && !!v.title.trim() && !!v.next_due_on
-  const linkable = (warranties || []).filter(w => !v.contact || w.contact_id === v.contact.id)
+  const contactId = v.contact?.id
+  const { data: linkable = [] } = useQuery(['crm-warranties', contactId], () => axios.get('/api/crm/warranties', { params: { contact_id: contactId } }).then(r => r.data), {
+    enabled: open && !!contactId, retry: false, select: (d: { warranties: Warranty[] }) => d.warranties,
+  })
 
   return (
     <Modal open={open} onClose={onClose} icon={WrenchScrewdriverIcon} size="lg" title={initial ? t('edit_plan') : t('new_plan')}
@@ -308,7 +319,7 @@ export function MaintenanceFormModal({ open, initial, fixedContact, warranties, 
       <form className="grid gap-4 sm:grid-cols-2" onSubmit={e => { e.preventDefault(); if (valid) onSave(v) }}>
         {!fixedContact && (
           <div className="sm:col-span-2">
-            <Field label={t('f_contact')} required><ContactPicker value={v.contact} onChange={c => set('contact', c)} /></Field>
+            <Field label={t('f_contact')} required><ContactPicker value={v.contact} onChange={c => setV(s => ({ ...s, contact: c, warranty_id: '' }))} /></Field>
           </div>
         )}
         <div className="sm:col-span-2">
@@ -376,6 +387,7 @@ export function PageFormModal({ open, initial, instances, baseUrl, saving, slugE
   useEffect(() => { if (open) { setV(make()); setSlugTouched(!!initial) } }, [open, initial?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const set = <K extends keyof PageFormValue>(k: K, val: PageFormValue[K]) => setV(s => ({ ...s, [k]: val }))
   const autoSlug = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60)
+  const validated = initial?.serial_mode === 'validated'
   const slugOk = /^[a-z0-9](?:[a-z0-9-]{1,58}[a-z0-9])$/.test(v.slug)
   const valid = slugOk && !!v.title.trim() && !!v.product_name.trim()
 
@@ -394,7 +406,7 @@ export function PageFormModal({ open, initial, instances, baseUrl, saving, slugE
           <Input value={v.title} maxLength={120} placeholder={t('f_page_title_ph')} onChange={e => set('title', e.target.value)} dir="auto" />
         </Field>
         <div className="sm:col-span-2">
-          <Field label={t('f_slug')} hint={t('f_slug_hint')} error={slugError || (v.slug && !slugOk ? t('f_slug_hint') : undefined)} required>
+          <Field label={t('f_slug')} hint={initial && v.slug !== initial.slug ? t('f_slug_old') : t('f_slug_hint')} error={slugError || (v.slug && !slugOk ? t('f_slug_hint') : undefined)} required>
             <div dir="ltr">
               <Input value={v.slug} maxLength={60} className="font-mono" startAdornment={<span className="whitespace-nowrap text-xs text-muted">{baseUrl.replace(/^https?:\/\//, '')}</span>}
                 onChange={e => { setSlugTouched(true); set('slug', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '')) }} />
@@ -422,7 +434,7 @@ export function PageFormModal({ open, initial, instances, baseUrl, saving, slugE
           </div>
         )}
         <div className="flex flex-col gap-3 sm:col-span-2">
-          <Switch checked={v.ask_serial} onChange={c => set('ask_serial', c)} label={t('f_ask_serial')} />
+          <Switch checked={v.ask_serial || validated} disabled={validated} onChange={c => set('ask_serial', c)} label={t('f_ask_serial')} description={validated ? t('f_ask_serial_on') : undefined} />
           {initial && <Switch checked={v.is_active} onChange={c => set('is_active', c)} label={t('f_page_active')} />}
         </div>
       </form>

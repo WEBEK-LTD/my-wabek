@@ -17,7 +17,9 @@ export function formatDate(value: string | number | Date | null | undefined, opt
 
 /** "7 Nov" — short day label for chart axes. */
 export function formatDay(value: string | Date, locale?: string): string {
-  return formatDate(value, { day: 'numeric', month: 'short' }, locale)
+  // A plain day is that day everywhere: `new Date('2026-12-22')` is midnight in London, the 21st in New York.
+  const at = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00` : value
+  return formatDate(at, { day: 'numeric', month: 'short' }, locale)
 }
 
 export function formatDateTime(value: string | Date | null | undefined, locale?: string): string {

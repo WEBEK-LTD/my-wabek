@@ -2,6 +2,7 @@
 // tokens, List-Unsubscribe headers, monthly cap math, provider event parsing
 // (SendGrid / Mailgun / Amazon SES via SNS) and SNS signature strings.
 import { createHmac, createVerify, timingSafeEqual } from 'crypto'
+import { cleanAudienceLimit, type AudienceLimit } from '../governance/scope-logic'
 
 // ── Signed tokens (unsubscribe / open / click) ───────────────────────────────
 // `<base64url(json)>.<base64url(HMAC-SHA256(key, body))[0..16 bytes]>`
@@ -86,7 +87,7 @@ export function batchSize(remaining: number, perRun: number): number {
 
 // ── One email outside a campaign (CRM journeys) ─────────────────────────────
 
-export type SingleSendBlock = 'plan_feature' | 'not_configured' | 'invalid_email' | 'empty' | 'suppressed' | 'limit'
+export type SingleSendBlock = 'account_suspended' | 'plan_feature' | 'not_configured' | 'invalid_email' | 'empty' | 'suppressed' | 'limit'
 
 /**
  * Why one marketing email outside a campaign may not go out (null = send).
@@ -309,18 +310,21 @@ export interface AudienceSpec {
   tag_operator?: 'any' | 'all'
   stages?: string[]
   rfm?: string[]
+  limit?: AudienceLimit
 }
 
 export function cleanAudience(raw: unknown, allowedStages: readonly string[], allowedRfm: readonly string[]): AudienceSpec {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const type = (AUDIENCE_TYPES as readonly string[]).includes(String(r.type)) ? r.type as AudienceType : 'all'
   const list = (v: unknown, max: number) => (Array.isArray(v) ? Array.from(new Set(v.filter(x => typeof x === 'string' && x.trim()).map(x => String(x).trim().slice(0, 100)))).slice(0, max) : [])
+  const limit = cleanAudienceLimit(r.limit)
+  const kept = limit ? { limit } : {}
   switch (type) {
-    case 'segment': return { type, segment_id: uuidOr(r.segment_id) || undefined }
-    case 'tags': return { type, tags: list(r.tags, 20), tag_operator: r.tag_operator === 'all' ? 'all' : 'any' }
-    case 'lifecycle': return { type, stages: list(r.stages, 10).filter(s => allowedStages.includes(s)) }
-    case 'rfm': return { type, rfm: list(r.rfm, 10).filter(s => allowedRfm.includes(s)) }
-    default: return { type: 'all' }
+    case 'segment': return { type, segment_id: uuidOr(r.segment_id) || undefined, ...kept }
+    case 'tags': return { type, tags: list(r.tags, 20), tag_operator: r.tag_operator === 'all' ? 'all' : 'any', ...kept }
+    case 'lifecycle': return { type, stages: list(r.stages, 10).filter(s => allowedStages.includes(s)), ...kept }
+    case 'rfm': return { type, rfm: list(r.rfm, 10).filter(s => allowedRfm.includes(s)), ...kept }
+    default: return { type: 'all', ...kept }
   }
 }
 
@@ -334,3 +338,15 @@ export function audienceComplete(a: AudienceSpec): boolean {
     default: return true
   }
 }
+
+// ── Why a campaign stopped, how long it takes ───────────────────────────────
+
+/** The provider refuses the account itself: every further email would fail too. */
+export const REFUSED = new Set(['provider_auth', 'smtp_auth', 'not_configured', 'domain_not_verified'])
+/** Nobody's address is at fault: the same emails go out later. */
+export const WAIT = new Set(['provider_rate_limit', 'provider_quota', 'provider_unreachable', 'provider_unavailable'])
+/** Reasons after which the owner can put something right and go on. */
+export const RESUMABLE = new Set([...Array.from(REFUSED), ...Array.from(WAIT), 'plan_feature', 'account_suspended', 'start_failed'])
+
+/** Minutes for `n` emails: a mailbox (SMTP) takes about 100 a minute, a sending service about 400. */
+export const sendingMinutes = (provider: string | null | undefined, n: number) => Math.max(1, Math.ceil(n / (provider === 'smtp' ? 100 : 400)))

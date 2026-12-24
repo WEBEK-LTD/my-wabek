@@ -6,13 +6,13 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { handleCors, rateLimitAsync, rateLimitByKey } from '@/lib/middleware'
 import {
-  authenticateApiKey, apiKeyHasPermission, apiPlanAllowed, apiAuthMemberCan, MEMBER_FORBIDDEN_ERROR, PLAN_NO_API_ERROR, permissionDeniedError,
+  authenticateApiKey, apiKeyHasPermission, apiPlanAllowed, apiAuthMemberCan, MEMBER_FORBIDDEN_ERROR, PLAN_NO_API_ERROR, permissionDeniedError, type ApiKeyAuth,
 } from '@/lib/api-key-auth'
 import { planAccess, type Access, type DB } from './server'
 
 const ipLimiter = rateLimitAsync({ maxRequests: 300, windowMs: 60_000 })
 
-export async function v1Auth(req: NextApiRequest, res: NextApiResponse): Promise<{ db: DB; userId: string; access: Access } | null> {
+export async function v1Auth(req: NextApiRequest, res: NextApiResponse): Promise<{ db: DB; auth: ApiKeyAuth; userId: string; access: Access } | null> {
   if (handleCors(req, res)) return null
   if (!(await ipLimiter(req, res))) return null
   const auth = await authenticateApiKey(req, { allowJwt: true, route: '/api/v1/appointments' })
@@ -25,5 +25,5 @@ export async function v1Auth(req: NextApiRequest, res: NextApiResponse): Promise
   if (!(await apiAuthMemberCan(auth, 'appointments', String(req.method || 'GET')))) { res.status(403).json(MEMBER_FORBIDDEN_ERROR); return null }
   const access = await planAccess(auth.userId).catch(() => null)
   if (!access?.appointments) { res.status(403).json({ error: 'Your plan does not include appointments', code: 'plan_feature', feature: 'allow_appointments', upgrade_required: true }); return null }
-  return { db: supabaseAdmin(), userId: auth.userId, access }
+  return { db: supabaseAdmin(), auth, userId: auth.userId, access }
 }

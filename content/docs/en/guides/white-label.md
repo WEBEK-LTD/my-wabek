@@ -21,8 +21,10 @@ Open **White Label** and fill in **Brand Identity**:
 | Brand Name | The name shown instead of WABEK |
 | Logo URL | An `https://` link to your logo |
 | Primary Color | Main color for buttons and accents |
-| Background Color | Background color |
+| Background Color | Background color (light colours only are applied) |
 | Favicon URL | An `https://` link to the browser icon |
+
+Write a colour as 3 or 6 hex digits, with or without `#` (`#00D46A`, `0D6`).
 
 ## Custom domain
 

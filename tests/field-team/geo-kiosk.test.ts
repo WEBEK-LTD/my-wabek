@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { addressFromFields, normalizeAddress, orderAddress, parseResponse, queryKey, requestUrl, sharedLocation } from '@/lib/field-team/core/geocode'
-import { isExitPin, isPairCode, kioskPhone, pairCode, pruneQueue, retryDelay, sanitizeKioskSettings, sanitizeModes } from '@/lib/field-team/core/kiosk'
+import { readPoint } from '@/lib/field-team/core/route'
+import { isExitPin, isPairCode, kioskPhone, kioskSettingsProblem, pairCode, pruneQueue, retryDelay, sanitizeKioskSettings, sanitizeModes } from '@/lib/field-team/core/kiosk'
 
 test('addresses are normalised and junk rejected', () => {
   assert.equal(normalizeAddress('  12  King Fahd Rd,\n Riyadh '), '12 King Fahd Rd, Riyadh')
@@ -62,6 +63,14 @@ test('pair codes, PINs and phones', () => {
   assert.equal(kioskPhone('٠٥٠١٢٣٤٥٦٧', '966'), '966501234567')
   assert.equal(kioskPhone('0501234567'), null)
   assert.equal(kioskPhone('123'), null)
+  // A local number without its 0; a full number without "+"; another country.
+  assert.equal(kioskPhone('501234567', '966'), '966501234567')
+  assert.equal(kioskPhone('1001234567', '20'), '201001234567')
+  assert.equal(kioskPhone('966501234567', '966'), '966501234567')
+  assert.equal(kioskPhone('201001234567', '966'), '201001234567')
+  assert.equal(kioskPhone('+971501234567', '966'), '971501234567')
+  assert.equal(kioskPhone('11987654321', '55'), '5511987654321')
+  assert.equal(kioskPhone('501234567'), '501234567')
 })
 
 test('offline queue pruning and back-off', () => {
@@ -79,4 +88,17 @@ test('offline queue pruning and back-off', () => {
   assert.equal(retryDelay(0), 5000)
   assert.equal(retryDelay(3), 40000)
   assert.equal(retryDelay(50), 300000)
+})
+
+test('typed coordinates: decimal comma and Arabic digits are read, half a point is refused', () => {
+  assert.deepEqual(readPoint('24,7136', ' 46.67 '), { lat: 24.7136, lng: 46.67 })
+  assert.deepEqual(readPoint('٢٤٫٧', '٤٦٫٦'), { lat: 24.7, lng: 46.6 })
+  for (const [a, b] of [['24.7', ''], [null, null], ['200', '10'], ['24.7136, 46.6', '1'], [undefined, 5], [0, 0]]) assert.equal(readPoint(a, b), null)
+})
+
+test('tablet settings that cannot be used are named', () => {
+  assert.equal(kioskSettingsProblem({ brand_color: '#12B5BE', logo_url: '', idle_seconds: '60', country_code: '+966', signup_points: 0 }), null)
+  assert.deepEqual(kioskSettingsProblem({ logo_url: 'http://x.com/a.png' }), { field: 'logo_url', code: 'invalid_logo' })
+  assert.equal(kioskSettingsProblem({ brand_color: '#12B' })?.field, 'brand_color')
+  assert.equal(kioskSettingsProblem({ idle_seconds: 5 })?.code, 'invalid_idle')
 })

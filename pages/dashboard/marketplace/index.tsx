@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
-  ArrowTopRightOnSquareIcon, CheckBadgeIcon, CheckCircleIcon, ClockIcon, LifebuoyIcon, LockClosedIcon, PuzzlePieceIcon,
+  ArrowPathIcon, ArrowTopRightOnSquareIcon, CheckBadgeIcon, CheckCircleIcon, ClockIcon, LifebuoyIcon, LockClosedIcon, PuzzlePieceIcon,
   ShieldCheckIcon, Squares2X2Icon, TrashIcon,
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
@@ -17,8 +17,10 @@ import { AppIcon, StarInput, Stars, scopeLabel, useMktCodes, usePrice, type Publ
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/platform-growth/marketplace'
 import { MKT_CATEGORIES, localized } from '@/lib/platform-growth/marketplace/core'
+import { Notice } from '@/components/settings/Shared'
+import { usePaymentReturn } from '@/hooks/usePaymentReturn'
 
-interface Install { id: string; status: 'active' | 'pending_payment'; granted_scopes: string[]; installed_at: string; connected: boolean; webhook_status: number | null; app: PublicApp }
+interface Install { id: string; status: 'active' | 'pending_payment'; granted_scopes: string[]; installed_at: string; connected: boolean; suspended?: boolean; webhook_status: number | null; app: PublicApp }
 interface Review { app_id: string; rating: number; comment: string | null }
 interface Data { apps: PublicApp[]; installs: Install[]; reviews: Review[]; installed_app_ids: string[]; limit: number; used: number }
 
@@ -30,13 +32,21 @@ export default function MarketplacePage() {
   const [q, setQ] = useState('')
   const [category, setCategory] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
-  const { data, isLoading, error, refetch } = useQuery<Data>('mkt-apps', () => axios.get('/api/platform-growth/marketplace/apps').then(r => r.data))
+  const { data, isLoading, isFetching, error, refetch } = useQuery<Data>('mkt-apps', () => axios.get('/api/platform-growth/marketplace/apps').then(r => r.data))
 
-  // Back from a paid checkout.
+  // Back from a paid checkout: the app is active once the payment is confirmed.
+  const [paidId, setPaidId] = useState<string | null>(null)
+  const payment = usePaymentReturn(!!paidId, async () => {
+    const r = await refetch()
+    return !!r.data?.installs.some(i => i.id === paidId && i.status === 'active')
+  })
+  useEffect(() => {
+    if (payment.state === 'done') { toast.success(t('paid_installed')); payment.dismiss() }
+  }, [payment.state]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!router.isReady || !router.query.installed) return
     setTab('installed')
-    refetch()
+    setPaidId(String(router.query.installed))
     router.replace('/dashboard/marketplace', undefined, { shallow: true })
   }, [router.isReady, router.query.installed]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -57,6 +67,13 @@ export default function MarketplacePage() {
         {error ? <PgLoadState error={error} feature="allow_marketplace" onRetry={() => refetch()} /> : (
           <>
             <ViewOnlyNote show={!canEdit} />
+            {payment.state === 'waiting' && <Notice tone="info" icon={ClockIcon} title={t('confirming_title')}>{t('confirming_body')}</Notice>}
+            {payment.state === 'late' && (
+              <Notice tone="warning" icon={ClockIcon} title={t('confirm_late_title')}
+                action={<Button size="sm" variant="secondary" loading={isFetching} onClick={() => refetch().then(r => { if (r.data?.installs.some(i => i.id === paidId && i.status === 'active')) payment.dismiss() })}>{t('check_again')}</Button>}>
+                {t('confirm_late_body')}
+              </Notice>
+            )}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <Tabs value={tab} onChange={id => setTab(id as 'browse' | 'installed')} variant="segmented"
                 tabs={[{ id: 'browse', label: t('tab_browse'), icon: Squares2X2Icon }, { id: 'installed', label: t('tab_installed'), icon: CheckBadgeIcon, count: activeCount || undefined }]} />
@@ -112,7 +129,7 @@ function AppCard({ app, installed, onOpen }: { app: PublicApp; installed: boolea
         <div className="flex items-start gap-3">
           <AppIcon app={app} />
           <div className="min-w-0 flex-1">
-            <h3 className="truncate text-[15px] font-semibold text-ink">{app.name}</h3>
+            <h3 className="truncate text-[15px] font-semibold text-ink" dir="auto">{app.name}</h3>
             {app.partner_name && <p className="truncate text-xs text-muted">{t('by_partner', { name: app.partner_name })}</p>}
           </div>
           {installed && <Badge tone="success" size="sm" icon={CheckCircleIcon}>{t('installed_badge')}</Badge>}
@@ -137,8 +154,13 @@ function InstalledList({ installs, loading, canEdit, onOpen }: { installs: Insta
   const qc = useQueryClient()
   const [removing, setRemoving] = useState<Install | null>(null)
   const m = useMutation((i: Install) => axios.delete(`/api/platform-growth/marketplace/installs/${i.id}`), {
-    onSuccess: (_r, i) => { toast.success(t('uninstalled_ok', { name: i.app.name })); setRemoving(null); qc.invalidateQueries('mkt-apps') },
+    onSuccess: (_r, i) => { toast.success(t(i.status === 'pending_payment' ? 'purchase_cancelled' : 'uninstalled_ok', { name: i.app.name })); setRemoving(null); qc.invalidateQueries('mkt-apps') },
+    onError: (e: unknown) => { toast.error(pgError(e, codes)); setRemoving(null); qc.invalidateQueries('mkt-apps') },
+  })
+  const reconnect = useMutation((i: Install) => axios.post(`/api/platform-growth/marketplace/installs/${i.id}`), {
+    onSuccess: () => { toast.success(t('reconnect_ok')) },
     onError: (e: unknown) => void toast.error(pgError(e, codes)),
+    onSettled: () => { qc.invalidateQueries('mkt-apps') },
   })
   if (loading) return <div className="flex flex-col gap-3">{[0, 1].map(i => <Skeleton key={i} className="h-28 w-full rounded-card" />)}</div>
   if (!installs?.length) return <EmptyState variant="card" icon={CheckBadgeIcon} title={t('installed_empty_title')} description={t('installed_empty_desc')} />
@@ -154,11 +176,13 @@ function InstalledList({ installs, loading, canEdit, onOpen }: { installs: Insta
                   <button type="button" onClick={() => onOpen(i.app.id)} className="truncate text-[15px] font-semibold text-ink hover:underline">{i.app.name}</button>
                   {i.status === 'pending_payment'
                     ? <Badge tone="warning" size="sm" icon={ClockIcon}>{t('pending_payment')}</Badge>
+                    : i.suspended ? <Badge tone="danger" size="sm" dot>{t('suspended')}</Badge>
                     : i.granted_scopes.length > 0 && (i.connected
                       ? <Badge tone="success" size="sm" dot>{t('connected')}</Badge>
                       : <Badge tone="neutral" size="sm" icon={ClockIcon}>{t('waiting_partner')}</Badge>)}
                 </div>
-                <p className="mt-0.5 text-xs text-muted">{t('installed_on', { date: fmtDate(i.installed_at) })}{i.app.partner_name ? ` · ${t('by_partner', { name: i.app.partner_name })}` : ''}</p>
+                <p className="mt-0.5 text-xs text-muted">{[i.status === 'active' && t('installed_on', { date: fmtDate(i.installed_at) }), i.app.partner_name && t('by_partner', { name: i.app.partner_name })].filter(Boolean).join(' · ')}</p>
+                {i.suspended && <p className="mt-1 text-xs text-muted">{t('suspended_hint')}</p>}
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {i.granted_scopes.length
                     ? i.granted_scopes.map(s => <Badge key={s} tone="neutral" size="sm" icon={LockClosedIcon}>{scopeLabel(t, s)}</Badge>)
@@ -167,13 +191,19 @@ function InstalledList({ installs, loading, canEdit, onOpen }: { installs: Insta
               </div>
             </div>
             {canEdit && (
-              <Button variant="secondary" size="sm" icon={TrashIcon} className="self-start sm:self-center" onClick={() => setRemoving(i)}>{t('uninstall')}</Button>
+              <div className="flex shrink-0 flex-wrap gap-2 self-start sm:self-center">
+                {i.status === 'active' && !i.connected && !i.suspended && i.granted_scopes.length > 0 && (
+                  <Button variant="secondary" size="sm" icon={ArrowPathIcon} loading={reconnect.isLoading && reconnect.variables?.id === i.id} onClick={() => reconnect.mutate(i)}>{t('reconnect')}</Button>
+                )}
+                <Button variant="secondary" size="sm" icon={TrashIcon} onClick={() => setRemoving(i)}>{t(i.status === 'pending_payment' ? 'cancel_purchase' : 'uninstall')}</Button>
+              </div>
             )}
           </div>
         </Card>
       ))}
       <ConfirmDialog open={!!removing} onClose={() => setRemoving(null)} destructive loading={m.isLoading}
-        title={removing ? t('uninstall_title', { name: removing.app.name }) : ''} description={t('uninstall_desc')} confirmLabel={t('uninstall')}
+        title={removing ? t(removing.status === 'pending_payment' ? 'cancel_purchase_title' : 'uninstall_title', { name: removing.app.name }) : ''}
+        description={t(removing?.status === 'pending_payment' ? 'cancel_purchase_desc' : 'uninstall_desc')} confirmLabel={t(removing?.status === 'pending_payment' ? 'cancel_purchase' : 'uninstall')}
         onConfirm={() => { if (removing) m.mutate(removing) }} />
     </div>
   )
@@ -215,7 +245,7 @@ function AppDetail({ app, onClose, canEdit, installed, everInstalled, myReview, 
 
   return (
     <Modal open onClose={onClose} size="lg" sheetOnMobile footer={footer}
-      title={<span className="flex items-center gap-3"><AppIcon app={app} size="sm" /><span className="min-w-0 truncate">{app.name}</span></span>}
+      title={<span className="flex items-center gap-3"><AppIcon app={app} size="sm" /><span className="min-w-0 truncate" dir="auto">{app.name}</span></span>}
       description={app.partner_name ? t('by_partner', { name: app.partner_name }) : undefined}>
       {step === 'consent' ? (
         <div className="flex flex-col gap-4">

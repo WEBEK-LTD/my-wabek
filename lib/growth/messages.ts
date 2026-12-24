@@ -24,6 +24,12 @@ export const DEFAULT_TEXTS = {
     fr: 'Le devis {{number}} a été accepté par {{name}} ({{total}}).',
     tr: '{{number}} numaralı teklif {{name}} tarafından onaylandı ({{total}}).',
   },
+  quote_accept_failed_owner: {
+    en: 'The order could not be created or the deal updated automatically. Open the quote in WABEK to finish it.',
+    ar: 'تعذّر إنشاء الطلب أو تحديث الصفقة تلقائيًا. افتح عرض السعر في WABEK لإكمال ذلك.',
+    fr: 'La création de la commande ou la mise à jour de l’affaire a échoué. Ouvrez le devis dans WABEK pour terminer.',
+    tr: 'Sipariş oluşturulamadı veya fırsat güncellenemedi. Tamamlamak için teklifi WABEK’te açın.',
+  },
   loyalty_balance: {
     en: 'Hello {{name}}, you have {{points}} points.\nReply REWARDS to see what you can get with them.',
     ar: 'مرحبًا {{name}}، رصيدك {{points}} نقطة.\nأرسل «مكافآت» لعرض ما يمكنك الحصول عليه بنقاطك.',
@@ -66,6 +72,12 @@ export const DEFAULT_TEXTS = {
     fr: '{{reward}} nécessite {{cost}} points — vous en avez {{points}}. Plus que {{missing}} !',
     tr: '{{reward}} için {{cost}} puan gerekiyor — {{points}} puanınız var. Sadece {{missing}} puan kaldı!',
   },
+  loyalty_redeem_failed: {
+    en: 'We couldn’t create your code just now. Your points are still there — please try again in a few minutes.',
+    ar: 'تعذّر إنشاء رمزك الآن. نقاطك كما هي، حاول مرة أخرى بعد دقائق.',
+    fr: 'Impossible de créer votre code pour le moment. Vos points sont conservés — réessayez dans quelques minutes.',
+    tr: 'Kodunuz şu anda oluşturulamadı. Puanlarınız duruyor — lütfen birkaç dakika sonra tekrar deneyin.',
+  },
   loyalty_bad_choice: {
     en: 'Please send a reward number from the list. Reply REWARDS to see it again.',
     ar: 'يُرجى إرسال رقم مكافأة من القائمة. أرسل «مكافآت» لعرضها مرة أخرى.',
@@ -100,6 +112,8 @@ export const DEFAULT_TEXTS = {
     fr: 'Bienvenue chez {{company}}, {{name}} ! {{referrer}} vous a invité.{{bonus}}',
     tr: '{{company}}’e hoş geldiniz {{name}}! Sizi {{referrer}} davet etti.{{bonus}}',
   },
+  /** In place of the name of somebody without one. */
+  referral_a_friend: { en: 'A friend', ar: 'صديقك', fr: 'Un ami', tr: 'bir arkadaşınız' },
   referral_friend_bonus: {
     en: ' You received {{points}} welcome points.',
     ar: ' حصلت على {{points}} نقطة ترحيبية.',

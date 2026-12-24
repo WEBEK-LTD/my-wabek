@@ -12,6 +12,7 @@ import type { InsightRun } from '@/lib/insights/compute'
 import type { RfmSegment } from '@/lib/insights/core'
 import { CustomersTab } from './CustomersTab'
 import { SegmentBadge, insErrorText, useInsT, useMoney } from './shared'
+import { apiError } from '@/components/settings/Shared'
 
 const ORDER: RfmSegment[] = ['champions', 'loyal', 'potential_loyalists', 'new_customers', 'promising', 'need_attention', 'about_to_sleep', 'at_risk', 'cant_lose', 'hibernating', 'lost']
 
@@ -29,7 +30,8 @@ export function SegmentsTab({ run, canEdit, churn }: { run: InsightRun; canEdit:
     }).then(() => name)
   }, {
     onSuccess: name => { toast.success(t('audience_created', { name })); qc.invalidateQueries('segments') },
-    onError: (e: unknown) => { toast.error(insErrorText(e, t)) },
+    onError: (e: unknown) => { const full = (e as { response?: { data?: { code?: string } } })?.response?.data?.code === 'PLAN_LIMIT'
+      toast.error(full ? apiError(e) : insErrorText(e, t)) },
   })
   return (
     <div className="space-y-6">

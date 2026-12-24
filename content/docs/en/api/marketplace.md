@@ -15,7 +15,7 @@ GET  /api/v1/marketplace/installation
 
 Approved WABEK partners publish apps in the **Apps marketplace** (Dashboard → Integrations → Apps marketplace → Publish an app). After the WABEK team reviews and approves an app, accounts can install it. This page describes what your server receives when an account installs or removes your app, and how it gets the account's API key.
 
-> **Note:** an app never sees the account owner's password or their other API keys. Each installation gets **its own API key limited to the permissions in your manifest**, and that key stops working as soon as the account uninstalls the app.
+> **Note:** an app never sees the account owner's password or their other API keys. Each installation gets **its own API key limited to the permissions in your manifest**, and that key, with every webhook registered with it, stops working as soon as the account uninstalls the app.
 
 ## Manifest
 
@@ -44,7 +44,7 @@ The manifest describes your app. You edit it with the form or as JSON on the pub
 | `category` | `ecommerce`, `crm`, `marketing`, `support`, `productivity`, `analytics`, `payments`, `other` |
 | `tagline`, `description` | Per language (`en`, `ar`, `fr`, `tr`); English is required, other languages fall back to English |
 | `pricing` | `{ "model": "free" }` or `{ "model": "one_time", "amount": 19, "currency": "USD" }` — the account pays WABEK at install; your share is paid out manually |
-| `scopes` | Subset of `send`, `contacts:read`, `contacts:write`, `otp`, `crm:read`, `crm:write` (the same permissions as API keys). Ask only for what you use |
+| `scopes` | Subset of `send`, `contacts:read`, `contacts:write`, `otp`, `crm:read`, `crm:write`, `hooks` (the same permissions as API keys). Ask only for what you use |
 | `install_webhook_url` | HTTPS only, public host |
 | `privacy_url` | HTTPS; required when the app asks for any scope |
 
@@ -77,7 +77,9 @@ WABEK sends `POST` requests with a JSON body to `install_webhook_url`:
 }
 ```
 
-**Answer `app.installed` with a `2xx` status within 8 seconds.** Otherwise the installation is cancelled and the account sees an error. Redirects are not followed.
+**Answer `app.installed` with a `2xx` status within 8 seconds.** Otherwise the installation of a free app is cancelled and the account sees an error. Redirects are not followed.
+
+A paid app is kept, because the account has already paid. As long as your server has not exchanged a token, WABEK sends `app.installed` again: after about 1, 2, 4 … hours (at most once a day, 10 times), and when the account clicks **Reconnect**. The repeated event has **the same `install_id` and a new `install_token`**; older tokens stop working. Treat it as the same installation.
 
 ### Verify the signature
 
@@ -124,8 +126,13 @@ Store `api_key` securely and use it like any WABEK API key (`X-API-Key` header) 
 | Status | `code` | Meaning |
 |---|---|---|
 | `400` | `invalid_token` | Unknown token, already used, or the app was uninstalled |
-| `400` | `token_expired` | More than 10 minutes passed — the account must reinstall |
+| `400` | `token_expired` | More than 10 minutes passed. Wait for the next `app.installed` with a new token, or ask the account to click **Reconnect** |
+| `403` | `app_suspended` | Your app is suspended |
 | `429` | — | Too many requests (30 per minute per IP) |
+
+## Suspension
+
+When the WABEK team suspends an app, its API keys are refused (`401`) on every account and the webhooks it registered wait. Nothing is deleted: the same keys work again when the app is approved. Events of webhooks that wait longer than 3 days are dropped.
 
 ## Read the installation
 

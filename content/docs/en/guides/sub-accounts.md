@@ -29,7 +29,7 @@ A sub-account is a separate WABEK account, with its own dashboard and sign-in, t
 |---|---|
 | Full Name | The client's or branch's name |
 | Email | Sign-in email (must not already be registered) |
-| Password | At least 8 characters |
+| Password | At least 8 characters, with letters and numbers |
 | Max Instances | Allocated numbers (default 1) |
 | Max Contacts | Allocated contacts (`-1` for unlimited) |
 | Max Messages/Month | Allocated monthly messages (default 1,000) |

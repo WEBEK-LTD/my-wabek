@@ -9,7 +9,7 @@ import { LoadError } from '@/components/analytics/LoadError'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/voice-video/video'
 import common from '@/locales/dashboard/voice-video/common'
-import { OVERVIEW_KEY, useVvErrorText } from '../shared'
+import { errorField, OVERVIEW_KEY, useVvErrorText } from '../shared'
 import type { VideoTemplate } from './types'
 
 function TestVideoModal({ template, onClose }: { template: VideoTemplate | null; onClose: () => void }) {
@@ -20,17 +20,19 @@ function TestVideoModal({ template, onClose }: { template: VideoTemplate | null;
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [send, setSend] = useState(true)
+  const [bad, setBad] = useState<string | null>(null)
   useEffect(() => { if (template) { setName(''); setPhone(''); setSend(true) } }, [template])
+  useEffect(() => { setBad(null) }, [template, name, phone])
   const make = useMutation(() => axios.post('/api/ai-videos/videos', { template_id: template?.id, name: name.trim(), phone: phone.trim() || undefined, send: !!phone.trim() && send }), {
     onSuccess: () => { toast.success(t('tv_created')); qc.invalidateQueries('ai-videos'); qc.invalidateQueries(OVERVIEW_KEY); onClose() },
-    onError: (e: unknown) => { toast.error(err(e)) },
+    onError: (e: unknown) => { setBad(errorField(e)); toast.error(err(e)) },
   })
   return (
     <Modal open={!!template} onClose={onClose} icon={BeakerIcon} title={t('tv_title')} description={`${template?.name || ''} · ${t('tv_desc')}`}
       footer={<><Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button><Button disabled={!name.trim()} loading={make.isLoading} onClick={() => make.mutate()}>{t('tv_create')}</Button></>}>
       <div className="flex flex-col gap-4">
-        <Field label={t('tv_name')} required><Input value={name} onChange={e => setName(e.target.value)} maxLength={80} dir="auto" /></Field>
-        <Field label={t('tv_phone')}><Input value={phone} onChange={e => setPhone(e.target.value)} dir="ltr" inputMode="tel" placeholder="+971 50 123 4567" /></Field>
+        <Field label={t('tv_name')} error={bad === 'name' ? tc('err_invalid_field') : undefined} required><Input value={name} onChange={e => setName(e.target.value)} maxLength={80} dir="auto" /></Field>
+        <Field label={t('tv_phone')} error={bad === 'phone' ? t('bad_phone') : undefined}><Input value={phone} onChange={e => setPhone(e.target.value)} dir="ltr" inputMode="tel" placeholder="+971 50 123 4567" /></Field>
         {phone.trim() && <Switch checked={send} onChange={setSend} label={t('tv_send')} />}
       </div>
     </Modal>

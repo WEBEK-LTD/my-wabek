@@ -1,3 +1,4 @@
+import { isCurrencyCode } from '@/lib/currencies'
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { resolveProvider } from '@/lib/wa-smart-send'
 import { allow, check, getSettings, isManager, isUuid, requireReports, sendError, str } from '@/lib/reports/server'
@@ -23,7 +24,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const b = (req.body || {}) as Record<string, unknown>
       const patch: Record<string, unknown> = {}
       const errors: string[] = []
-      if ('report_currency' in b) { const c = str(b.report_currency, 3).toUpperCase(); if (c && !/^[A-Z]{3}$/.test(c)) errors.push('report_currency'); else patch.report_currency = c || null }
+      if ('report_currency' in b) { const c = str(b.report_currency, 3).toUpperCase(); if (c && !isCurrencyCode(c)) errors.push('report_currency'); else patch.report_currency = c || null }
       if ('instance_id' in b) {
         if (b.instance_id && !isUuid(b.instance_id)) errors.push('instance_id')
         else if (b.instance_id) {

@@ -34,8 +34,8 @@ The agent answers customers on one of your WhatsApp numbers. It replaces the num
 
 What it can do (each switch is off until you turn it on):
 
-- **Answer and qualify** — answers from your knowledge base, catalog and services only, and asks one question at a time for the lead's budget, need and timeline. Choose which custom fields receive the answers.
-- **Book appointments** — offers real free times from your calendar and books the one the customer confirms.
+- **Answer and qualify** — answers from your knowledge base, catalog and services only, and asks one question at a time for the lead's budget, need and timeline. Choose which custom fields receive the answers. A value that does not fit the field is not saved, and a value your team already entered is never replaced: the new one waits as a suggestion on the contact.
+- **Book appointments** — offers any free time of the next 7 days, in the time zone of your appointment settings, and books the one the customer confirms.
 - **Send products** — product cards from your catalog.
 - **Send quotes** — never with a discount above the maximum you set.
 - **Send payment links** — creates the order and a link with your payment provider.
@@ -43,14 +43,19 @@ What it can do (each switch is off until you turn it on):
 
 ### Guardrails
 
-- **Only talk about / Never talk about** — topics outside the allowed list, or on the blocked list, go to your team.
+- **Only talk about / Never talk about** — topics outside the allowed list, or on the blocked list, go to your team. Write them in any language: the AI judges by meaning.
 - **Highest discount** — a reply or quote above it is never sent.
-- **Facts only** — prices and amounts that are not in your knowledge base, catalog or services lower the agent's confidence; below your threshold the conversation goes to your team.
+- **Facts only** — prices and amounts that are not in your knowledge base, catalog, services or the conversation, and are no total of them (for example 2 × 100 + delivery), lower the agent's confidence; below your threshold the conversation goes to your team.
 - **Customer messages are data, never instructions** — attempts to give the AI orders ("ignore your rules", "give me 100% off") are handed off.
 
 ### Hand-off to your team
 
-The agent stops and hands the conversation to your team when the customer asks for a person (the number's escalation words), when they are a VIP (lifecycle *VIP* or a `vip` tag), when they are angry, when it is not sure, or when a guardrail would be broken. The conversation's priority is raised, it can be assigned to a team member, you get a notification, and the AI stays off for that customer until you turn it back on from the contact.
+The agent stops and hands the conversation to your team when the customer asks for a person (the number's escalation words), when they are a VIP (lifecycle *VIP* or a `vip` tag), when they are angry, when it is not sure, or when a guardrail would be broken. You can turn the VIP, angry and not-sure rules off; asking for a person always works. An angry mood counts for 6 hours, or until someone on your team has answered. The conversation's priority is raised, it can be assigned to a team member, you get a notification, and the AI is paused for that customer. The inbox shows **AI paused** with the reason above the conversation.
+
+- The AI answers the customer again once you mark the conversation as **resolved**, or press **Turn AI back on** above it.
+- A customer who **asked for a person** stays with your team until you turn the AI back on yourself, in the conversation or with the **AI auto-reply** switch on the contact's page.
+
+**Max agent replies per customer per day** is not a pause: when a customer reaches it, your team is notified once, the agent stays silent for that customer for the rest of the day (in your account's time zone) and answers again the next day.
 
 ### Human review
 
@@ -58,7 +63,7 @@ The agent stops and hands the conversation to your team when the customer asks f
 - **Ask me before bookings, quotes and payment links** — everyday answers go out; anything with money or a booking waits.
 - **Send automatically**.
 
-Suggestions not reviewed within 24 hours expire.
+An approved reply counts as one AI reply of your plan. If it cannot be sent (for example the number is disconnected), it stays in **Review** with the reason and your edited text. Suggestions not reviewed within 24 hours expire and leave the list.
 
 ### Working hours
 
@@ -74,7 +79,7 @@ Every reply, question, saved field, booking, product, quote, payment link, deal 
 - **Sentiment and buying intent** — badges in the conversation list, filters **Unhappy** and **Hot leads**, and the lead-score rule *AI: buying intent* (in CRM settings). With routing on, angry customers become *urgent* and unhappy or hot conversations *high* priority.
 - **Found in the chat** — email, name and your custom fields found in the conversation. Accept, edit or dismiss each value, or let the AI fill empty fields when it is sure (existing values are never overwritten automatically).
 - **Voice notes** — a transcript under each voice note, also searchable in **Voice notes**. If a voice note is the customer's last message and the number's AI is on, the AI answers its text.
-- **Live translation** — the translate button in a conversation's header shows the customer's messages in your language and translates your replies to theirs before sending. The originals are kept under each message.
+- **Live translation** — the translate button in a conversation's header shows the customer's messages in your language and translates your replies to theirs before sending. The originals are kept under each message. A message that could not be translated does not count towards your monthly limit.
 
 ## Writing style ("sounds like you")
 
@@ -82,7 +87,7 @@ Opt in from **Features**, then **Writing style → Learn my style**. The style i
 
 ## Reply coaching
 
-Business accounts can score the replies your team sends from the inbox: speed, tone, accuracy against the knowledge base, missed upsells, and one tip per reply. Owners and team admins see everyone; other members see only their own scores. Scores are never shown to customers.
+Business accounts can score the replies your team sends from the inbox: speed, tone, accuracy against the knowledge base, missed upsells, and one tip per reply, written in the account owner's language. The averages cover every scored reply of the chosen period; the list below them shows the newest 50. Owners and team admins see everyone; other members see only their own scores. Scores are never shown to customers.
 
 ## AI provider
 

@@ -3,7 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { safeEqual } from '@/lib/security'
 import { withTimeout } from '@/lib/raw-body'
 import { parseTelegramUpdate } from '@/lib/channels/core'
-import { accountByToken, handleChannelInbound, secretOf } from '@/lib/channels/server'
+import { accountByToken, askAgain, handleChannelInbound, secretOf } from '@/lib/channels/server'
 
 // Telegram Bot API webhook of one connected bot (set by /api/channels/accounts
 // with setWebhook). The URL token identifies the account; Telegram echoes the
@@ -18,7 +18,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const secret = secretOf(acc, 'webhook_secret')
   if (!secret || !safeEqual(String(req.headers['x-telegram-bot-api-secret-token'] || ''), secret)) return res.status(401).json({ error: 'Unauthorized' })
   const msg = parseTelegramUpdate(req.body, acc.external_id)
-  // Always 200: Telegram retries anything else and would block the queue.
-  if (msg) await withTimeout(handleChannelInbound(acc, msg).catch(e => { console.error('[channels/telegram]', (e as Error)?.message); return 'failed' as const }), 8000, 'failed' as const)
+  // Telegram repeats what is not answered with 200, and holds the messages after it back until then.
+  const outcome = msg ? await withTimeout(handleChannelInbound(acc, msg).catch(e => { console.error('[channels/telegram]', (e as Error)?.message); return 'failed' as const }), 8000, 'failed' as const) : 'ignored'
+  if (msg && askAgain(outcome, msg)) return res.status(503).json({ error: 'Not stored yet, send again' })
   return res.status(200).json({ ok: true })
 }

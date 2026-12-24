@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/router'
+import { useQuery } from 'react-query'
+import axios from 'axios'
 import { BoltIcon, ChatBubbleBottomCenterTextIcon, InboxIcon, ListBulletIcon, MicrophoneIcon, Squares2X2Icon } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
@@ -23,7 +25,8 @@ export default function AiAgentPage() {
   const router = useRouter()
   const canEdit = usePermissions().can('ai_agent', 'edit')
   const q = useAiSettings()
-  const [pending, setPending] = useState<number | null>(null)
+  const waiting = useQuery<{ pending_reviews: number }>('ai-review-count', () => axios.get('/api/ai-crm/actions', { params: { count_only: 1 } }).then(r => r.data),
+    { enabled: !!q.data?.access.features.agent, retry: false, refetchInterval: 30_000 })
   const fromQuery = typeof router.query.tab === 'string' && (TABS as readonly string[]).includes(router.query.tab) ? router.query.tab as Tab : 'overview'
   const [tab, setTab] = useState<Tab>(fromQuery)
   useEffect(() => { setTab(fromQuery) }, [fromQuery])
@@ -41,7 +44,7 @@ export default function AiAgentPage() {
           tabs={[
             { id: 'overview', label: t('tab_overview'), icon: Squares2X2Icon },
             { id: 'agent', label: t('tab_agent'), icon: BoltIcon },
-            { id: 'review', label: t('tab_review'), icon: InboxIcon, count: pending || undefined },
+            { id: 'review', label: t('tab_review'), icon: InboxIcon, count: waiting.data?.pending_reviews || undefined },
             { id: 'activity', label: t('tab_activity'), icon: ListBulletIcon },
             { id: 'voice', label: t('tab_voice'), icon: MicrophoneIcon },
             { id: 'tone', label: t('tab_tone'), icon: ChatBubbleBottomCenterTextIcon },
@@ -52,7 +55,7 @@ export default function AiAgentPage() {
             <div role="tabpanel" id={`ai-panel-${tab}`} aria-labelledby={`ai-tab-${tab}`}>
               {tab === 'overview' && <FeaturesTab data={q.data} canEdit={canEdit} onOpenTab={open} />}
               {tab === 'agent' && <AgentTab canEdit={canEdit} />}
-              {tab === 'review' && <ReviewTab canEdit={canEdit} onCount={setPending} />}
+              {tab === 'review' && <ReviewTab canEdit={canEdit} />}
               {tab === 'activity' && <ActivityTab />}
               {tab === 'voice' && <VoiceTab settings={q.data} />}
               {tab === 'tone' && <ToneTab settings={q.data} canEdit={canEdit} />}

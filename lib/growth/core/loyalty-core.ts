@@ -48,7 +48,16 @@ export function checkCoupon(coupon: CouponLike, p: { orderAmount: number; phone?
   return { ok: true, discount: round2(Math.min(discount, amount)) }
 }
 
-export const digits = (s: unknown): string => String(s ?? '').replace(/\D/g, '')
+const latinDigits = (s: string): string => s.replace(/[٠-٩۰-۹]/g, d => String(d.charCodeAt(0) & 15))
+
+/** WhatsApp's id of a customer who hides their number, a group, or the id of another channel: its digits would be a stranger's number. */
+const NO_NUMBER = /@(?!s\.whatsapp\.net$)|^(?:x-[a-z]{2,3}|anon)-/i
+
+/** The digits of a phone number; '' when `s` is not one. */
+export const digits = (s: unknown): string => {
+  const v = String(s ?? '').trim()
+  return NO_NUMBER.test(v) ? '' : latinDigits(v).replace(/\D/g, '')
+}
 
 /** Points earned for an order: floor(amount × pointsPerUnit); 0 below the minimum order. */
 export function pointsForPurchase(amount: number, rules: { points_per_unit: number; min_order?: number }): number {
@@ -67,24 +76,62 @@ export function pointsForPurchase(amount: number, rules: { points_per_unit: numb
 
 export type LoyaltyCommand = { kind: 'balance' } | { kind: 'rewards' } | { kind: 'redeem'; index: number } | { kind: 'referral' }
 
-const BALANCE = ['points', 'point', 'balance', 'my points', 'نقاط', 'نقاطي', 'رصيد', 'رصيدي', 'puan', 'puanım', 'puanim', 'bakiye', 'solde', 'mes points', 'points fidélité']
-const REWARDS = ['rewards', 'reward', 'مكافآت', 'مكافات', 'المكافآت', 'الجوائز', 'ödüller', 'odul', 'ödül', 'récompenses', 'recompenses', 'cadeaux']
-const REDEEM = ['redeem', 'استبدال', 'استبدل', 'kullan', 'échanger', 'echanger']
-const REFERRAL = ['referral', 'invite', 'refer', 'دعوة', 'إحالة', 'احالة', 'رابط الدعوة', 'davet', 'parrainage']
+/** What is compared: أ or ا, ة or ه, ٣ or 3, with or without tashkeel and a question mark are the same word. */
+const plain = (s: string): string => latinDigits(s).normalize('NFKC').toLowerCase()
+  .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u0640\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '')
+  .replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+  .replace(/\s+/g, ' ').trim().replace(/[!?.؟،, ]+$/, '')
 
-const AR_DIGITS: Record<string, string> = { '٠': '0', '١': '1', '٢': '2', '٣': '3', '٤': '4', '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9' }
+const words = (...list: string[]) => list.map(plain)
+const BALANCE = words('points', 'point', 'balance', 'my points', 'نقاط', 'نقاطي', 'رصيد', 'رصيدي', 'puan', 'puanım', 'puanim', 'bakiye', 'solde', 'mes points', 'points fidélité')
+const REWARDS = words('rewards', 'reward', 'مكافآت', 'المكافآت', 'الجوائز', 'ödüller', 'odul', 'ödül', 'récompenses', 'recompenses', 'cadeaux')
+const REDEEM = words('redeem', 'استبدال', 'استبدل', 'kullan', 'échanger', 'echanger')
+const REFERRAL = words('referral', 'invite', 'refer', 'دعوة', 'إحالة', 'رابط الدعوة', 'davet', 'parrainage')
 
+export const MAX_COMMAND = 40
+
+/** The command a message is, or null. `extra`: the account's own words, which mean the same as "balance". */
 export function parseLoyaltyCommand(text: unknown, extra: { balance?: string[] } = {}): LoyaltyCommand | null {
   if (typeof text !== 'string') return null
-  const t = text.trim().toLowerCase().replace(/[٠-٩]/g, d => AR_DIGITS[d]).replace(/[!?.؟،,]+$/g, '').replace(/\s+/g, ' ')
-  if (!t || t.length > 40) return null
-  const balanceWords = [...BALANCE, ...(extra.balance || []).map(w => w.trim().toLowerCase()).filter(Boolean)]
-  if (balanceWords.includes(t)) return { kind: 'balance' }
+  const t = plain(text)
+  if (!t || t.length > MAX_COMMAND) return null
+  if (BALANCE.includes(t) || words(...(extra.balance || [])).includes(t)) return { kind: 'balance' }
   if (REWARDS.includes(t)) return { kind: 'rewards' }
   if (REFERRAL.includes(t)) return { kind: 'referral' }
   const m = t.match(/^(\S+)\s*#?(\d{1,2})$/)
   if (m && REDEEM.includes(m[1])) return { kind: 'redeem', index: Number(m[2]) }
   return null
+}
+
+type Lang = 'en' | 'ar' | 'fr' | 'tr'
+/** Which languages the built-in words belong to; "points" is English and French. */
+const WORD_LANGS: Record<Lang, string[]> = {
+  en: words('points', 'point', 'balance', 'my points', 'rewards', 'reward', 'redeem', 'referral', 'invite', 'refer'),
+  fr: words('points', 'point', 'solde', 'mes points', 'points fidélité', 'récompenses', 'recompenses', 'cadeaux', 'échanger', 'echanger', 'parrainage'),
+  tr: words('puan', 'puanım', 'puanim', 'bakiye', 'ödüller', 'odul', 'ödül', 'kullan', 'davet'),
+  ar: [],
+}
+
+/** Language to answer a keyword in: the customer's own when the word exists in it, else the word's. An account's own word says nothing about it. */
+export function commandLang(text: string, customer: Lang): Lang {
+  if (/[\u0600-\u06FF]/.test(text)) return 'ar'
+  const t = plain(text)
+  const word = t.replace(/\s*#?\d{1,2}$/, '')
+  const langs = (Object.keys(WORD_LANGS) as Lang[]).filter(l => WORD_LANGS[l].includes(t) || WORD_LANGS[l].includes(word))
+  return !langs.length || langs.includes(customer) ? customer : langs[0]
+}
+
+/** An order number WABEK made up because none was entered: never shown. */
+export const madeUpRef = (id: string): string => `none:${id}`
+const MADE_UP = /^(?:none:|manual:\d{13}$)/
+
+/** A points entry as people see it, without WABEK's own references. */
+export function shownEntry<T extends { order_ref?: string | null; note?: string | null }>(row: T): T {
+  return {
+    ...row,
+    ...(row.order_ref && MADE_UP.test(row.order_ref) && { order_ref: null }),
+    ...(row.note && /^referral:[0-9a-f-]{36}$/.test(row.note) && { note: null }),
+  }
 }
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'

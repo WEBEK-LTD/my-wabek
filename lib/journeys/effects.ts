@@ -7,69 +7,113 @@
 // (lib/number-health). CRM steps reuse lib/crm (deals, lifecycle) and the
 // "run automation flow" step runs an existing flow with the flows engine.
 import { createHmac } from 'crypto'
-import { resolveProvider, smartSend, smartSendMedia, smartSendWAWeb } from '@/lib/wa-smart-send'
+import { phoneVariants, resolveProvider, smartSend, smartSendMedia, smartSendWAWeb } from '@/lib/wa-smart-send'
 import { applySegmentConditions, cleanSegmentConditions } from '@/lib/segments'
 import { setLifecycle, isAccountPerson } from '@/lib/crm/server'
 import { isLifecycleStage } from '@/lib/crm/core'
 import { createDeal } from '@/lib/crm/deals'
-import { isValidAssignee, saveConversationAssignment } from '@/lib/inbox-access'
+import { saveConversationAssignment } from '@/lib/inbox-access'
+import { mayOpenConversation } from '@/lib/team-recipients'
 import { safeFetch } from '@/lib/security'
 import { loadSettings as loadSendQuality } from '@/lib/number-health/server/settings'
 import { budgetBlocks } from '@/lib/number-health/server/costs'
 import { sendWindow } from '@/lib/number-health/send-window'
 import { resumeAutomationFlow } from '@/lib/automation-engine'
 import { capDecision, DAY_MS } from './caps'
-import { compareField, fieldValue, type ActionOutcome, type Effects } from './interpreter'
+import { compareField, fieldValue, phoneNumber, type ActionOutcome, type Effects } from './interpreter'
 import { getNodeType } from './registry'
 import { availableAdapters, runAdapter } from './adapters'
-import type { DB } from './server'
+import { approvedTemplateText, officialNumbers } from './template-text'
+import { check, loadAccountSettings, type DB } from './server'
 import type { ContactSnap, JourneyAccountSettings, JourneySettings, NodeConfig } from './types'
 
 type Instance = { id: string; user_id: string; status?: string; is_default?: boolean; instance_type?: string; type?: string; phone_number_id?: string | null; access_token?: string | null }
 
-export async function pickInstance(db: DB, userId: string, preferredId?: string | null): Promise<Instance | null> {
-  const { data } = await db.from('whatsapp_instances')
+/**
+ * The number journeys send from: the chosen one and no other, else the default (or first connected) one.
+ * `offline`: there is a number, but it is not connected. No `number`: the account has none.
+ */
+export async function journeyNumber(db: DB, userId: string, chosenId?: string | null): Promise<{ number: Instance | null; offline: boolean }> {
+  const rows = (check(await db.from('whatsapp_instances')
     .select('id, user_id, status, is_default, instance_type, type, phone_number_id, access_token, created_at')
-    .eq('user_id', userId).eq('status', 'connected').order('created_at', { ascending: true }).limit(20)
-  const rows = (data || []) as Instance[]
-  return (preferredId && rows.find(r => r.id === preferredId)) || rows.find(r => r.is_default) || rows[0] || null
+    .eq('user_id', userId).order('created_at', { ascending: true }).limit(200)) || []) as Instance[]
+  const first = (list: Instance[]) => list.find(r => r.is_default) || list[0]
+  const number = (chosenId && rows.find(r => r.id === chosenId)) || first(rows.filter(r => r.status === 'connected')) || first(rows) || null
+  return { number, offline: !!number && number.status !== 'connected' }
 }
+
+/**
+ * How journey messages go out. `official`: from a WhatsApp Cloud API number. `templates`: "WhatsApp template"
+ * steps can go out, from an official number or as text from a QR number next to one.
+ */
+export async function sendingNumber(db: DB, userId: string): Promise<{ official: boolean; templates: boolean }> {
+  const inst = (await journeyNumber(db, userId, (await loadAccountSettings(db, userId)).instance_id)).number
+  const official = !!inst && resolveProvider(inst) === 'cloud_api'
+  return { official, templates: !inst || official || (await officialNumbers(db, userId)).length > 0 }
+}
+export const templatesWork = async (db: DB, userId: string): Promise<boolean> => (await sendingNumber(db, userId)).templates
+
+/** What happened to the contact while in the journey (journey_enrolments.events, migration 433): wait key → last time (ms), text, data. */
+export type EventNotes = Record<string, { at: number; text?: string; data?: Record<string, unknown> }>
 
 export interface LiveCtx {
   db: DB
   userId: string
   journeyId: string
   enrolmentId: string
+  events: EventNotes
   journeySettings: JourneySettings
   account: JourneyAccountSettings & { webhook_secret: string | null }
   now: () => number
 }
+
+const RETRY_MS = 5 * 60_000
+/** A step waits this long for its number to be connected again, looked at every ten minutes. */
+const OFFLINE_MS = DAY_MS
+const OFFLINE_RETRY_MS = 10 * 60_000
+const NO_PHONE: ActionOutcome = { status: 'skipped', reason: 'no_phone' }
+/** A look-up before the step did anything has failed: the step is tried again, not lost. */
+class NotReady extends Error {}
+const before = async <T>(f: () => Promise<T>): Promise<T> => { try { return await f() } catch (e) { throw new NotReady((e as Error)?.message || 'error') } }
 
 const asStr = (v: unknown, max = 4096) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 
 /** Sends recorded by journeys for this contact (frequency caps). */
 async function recentSends(db: DB, userId: string, contactId: string | null, since: number): Promise<Array<{ t: number; journey: string }>> {
   if (!contactId) return []
-  const { data } = await db.from('journey_events').select('created_at, journey_id')
+  const data = check(await db.from('journey_events').select('created_at, journey_id')
     .eq('user_id', userId).eq('contact_id', contactId).eq('kind', 'send')
-    .gte('created_at', new Date(since).toISOString()).order('created_at', { ascending: false }).limit(300)
+    .gte('created_at', new Date(since).toISOString()).order('created_at', { ascending: false }).limit(300))
   return (data || []).map(r => ({ t: Date.parse(r.created_at as string), journey: r.journey_id as string }))
 }
 
 export function liveEffects(ctx: LiveCtx): Effects {
   const { db, userId } = ctx
-  let instance: Instance | null | undefined
-  const getInstance = async () => (instance === undefined ? (instance = await pickInstance(db, userId, ctx.account.instance_id)) : instance)
+  let sender: ReturnType<typeof journeyNumber> | undefined
+  const getSender = () => before(() => (sender = sender || journeyNumber(db, userId, ctx.account.instance_id)))
+  const getInstance = async () => { const s = await getSender(); return s.offline ? null : s.number }
+  /** Its number is down: the step waits for it (no other number answers for it), at most a day. */
+  const numberDown = async (nodeId: string, vars: Record<string, unknown>): Promise<ActionOutcome | null> => {
+    const s = await getSender()
+    if (!s.number) return { status: 'failed', reason: 'no_instance' }
+    if (!s.offline) { delete vars._offline; return null }
+    const seen = vars._offline as { node?: string; at?: number } | undefined
+    const at = seen?.node === nodeId && Number(seen.at) || ctx.now()
+    if (ctx.now() - at >= OFFLINE_MS) { delete vars._offline; return { status: 'failed', reason: 'number_offline' } }
+    vars._offline = { node: nodeId, at }
+    return { status: 'deferred', until: ctx.now() + OFFLINE_RETRY_MS, reason: 'number_offline' }
+  }
   let rules: Awaited<ReturnType<typeof loadSendQuality>> | null = null
 
   const recordSend = async (contact: ContactSnap, nodeId: string, detail: Record<string, unknown>) => {
-    await db.from('journey_events').insert({
+    const { error } = await db.from('journey_events').insert({
       user_id: userId, journey_id: ctx.journeyId, enrolment_id: ctx.enrolmentId, contact_id: contact.id, node_id: nodeId, kind: 'send', detail,
     })
+    if (error) console.error('[journeys] send not recorded:', error.message)
   }
 
-  /** Caps, opt-out, quiet hours, budget. null = go ahead. */
-  const sendGate = async (contact: ContactSnap, template: boolean): Promise<ActionOutcome | null> => {
+  /** Caps, opt-out, quiet hours, budget. null = go ahead. `paid`: a template from an official number. */
+  const sendGate = (contact: ContactSnap, paid: boolean) => before(async (): Promise<ActionOutcome | null> => {
     const now = ctx.now()
     if (contact.opted_out && ctx.journeySettings.skip_opted_out) return { status: 'skipped', reason: 'opted_out' }
     const sends = await recentSends(db, userId, contact.id, now - 7 * DAY_MS)
@@ -79,28 +123,40 @@ export function liveEffects(ctx: LiveCtx): Effects {
     })
     if (!cap.ok) return { status: 'deferred', until: cap.until, reason: cap.reason }
     if (ctx.account.respect_quiet_hours) {
-      if (!rules) rules = await loadSendQuality(userId).catch(() => null)
-      if (rules?.rules_enabled) {
-        const w = sendWindow(rules.rules, contact.phone, new Date(now))
+      if (!rules) rules = await loadSendQuality(userId)
+      if (rules.rules_enabled) {
+        const w = sendWindow(rules.rules, phoneNumber(contact), new Date(now))
         if (!w.ok && w.notBefore) return { status: 'deferred', until: w.notBefore.getTime(), reason: w.reason || 'quiet_hours' }
       }
     }
     // The budget counts paid (template) conversations; replies inside the window are free.
-    if (template && ctx.account.respect_budget && await budgetBlocks(userId, contact.phone, 'marketing')) return { status: 'skipped', reason: 'budget' }
+    if (paid && ctx.account.respect_budget && await budgetBlocks(userId, contact.phone, 'marketing')) return { status: 'skipped', reason: 'budget' }
     return null
-  }
+  })
 
-  const sendText = async (contact: ContactSnap, text: string, nodeId: string, tpl?: { name: string; language: string; params: string[] }): Promise<ActionOutcome> => {
+  /** Can this number write to the contact? A hidden WhatsApp id ("…@lid") is known to QR numbers only. */
+  const canReach = (contact: ContactSnap, inst: Instance) => !!(resolveProvider(inst) === 'wa_web' ? contact.phone : phoneNumber(contact))
+
+  const sendText = async (contact: ContactSnap, content: string, nodeId: string, tpl?: { name: string; language: string; params: string[] }): Promise<ActionOutcome> => {
+    if (!contact.phone) return NO_PHONE
     const inst = await getInstance()
     if (!inst) return { status: 'failed', reason: 'no_instance' }
-    const gate = await sendGate(contact, !!tpl || resolveProvider(inst) === 'cloud_api')
+    if (!canReach(contact, inst)) return NO_PHONE
+    const official = resolveProvider(inst) === 'cloud_api'
+    let text = content
+    if (tpl && !official) {
+      const t = await before(() => approvedTemplateText(db, userId, tpl))
+      if ('problem' in t) return { status: 'failed', reason: t.problem }
+      text = t.text
+    }
+    const gate = await sendGate(contact, !!tpl && official)
     if (gate) return gate
     // journey_id: the message logs show these 'automation' rows as Journey sends.
     const meta = { journey_id: ctx.journeyId, journey_node: nodeId }
-    if (resolveProvider(inst) === 'wa_web') {
+    if (!official) {
       const r = await smartSendWAWeb({ userId, instanceId: inst.id, to: contact.phone, text, contactId: contact.id, source: 'automation', extraMeta: meta })
       if (r.error) return { status: 'failed', reason: r.blocked || 'send_failed', detail: { error: r.error } }
-      await recordSend(contact, nodeId, { method: 'wa_web', message_id: r.messageId })
+      await recordSend(contact, nodeId, { method: 'wa_web', template: tpl?.name || null, message_id: r.messageId })
       return { status: 'done', detail: { method: 'wa_web' } }
     }
     const r = await smartSend({
@@ -108,7 +164,7 @@ export function liveEffects(ctx: LiveCtx): Effects {
       to: contact.phone, text, contactId: contact.id, source: 'automation', extraMeta: meta,
       ...(tpl ? {
         templateNameOverride: tpl.name, templateLanguage: tpl.language, forceTemplate: true,
-        templateComponents: tpl.params.length ? [{ type: 'body', parameters: tpl.params.map(p => ({ type: 'text', text: (p || '-').replace(/[\r\n\t]+/g, ' ').slice(0, 1000) })) }] : [],
+        templateComponents: tpl.params.length ? [{ type: 'body', parameters: tpl.params.map(text => ({ type: 'text', text })) }] : [],
       } : {}),
     })
     if (r.error) return { status: 'failed', reason: r.blocked || (r.error === 'outside_window' ? 'outside_window' : 'send_failed'), detail: { error: r.error } }
@@ -123,37 +179,19 @@ export function liveEffects(ctx: LiveCtx): Effects {
     contact.tags = next
   }
 
-  const goalOrEvent = async (kind: string, value: unknown, contact: ContactSnap, since: number): Promise<boolean> => {
-    const sinceIso = new Date(since).toISOString()
-    if (kind === 'deal_won') {
-      if (!contact.id) return false
-      const { count } = await db.from('crm_deals').select('id', { count: 'exact', head: true })
-        .eq('user_id', userId).eq('contact_id', contact.id).eq('status', 'won').gte('closed_at', sinceIso)
-      return (count || 0) > 0
-    }
-    if (kind === 'order_paid') {
-      const q = db.from('commerce_orders').select('id', { count: 'exact', head: true }).eq('user_id', userId).gte('paid_at', sinceIso)
-      const { count } = contact.id ? await q.or(`contact_id.eq.${contact.id},customer_phone.eq.${contact.phone}`) : await q.eq('customer_phone', contact.phone)
-      return (count || 0) > 0
-    }
-    if (kind === 'replied') {
-      if (!contact.id) return false
-      const { count } = await db.from('messages').select('id', { count: 'exact', head: true })
-        .eq('user_id', userId).eq('contact_id', contact.id).eq('direction', 'inbound').gte('created_at', sinceIso)
-      return (count || 0) > 0
-    }
-    if (kind === 'tag') {
-      const tag = String(value || '').trim().toLowerCase()
-      if (contact.id) {
-        const { data } = await db.from('contacts').select('tags').eq('id', contact.id).eq('user_id', userId).maybeSingle()
-        if (data) contact.tags = (data.tags as string[]) || []
-      }
-      return contact.tags.some(t => String(t).toLowerCase() === tag)
-    }
-    return false
+  /** Kept from where it happened: every order table, deals, tags, and what a request could not deliver. */
+  const noted = (key: string, since: number) => { const n = ctx.events[key]; return n && n.at >= since ? n : null }
+  const exists = (r: { count: number | null; error: unknown }) => { check({ data: null, error: r.error }); return (r.count || 0) > 0 }
+  const orderPaid = async (contact: ContactSnap, since: number): Promise<boolean> => {
+    if (noted('order_paid', since)) return true
+    const phone = phoneNumber(contact)
+    const who = [contact.id && `contact_id.eq.${contact.id}`, phone && `customer_phone.in.(${phoneVariants(phone).join(',')})`].filter(Boolean).join(',')
+    return !!who && exists(await db.from('commerce_orders').select('id', { count: 'exact', head: true }).eq('user_id', userId).gte('paid_at', new Date(since).toISOString()).or(who))
   }
+  const dealWon = async (contact: ContactSnap, since: number): Promise<boolean> => !!noted('deal_won', since) || (!!contact.id && exists(await db.from('crm_deals').select('id', { count: 'exact', head: true })
+    .eq('user_id', userId).eq('contact_id', contact.id).eq('status', 'won').gte('closed_at', new Date(since).toISOString())))
 
-  return {
+  const effects: Effects = {
     async action({ node, config, contact, vars }): Promise<ActionOutcome> {
       const def = getNodeType(node.type)
       // Steps implemented by another area (channels, sequences, AI, plugins).
@@ -170,7 +208,12 @@ export function liveEffects(ctx: LiveCtx): Effects {
           if (def.sends) await recordSend(contact, node.id, { channel: def.sends })
           return { status: 'done', detail: r.detail }
         }
-        return r.reason === 'unavailable' ? { status: 'skipped', reason: 'adapter_unavailable', detail: { adapter: def.adapter } } : { status: 'failed', reason: r.error || 'adapter_failed' }
+        if (r.reason === 'unavailable') return { status: 'skipped', reason: 'adapter_unavailable', detail: { adapter: def.adapter } }
+        return r.error === 'no_phone' ? NO_PHONE : { status: 'failed', reason: r.error || 'adapter_failed' }
+      }
+      if (contact.phone && ['act.wa_text', 'act.wa_template', 'act.wa_products', 'act.run_flow'].includes(node.type)) {
+        const down = await numberDown(node.id, vars)
+        if (down) return down
       }
       switch (node.type) {
         case 'act.wa_text': {
@@ -184,11 +227,15 @@ export function liveEffects(ctx: LiveCtx): Effects {
         }
         case 'act.wa_products': {
           const ids = (Array.isArray(config.product_ids) ? config.product_ids : []).map(String).slice(0, 10)
-          const { data: products } = await db.from('commerce_products').select('id, name, price, currency, image_url, product_url')
-            .eq('user_id', userId).eq('is_active', true).in('id', ids.length ? ids : ['00000000-0000-0000-0000-000000000000'])
-          if (!products?.length) return { status: 'skipped', reason: 'no_products' }
+          const found = await before(async () => check(await db.from('commerce_products').select('id, name, price, currency, image_url, product_url')
+            .eq('user_id', userId).eq('is_active', true).in('id', ids.length ? ids : ['00000000-0000-0000-0000-000000000000'])))
+          // In the order they were chosen in.
+          const products = ids.map(id => found?.find(p => p.id === id)).filter((p): p is NonNullable<typeof p> => !!p)
+          if (!products.length) return { status: 'skipped', reason: 'no_products' }
+          if (!contact.phone) return NO_PHONE
           const inst = await getInstance()
           if (!inst) return { status: 'failed', reason: 'no_instance' }
+          if (!canReach(contact, inst)) return NO_PHONE
           const gate = await sendGate(contact, false)
           if (gate) return gate
           const intro = asStr(config.text)
@@ -197,7 +244,7 @@ export function liveEffects(ctx: LiveCtx): Effects {
             if (r.status !== 'done') return r
           }
           let sent = 0
-          for (const p of products.slice(0, 5)) {
+          for (const p of products) {
             const caption = [p.name, `${Number(p.price).toFixed(2)} ${p.currency}`, p.product_url].filter(Boolean).join('\n')
             const r = p.image_url
               ? await smartSendMedia({ userId, instance: inst, to: contact.phone, mediaUrl: p.image_url as string, mediaType: 'image', caption, contactId: contact.id, source: 'automation', extraMeta: { journey_id: ctx.journeyId } })
@@ -261,7 +308,7 @@ export function liveEffects(ctx: LiveCtx): Effects {
         case 'act.create_deal': {
           try {
             const deal = await createDeal(userId, null, {
-              title: asStr(config.title, 200) || contact.name || contact.phone,
+              title: asStr(config.title, 200) || contact.name || phoneNumber(contact) || contact.email || 'Deal',
               ...(asStr(config.pipeline_id) ? { pipeline_id: asStr(config.pipeline_id) } : {}),
               ...(asStr(config.stage_id) ? { stage_id: asStr(config.stage_id) } : {}),
               value: Math.max(0, Number(config.value) || 0),
@@ -280,13 +327,20 @@ export function liveEffects(ctx: LiveCtx): Effects {
             to = 'human' // The AI agent could not take it (not connected, off, outside hours, quota …): a person takes over.
           }
           if (!contact.id) return { status: 'skipped', reason: 'no_contact' }
-          const inst = await getInstance()
+          const contactId = contact.id
           const assignee = asStr(config.assignee_id)
-          const { error } = await saveConversationAssignment(db, {
-            owner_id: userId, contact_id: contact.id, instance_id: inst?.id || null, status: 'open',
-            ...(assignee && (await isValidAssignee(db, userId, assignee)) ? { assigned_to: assignee } : {}),
+          // Without a phone there is no WhatsApp chat to open: the conversation on their own channel goes to the person.
+          const own = contact.phone ? null : await before(async () => check(await db.from('conversation_assignments').select('id, instance_id')
+            .eq('owner_id', userId).eq('contact_id', contactId).order('last_message_at', { ascending: false, nullsFirst: false }).limit(1)))
+          if (own && !own.length) return { status: 'skipped', reason: 'no_conversation' }
+          const instanceId = own ? own[0].instance_id as string | null : (await getInstance())?.id || null
+          const open = {
+            status: 'open', ...(assignee && (await mayOpenConversation(userId, assignee, instanceId)) ? { assigned_to: assignee } : {}),
             updated_at: new Date().toISOString(), last_activity: new Date().toISOString(),
-          })
+          }
+          const { error } = own
+            ? await db.from('conversation_assignments').update(open).eq('id', own[0].id).eq('owner_id', userId)
+            : await saveConversationAssignment(db, { owner_id: userId, contact_id: contactId, instance_id: instanceId, ...open })
           if (error) return { status: 'failed', reason: 'db', detail: { error: error.message } }
           return { status: 'done', detail: { to: 'human', fallback: asStr(config.to) === 'ai' } }
         }
@@ -294,7 +348,7 @@ export function liveEffects(ctx: LiveCtx): Effects {
           const url = asStr(config.url, 2000)
           const body = JSON.stringify({
             event: 'journey.step', journey_id: ctx.journeyId, enrolment_id: ctx.enrolmentId, node_id: node.id, sent_at: new Date(ctx.now()).toISOString(),
-            contact: { id: contact.id, phone: contact.phone, name: contact.name, email: contact.email, tags: contact.tags, lifecycle_stage: contact.lifecycle_stage, fields: contact.variables },
+            contact: { id: contact.id, phone: phoneNumber(contact) || null, name: contact.name, email: contact.email, tags: contact.tags, lifecycle_stage: contact.lifecycle_stage, fields: contact.variables },
             trigger: vars.trigger || {},
           })
           const ts = String(Math.floor(ctx.now() / 1000))
@@ -309,8 +363,10 @@ export function liveEffects(ctx: LiveCtx): Effects {
           }
         }
         case 'act.run_flow': {
+          if (!contact.phone) return NO_PHONE
           const inst = await getInstance()
           if (!inst) return { status: 'failed', reason: 'no_instance' }
+          if (!canReach(contact, inst)) return NO_PHONE
           const gate = await sendGate(contact, false)
           if (gate) return gate
           const r = await resumeAutomationFlow({ userId, instanceId: inst.id, payload: { flow_id: asStr(config.flow_id), node_index: 0, from: contact.phone, message: '', contact_id: contact.id } })
@@ -325,32 +381,46 @@ export function liveEffects(ctx: LiveCtx): Effects {
 
     async inSegment(segmentId, contact) {
       if (!contact.id) return false
-      const { data: seg } = await db.from('contact_segments').select('conditions, operator').eq('id', segmentId).eq('user_id', userId).maybeSingle()
+      const seg = check(await db.from('contact_segments').select('conditions, operator').eq('id', segmentId).eq('user_id', userId).maybeSingle())
       if (!seg) return false
       const conditions = cleanSegmentConditions(Array.isArray(seg.conditions) ? seg.conditions : [])
       if (!conditions) return false
       const q = applySegmentConditions(db.from('contacts').select('id', { count: 'exact', head: true }).eq('user_id', userId).eq('id', contact.id), conditions, seg.operator === 'OR' ? 'OR' : 'AND')
-      const { count } = await q
-      return (count || 0) > 0
+      return exists(await q)
     },
 
     async goalMet(goal: NodeConfig, contact, since) {
       const kind = asStr(goal.goal)
-      if (kind === 'lifecycle') {
-        if (contact.id) {
-          const { data } = await db.from('contacts').select('lifecycle_stage').eq('id', contact.id).eq('user_id', userId).maybeSingle()
-          if (data) contact.lifecycle_stage = data.lifecycle_stage as string
-        }
-        return contact.lifecycle_stage === asStr(goal.value)
+      if (kind === 'order_paid') return orderPaid(contact, since)
+      if (kind === 'deal_won') return dealWon(contact, since)
+      if (kind === 'replied') {
+        return !!contact.id && exists(await db.from('messages').select('id', { count: 'exact', head: true })
+          .eq('user_id', userId).eq('contact_id', contact.id).eq('direction', 'inbound').gte('created_at', new Date(since).toISOString()))
+      }
+      if (kind === 'tag' || kind === 'lifecycle') {
+        const now = contact.id ? check(await db.from('contacts').select('tags, lifecycle_stage').eq('id', contact.id).eq('user_id', userId).maybeSingle()) : null
+        if (now) { contact.tags = (now.tags as string[]) || []; contact.lifecycle_stage = now.lifecycle_stage as string }
+        const value = asStr(goal.value)
+        return kind === 'tag' ? contact.tags.some(t => String(t).trim().toLowerCase() === value.toLowerCase()) : contact.lifecycle_stage === value
       }
       if (kind === 'field') return compareField(fieldValue(contact, {}, asStr(goal.field)), asStr(goal.op) || 'is_set', goal.value)
-      return goalOrEvent(kind, goal.value, contact, since)
+      return false
     },
 
     async eventSince(key, contact, since) {
-      if (key === 'order_paid' || key === 'deal_won') return goalOrEvent(key, null, contact, since)
-      if (key.startsWith('tag:')) return goalOrEvent('tag', key.slice(4), contact, since)
-      return false
+      if (key === 'order_paid') return orderPaid(contact, since)
+      if (key === 'deal_won') return dealWon(contact, since)
+      return noted(key, since) || false
+    },
+  }
+
+  return {
+    ...effects,
+    async action(req) {
+      try { return await effects.action(req) } catch (e) {
+        if (e instanceof NotReady) return { status: 'deferred', until: ctx.now() + RETRY_MS, reason: 'retry' }
+        throw e
+      }
     },
   }
 }

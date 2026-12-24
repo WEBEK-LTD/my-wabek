@@ -2,10 +2,23 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { sendAdminPush } from '@/lib/mobile-push'
 import { requireAuth } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
-import { sendEmail, appBaseUrl } from '@/lib/email'
+import { sendEmail, appBaseUrl, type EmailLang } from '@/lib/email'
 import { renderEmail, getUserEmailLang } from '@/lib/email-templates'
 import { hitRateLimit } from '@/lib/middleware'
-import { getSupportHours } from '@/lib/support-hours'
+import { getSupportHours, type SupportHours } from '@/lib/support-hours'
+
+/** WhatsApp confirmation of a new ticket, in the customer's language, with the real support hours. */
+function ticketOpenedText(lang: EmailLang, p: { name: string; number: string; subject: string; hours: SupportHours; url: string }): string {
+  const h = `${p.hours.start}:00–${p.hours.end}:00 (${p.hours.timezone})`
+  const name = p.name ? ` ${p.name}` : ''
+  const lines = {
+    en: [`Hi${name} 👋`, `🎫 We received your support ticket #${p.number}`, `Our team answers between ${h}.`, 'Follow it here:'],
+    ar: [`مرحبًا${name} 👋`, `🎫 وصلتنا تذكرة الدعم رقم #${p.number}`, `يرد فريقنا بين ${h}.`, 'تابعها من هنا:'],
+    fr: [`Bonjour${name} 👋`, `🎫 Nous avons bien reçu votre ticket #${p.number}`, `Notre équipe répond entre ${h}.`, 'Suivez-le ici :'],
+    tr: [`Merhaba${name} 👋`, `🎫 #${p.number} numaralı destek talebinizi aldık`, `Ekibimiz ${h} saatleri arasında yanıtlar.`, 'Buradan takip edin:'],
+  }[lang]
+  return `${lines[0]}\n\n${lines[1]}\n📝 ${p.subject}\n\n${lines[2]}\n\n${lines[3]} ${p.url}`
+}
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   // The account's support channel: every signed-in person of the account
@@ -119,14 +132,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           phone: userPhone,
           templateKey: 'SUPPORT_TICKET_OPEN',
           params: { customer_name: userRow?.name || 'Customer' },
-          fallbackText: `Hi ${userRow?.name || 'there'} 👋
-
-🎫 Ticket #${ticketNumber} opened!
-📝 ${subject}
-
-We'll reply during business hours (9AM–6PM).
-
-Track: waabek.com/dashboard/support`,
+          fallbackText: ticketOpenedText(await getUserEmailLang(user.userId), { name: userRow?.name || '', number: String(ticketNumber), subject: cleanSubject, hours: await getSupportHours(), url: `${appUrl}/dashboard/support` }),
         })
       } catch (e: any) { console.error('[ticket open] WA error:', e.message) }
     }

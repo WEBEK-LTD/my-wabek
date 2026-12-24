@@ -1,6 +1,7 @@
 // AI videos — client-side shapes of the dashboard API.
 import type { Tone } from '@/components/ui'
 import type { Overlay } from '@/lib/voice-video/video/text'
+import type { CampaignAction } from '@/lib/voice-video/video/sending'
 
 export interface VideoTemplate {
   id: string; name: string; kind: 'overlay' | 'avatar'; provider: 'render' | 'heygen' | 'did' | 'synthesia'
@@ -10,9 +11,10 @@ export interface VideoTemplate {
   is_archived: boolean; seconds?: number; stats?: { videos: number; sent: number; viewed: number }; created_at: string
 }
 
-export interface CampaignCounts { total: number; queued: number; rendering: number; ready: number; sent: number; failed: number; viewed: number }
+export interface CampaignCounts { total: number; queued: number; rendering: number; ready: number; /** ready, and nobody asked for sending yet */ unsent: number; sent: number; failed: number; viewed: number }
 export interface VideoCampaign {
   id: string; name: string; template_id: string | null; status: 'generating' | 'paused' | 'completed' | 'cancelled'; total: number; skipped_quota: number
+  /** what can be done with it now */ actions: CampaignAction[]; pause_reason: string | null; send_blocked_since: string | null
   delivery: 'video' | 'link'; send_when_ready: boolean; created_at: string; cost_estimate: number
   template: { id: string; name: string; kind: string; provider: string } | null; counts: CampaignCounts
 }

@@ -23,7 +23,7 @@ The app needs a WABEK account. You can sign in with an existing account or creat
 ## Sign in
 
 1. Tap **Sign in** and enter the email and password of your WABEK account.
-2. If two-step verification is on for your account (for every sign-in, or only on a new device), WABEK sends a code by WhatsApp, or by email when WhatsApp is not available. Type it on the **Verify** screen.
+2. If two-step verification is on for your account (for every sign-in, or only on a new device), WABEK sends a code by WhatsApp, or by email when WhatsApp is not available or you have not confirmed your number yet. Type it on the **Verify** screen. If the WhatsApp code does not reach you, tap **Send the code by email**.
 3. If your email is not verified yet, the app asks for the code that was emailed to you when you signed up.
 
 Other screens on the welcome page:
@@ -94,7 +94,7 @@ The app shows only what you can use:
 
 If your plan or role changes while a screen is open, the screen says **Not in your plan** or **No access** instead of showing data. The server checks every action too, so the app never lets you do more than the web would.
 
-On iPhone, **Account → Plans** lets you subscribe through the App Store. On Android, the plan link opens billing on the web. A subscription bought in the App Store is managed in your iPhone's settings.
+**Account → Plans** lets you subscribe in the app: through the App Store on iPhone and through Google Play Billing on Android, with a 3-day free trial for new subscribers. A subscription bought in the app is managed or cancelled in your iPhone's subscription settings or in Google Play (**Payments & subscriptions → Subscriptions**); **Restore purchases** brings it back on a new phone. While a plan from another source is active (the other store, our support team, Wix or a website card subscription), the app does not let you subscribe. See [Billing](/docs/guides/billing).
 
 ## Notifications
 
@@ -128,7 +128,7 @@ In **Account → Security**, turn on **Lock app with Face ID** (or **fingerprint
 
 The phone must have Face ID or a fingerprint set up first; otherwise the app asks you to set one up. If you later remove it from the phone, the app opens without the lock.
 
-Also in **Security**: change password, two-step verification, sign-in sessions (sign out one or all others) and signed-in devices.
+Also in **Security**: change password, two-step verification, sign-in sessions (sign out one or all others) and signed-in devices. A phone you sign out this way, or by changing your password, also stops getting notifications.
 
 ## Offline
 

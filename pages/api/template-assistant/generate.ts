@@ -11,11 +11,13 @@ import { lintTemplate, approvalScore } from '@/lib/number-health/template-lint'
 
 const schema = z.object({
   mode: z.enum(['write', 'improve']),
-  category: z.enum(['MARKETING', 'UTILITY', 'AUTHENTICATION']),
+  // Not AUTHENTICATION: Meta writes those texts itself.
+  category: z.enum(['MARKETING', 'UTILITY']),
   language: z.string().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/),
   brief: z.string().max(1500).optional(),
   ui_lang: z.string().max(5).optional(),
   draft: z.object({
+    name: z.string().max(512).optional(),
     header: z.string().max(200).nullable().optional(),
     body: z.string().max(2000).optional(),
     footer: z.string().max(200).nullable().optional(),
@@ -50,7 +52,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   try {
     const r = await aiTemplate({ mode: b.mode, category: b.category, language: b.language, brief: b.brief, draft: b.draft as never, uiLang: b.ui_lang || 'en' })
-    const draft = { ...r.draft, category: b.category, language: b.language }
+    // A name the person chose stays.
+    const own = b.mode === 'improve' ? (b.draft?.name || '').trim() : ''
+    const draft = { ...r.draft, name: own || r.draft.name, category: b.category, language: b.language }
     const issues = lintTemplate(draft)
     await db.from('template_assist_runs').insert({
       user_id: user.userId, actor_id: user.actualUserId || user.userId, action: b.mode, category: b.category, language: b.language, name: draft.name,

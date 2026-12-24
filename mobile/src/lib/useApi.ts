@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useFocusEffect } from 'expo-router'
 import { api, ApiError } from './api'
-import { useI18n } from '@/i18n'
+import { useI18n, type Key } from '@/i18n'
+import { codeText, statusText } from '@/i18n/errors'
 
 /** Loads `path` (re-runs when it changes), with pull-to-refresh and optional polling while focused. */
 export function useApi<T>(
@@ -45,15 +46,15 @@ export function useApi<T>(
     void load('initial')
   }, [load])
 
-  // Polled screens also refresh when you come back to them (e.g. a chat was
-  // just opened and read), not only on the next tick.
+  // Coming back to a screen (a customer was just edited, a chat read) asks again, quietly;
+  // `pollMs` also asks again while the screen is in front.
   const focusedKey = useRef<string | null>(null)
   useFocusEffect(
     useCallback(() => {
-      if (!opts.pollMs) return
       // Same request as last focus → this is a return to the screen (a new key already loads itself).
       if (focusedKey.current === key) void load('silent')
       focusedKey.current = key
+      if (!opts.pollMs) return
       const id = setInterval(() => void load('silent'), opts.pollMs)
       return () => clearInterval(id)
     }, [load, key, opts.pollMs]),
@@ -69,13 +70,26 @@ export function useErrorText() {
     if (!(e instanceof ApiError)) return t('error_generic')
     if (e.status === 0) return t('error_network')
     if (e.status === 401) return t('error_session')
-    if (e.code === 'PLAN_LIMIT') return t('error_plan_limit')
-    if (e.code === 'member_forbidden' || e.code === 'owner_only') return t('error_forbidden')
-    if (e.code === 'invalid_phone') return t('err_invalid_phone')
-    if (e.code === 'pairing_failed') return t('err_pairing')
-    if (e.code === 'WA_WEB_NOT_CONFIGURED') return t('err_server_not_ready')
-    if (e.code === 'wrong_password') return t('err_wrong_password')
+    // Texts of one screen first, then every other code of the server (i18n/errors.ts).
+    const own = e.code ? OWN_TEXT[e.code] : undefined
+    if (own) return t(own)
+    // A refused message says why in `reason`; some answers carry the bare code as their text.
+    const known = codeText(e.code, e.data, lang) || codeText(e.data.reason as string | undefined, e.data, lang)
+      || (/^[a-z][a-z0-9_]+$/.test(e.message) ? codeText(e.message, e.data, lang) : null)
+    if (known) return known
+    if (e.status === 403 && e.data.upgrade_required === true) return codeText('plan_feature', e.data, lang)!
     // Server messages are English: show them as-is in English only.
-    return lang === 'en' && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : t('error_generic')
+    if (lang === 'en' && e.message && !/^HTTP \d+$/.test(e.message)) return e.message
+    return statusText(e.status, lang) || t(e.status === 403 ? 'error_forbidden' : 'error_generic')
   }
+}
+
+const OWN_TEXT: Record<string, Key> = {
+  member_forbidden: 'error_forbidden', owner_only: 'error_forbidden',
+  invalid_phone: 'err_invalid_phone', invalid_email: 'err_email', contact_exists: 'err_contact_exists',
+  pairing_failed: 'err_pairing', WA_WEB_NOT_CONFIGURED: 'err_server_not_ready',
+  wrong_password: 'err_wrong_password', password_too_short: 'err_password_short', password_weak: 'err_password_weak',
+  review_gone: 'err_review_gone', invalid_links: 'err_invalid_links', no_subject: 'err_email_empty', no_content: 'err_email_empty',
+  // Proof of delivery (app/courier/[id].tsx)
+  otp_send_failed: 'courier_code_failed', otp_wrong: 'courier_code_wrong', otp_expired: 'courier_code_old', otp_locked: 'courier_code_old',
 }

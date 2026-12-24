@@ -19,7 +19,9 @@ slug: security/api-keys
 
 - Keys are compared in constant time.
 - API access (`/api/v1/*`, `/api/gateway/whatsapp`) requires a plan that includes it; otherwise requests get `403` with code `plan_no_api`.
-- Only the account owner can manage and view keys; team members cannot.
+- The account owner, team admins and members with edit access to **Integrations, API keys and webhooks** can create and revoke named keys. Only the owner can see or replace the default key.
+- A key depends on the person who created it. While a team member is suspended, their keys are refused; they work again when you reactivate the member. When a member is removed, or an agency loses its access to your workspace, their keys are revoked.
+- The keys of a suspended account are refused with `401`.
 - Each sub-account has its own keys, and one account's key never reaches another account's data.
 
 > **Note:** Because the default key can be revealed, we recommend **named keys** for integrations, keeping the default key for testing only.
@@ -30,11 +32,12 @@ Each named key carries a list of permissions. New keys get all of them; an exist
 
 | Permission | Allows |
 |---|---|
-| `send` | `POST /api/v1/send`, `GET /api/v1/message-status`, `GET /api/v1/instances`, `POST /api/v1/whmcs-webhook`, `/api/gateway/whatsapp`, `/api/webhooks/trigger` |
+| `send` | `POST /api/v1/send`, `GET /api/v1/message-status`, `GET /api/v1/instances`, `POST /api/v1/whmcs-webhook`, `/api/gateway/whatsapp`, `/api/webhooks/trigger`, `/api/webhooks/wix` |
 | `contacts:read` | `GET /api/v1/contacts` |
 | `contacts:write` | `POST /api/v1/contacts`, `POST /api/v1/contacts-opt-out` (includes `contacts:read`) |
 | `otp` | `POST /api/v1/otp`, `POST /api/v1/otp-verify` |
 | `crm:read` / `crm:write` | `GET` / other methods on `/api/v1/crm/*` ([CRM API](/docs/api/crm-deals)); `crm:write` includes `crm:read`; `crm:read` also opens the read-only BI feeds `/api/v1/reports/*` ([Reports API](/docs/api/reports)) |
+| `hooks` | Create, list and delete webhook subscriptions (used by Zapier and Make) |
 
 The older value `contacts` grants both `contacts:read` and `contacts:write`. A request whose key lacks the permission gets `403`:
 

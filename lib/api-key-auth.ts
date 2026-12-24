@@ -13,6 +13,7 @@ import { supabaseAdmin } from './supabase'
 import { safeEqual } from './security'
 import { noteAddonClient } from './addon-usage'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
+import { keyOfSuspendedApp } from './platform-growth/marketplace/suspended'
 import type { JWTPayload, MemberArea } from './auth'
 
 export interface ApiKeyAuth {
@@ -98,14 +99,15 @@ export function apiKeyIsFullScope(auth: Pick<ApiKeyAuth, 'via' | 'permissions'>)
 }
 
 /**
- * When a team member leaves: deactivates the API keys they created on the
- * owner's account and removes the Wix store links they made (needs migration
- * 048's api_keys.created_by / wix_user_links.linked_by; before it, nothing
- * can be attributed and nothing is changed). Call from the member removal
- * endpoint (pages/api/team/[id].ts). Never throws.
+ * When a team member leaves, or an agency loses (part of) its access to a
+ * client: deactivates the API keys they created on the owner's account and
+ * removes the Wix store links they made (needs migration 048's
+ * api_keys.created_by / wix_user_links.linked_by; before it, nothing can be
+ * attributed and nothing is changed). Never throws: `ok` is false when a step
+ * failed and a key may still work.
  */
-export async function revokeMemberCreatedKeys(ownerId: string, memberId: string): Promise<{ keys: number; wixLinks: number }> {
-  const out = { keys: 0, wixLinks: 0 }
+export async function revokeMemberCreatedKeys(ownerId: string, memberId: string): Promise<{ ok: boolean; keys: number; wixLinks: number }> {
+  const out = { ok: true, keys: 0, wixLinks: 0 }
   if (!ownerId || !memberId || ownerId === memberId) return out
   const db = supabaseAdmin()
   try {
@@ -115,7 +117,7 @@ export async function revokeMemberCreatedKeys(ownerId: string, memberId: string)
       .select('id')
     if (error) {
       if (isMissingDbObject(error)) warnMissingOnce('api_keys.created_by (048)', error)
-      else console.error('[api-key] revoking member keys failed:', error.message)
+      else { out.ok = false; console.error('[api-key] revoking member keys failed:', error.message) }
     } else {
       out.keys = data?.length || 0
     }
@@ -124,15 +126,17 @@ export async function revokeMemberCreatedKeys(ownerId: string, memberId: string)
       .delete().eq('user_id', ownerId).eq('linked_by', memberId).select('id')
     if (lErr) {
       if (isMissingDbObject(lErr)) warnMissingOnce('wix_user_links.linked_by (048)', lErr)
-      else console.error('[api-key] removing member Wix links failed:', lErr.message)
+      else { out.ok = false; console.error('[api-key] removing member Wix links failed:', lErr.message) }
     } else {
       out.wixLinks = links?.length || 0
     }
     if (keyIds.length) {
-      const { data: keyLinks } = await db.from('wix_user_links').delete().eq('user_id', ownerId).in('api_key_id', keyIds).select('id')
+      const { data: keyLinks, error: kErr } = await db.from('wix_user_links').delete().eq('user_id', ownerId).in('api_key_id', keyIds).select('id')
+      if (kErr) { out.ok = false; console.error('[api-key] removing Wix links of keys failed:', kErr.message) }
       out.wixLinks += keyLinks?.length || 0
     }
   } catch (e) {
+    out.ok = false
     console.error('[api-key] revokeMemberCreatedKeys error:', (e as Error).message)
   }
   return out
@@ -175,10 +179,22 @@ export function queryApiKeyAllowed(): boolean {
 
 let _userKeyHashMissing = false
 
+/** The team member or agency that made the key is suspended: it rests until they are active again. */
+async function creatorSuspended(ownerId: string, personId: string): Promise<boolean> {
+  const db = supabaseAdmin()
+  const [{ data: rows }, { data: person }] = await Promise.all([
+    db.from('team_members').select('status').eq('owner_id', ownerId).eq('user_id', personId),
+    db.from('users').select('is_active').eq('id', personId).maybeSingle(),
+  ])
+  const statuses = (rows || []).map(r => r.status)
+  return person?.is_active === false || (statuses.includes('suspended') && !statuses.includes('active'))
+}
+
 /**
  * Look up an API key: api_keys.key_hash (sha256), then the account default
  * key — users.api_key_hash (rotated keys), then the legacy plaintext
- * users.api_key (never rotated). Suspended accounts never authenticate.
+ * users.api_key (never rotated). Suspended accounts never authenticate, nor
+ * do the keys of a suspended team member or of a suspended marketplace app.
  */
 export async function lookupApiKey(apiKey: string): Promise<ApiKeyAuth | null> {
   if (!apiKey || apiKey.length > 256) return null
@@ -200,8 +216,13 @@ export async function lookupApiKey(apiKey: string): Promise<ApiKeyAuth | null> {
   if (keyRecord?.user_id) {
     // A suspended account's keys stop working (same rule as sessions and
     // the legacy key below).
-    const { data: owner } = await db.from('users').select('is_active').eq('id', keyRecord.user_id).maybeSingle()
-    if (!owner || owner.is_active === false) return null
+    const creator = keyRecord.created_by
+    const [{ data: owner }, resting, ofSuspendedApp] = await Promise.all([
+      db.from('users').select('is_active').eq('id', keyRecord.user_id).maybeSingle(),
+      creator && creator !== keyRecord.user_id ? creatorSuspended(keyRecord.user_id, creator) : false,
+      keyOfSuspendedApp(keyRecord.id),
+    ])
+    if (!owner || owner.is_active === false || resting || ofSuspendedApp) return null
     db.from('api_keys').update({ last_used_at: new Date().toISOString() }).eq('id', keyRecord.id).then(() => {}, () => {})
     return {
       userId: keyRecord.user_id, via: 'api_key', keyId: keyRecord.id,
@@ -284,7 +305,7 @@ export async function authenticateApiKey(
  * owner turned the list on AND chose to apply it to the API. Otherwise (the
  * default) the key works from anywhere, as before.
  */
-async function apiKeyIpGate(req: NextApiRequest, auth: ApiKeyAuth | null): Promise<ApiKeyAuth | null> {
+export async function apiKeyIpGate(req: NextApiRequest, auth: ApiKeyAuth | null): Promise<ApiKeyAuth | null> {
   if (!auth) return null
   try {
     const { apiIpAllowed } = await import('./governance/guard')

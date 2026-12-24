@@ -13,15 +13,24 @@
 //
 // Cost guards: every call has a hard output cap, a timeout and no retries
 // beyond one; inputs are budgeted by the callers (lib/ai-crm/safety.ts).
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { getAIConfig, getAIClient } from '@/lib/ai-engine'
 import { platformKey, platformKeys } from '@/lib/platform-keys'
+import { wellFormedFetch } from '@/lib/well-formed'
 import { DATA_RULES } from './safety'
 
 export const DEFAULT_CLAUDE_MODEL = 'claude-opus-5-5'
 const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages'
-const OUTPUT_CAP = 1200
+const OUTPUT_CAP = 3200 // an agent's reply of 3,000 characters can still be translated
 
 export class AiUnavailable extends Error { constructor(code = 'ai_not_configured') { super(code) } }
+
+const deadlineOf = new AsyncLocalStorage<number>()
+/** Every model call made in `run` ends before `deadline` (epoch ms), by itself, so its quota is given back. */
+export const withAiDeadline = <T>(deadline: number, run: () => Promise<T>): Promise<T> => deadlineOf.run(deadline, run)
+/** The deadline of the running job, if any. */
+export const aiDeadline = () => deadlineOf.getStore()
+const inTime = (ms: number) => Math.min(ms, Math.max(1000, (deadlineOf.getStore() ?? Infinity) - Date.now()))
 
 export interface CompleteInput {
   system: string
@@ -52,12 +61,12 @@ export async function aiConfigured(): Promise<boolean> {
 /** One completion. The system prompt always carries the data-handling rules. */
 export async function aiComplete(p: CompleteInput): Promise<CompleteOutput> {
   const maxTokens = Math.max(16, Math.min(p.maxTokens ?? 500, OUTPUT_CAP))
-  const timeoutMs = Math.max(2000, Math.min(p.timeoutMs ?? 25000, 60000))
+  const timeoutMs = inTime(Math.max(2000, Math.min(p.timeoutMs ?? 25000, 60000)))
   const system = `${p.system}\n\n${DATA_RULES}${p.json ? '\n\nAnswer with ONE JSON object only, no prose, no code fences.' : ''}`
 
   const cfg = await getAIConfig().catch(() => null)
   if (cfg) {
-    const { client, model, provider } = await getAIClient({ timeoutMs, maxRetries: 1 })
+    const { client, model, provider } = await getAIClient({ timeoutMs, maxRetries: deadlineOf.getStore() ? 0 : 1 })
     const r = await client.chat.completions.create({
       model, max_tokens: maxTokens, temperature: p.temperature ?? 0.2,
       ...(p.json ? { response_format: { type: 'json_object' as const } } : {}),
@@ -75,7 +84,7 @@ export async function aiComplete(p: CompleteInput): Promise<CompleteOutput> {
   // Current Claude models always think; `effort: low` keeps it short and the
   // output budget leaves room for that on top of the answer. Sampling
   // parameters are not sent (current models reject them).
-  const res = await fetch(ANTHROPIC_URL, {
+  const res = await wellFormedFetch(ANTHROPIC_URL, {
     method: 'POST', signal: AbortSignal.timeout(timeoutMs),
     headers: {
       'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01',
@@ -128,7 +137,7 @@ export async function transcribeAudio(audio: { buffer: Buffer; mime: string; fil
   form.append('model', p.model)
   form.append('response_format', 'verbose_json') // verify: provider supports verbose_json (language + duration)
   const res = await fetch(`${p.baseURL}/audio/transcriptions`, {
-    method: 'POST', body: form, signal: AbortSignal.timeout(45000),
+    method: 'POST', body: form, signal: AbortSignal.timeout(inTime(45000)),
     headers: { Authorization: `Bearer ${p.apiKey}` },
   })
   if (!res.ok) throw new Error(`stt_http_${res.status}`)

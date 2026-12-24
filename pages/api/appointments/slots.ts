@@ -11,14 +11,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const { db, userId } = ctx
     const settings = await ensureSettings(db, userId)
-    const service = (await loadServices(db, userId, { activeOnly: true })).find(s => s.id === req.query.service_id)
+    // An appointment that exists can still be moved after its service was switched off.
+    const moving = isUuid(req.query.exclude) ? req.query.exclude : undefined
+    const service = (await loadServices(db, userId, { activeOnly: !moving })).find(s => s.id === req.query.service_id)
     if (!service) return res.status(400).json({ error: 'Choose a service', code: 'invalid_fields', fields: ['service_id'] })
     const date = isDateKey(req.query.date) ? req.query.date : todayKey(settings.timezone)
     const days = await availableSlots(db, userId, settings, {
       service, staff: await loadStaff(db, userId, { activeOnly: true }),
       staffId: isUuid(req.query.staff_id) ? req.query.staff_id : null, fromDate: date,
       days: Math.min(14, Math.max(1, parseInt(String(req.query.days || '1'), 10) || 1)),
-      excludeAppointmentId: isUuid(req.query.exclude) ? req.query.exclude : undefined, ignoreNotice: true,
+      excludeAppointmentId: moving, ignoreNotice: true,
     })
     return res.status(200).json({ timezone: settings.timezone, days })
   } catch (e) {

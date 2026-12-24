@@ -7,7 +7,7 @@
 import { supabaseAdmin } from '@/lib/supabase'
 import { parseToneProfile } from './core'
 import { cleanCustomerText, isSensitiveMessage, redactSensitive } from './safety'
-import { AiError, meteredComplete, planAccess, loadSettings, featureOn } from './server'
+import { AiError, meteredComplete, planAccess, loadSettings, featureOn, releaseQuota } from './server'
 
 const SCAN = 1500
 const KEEP = 150
@@ -52,7 +52,7 @@ JSON: {"summary": "<3-5 sentences>", "traits": {"formality": "", "length": "", "
       json: true, maxTokens: 500, temperature: 0.2,
     })
     const profile = parseToneProfile(out.text)
-    if (!profile) throw new AiError('ai_bad_output', 502, 'The AI returned an unusable profile')
+    if (!profile) { await releaseQuota(ownerId, 'tone'); throw new AiError('ai_bad_output', 502, 'The AI returned an unusable profile') }
 
     await db.from('ai_tone_examples').delete().eq('user_id', ownerId)
     if (recent.length) await db.from('ai_tone_examples').insert(recent.map(e => ({ user_id: ownerId, text: e.text.slice(0, 600), context: e.context })))

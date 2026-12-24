@@ -1,20 +1,41 @@
 // Warranties & maintenance contracts (roadmap #80) — server side:
 // input validation, contact upsert for QR registrations and the reminder sweep.
 import { supabaseAdmin } from '../supabase'
+import { isAccountSuspended } from '../account-state'
 import { isMissingDbObject } from '../db-compat'
 import { checkPlanLimit, getUserPlan } from '../middleware'
 import { phoneVariants } from '../wa-smart-send'
-import { planAllows } from './server'
+import { businessName, planAllows } from './server'
 import { sendCrmText } from './messaging'
 import {
-  expiryFromMonths, fillReminder, isIsoDate, maintenanceReminderDue, todayIn, warrantyReminderDue, addDays,
+  NO_FAILURE, expiryFromMonths, fillReminder, isIsoDate, maintenanceReminderDue, reminderFailed, reminderHours, todayIn, warrantyReminderDue, addDays,
 } from './warranty-dates'
+import { newContact } from '../outgoing-webhooks'
+import { takeTurns } from '@/lib/take-turns'
+import { likeText, orValue } from '@/lib/pg-filter'
+import { toLatinDigits } from '@/lib/bot-text'
 
 type Body = Record<string, unknown>
 
-export const WARRANTY_COLUMNS = 'id, contact_id, product_name, serial_number, purchase_date, starts_on, expires_on, status, source, registration_page_id, instance_id, remind_days_before, reminder_sent_at, notes, created_at, updated_at, contacts(id, name, phone)'
-export const MAINTENANCE_COLUMNS = 'id, contact_id, warranty_id, instance_id, title, interval_months, next_due_on, last_done_on, ends_on, remind_days_before, reminder_sent_for, is_active, notes, created_at, updated_at, contacts(id, name, phone), warranties(id, product_name)'
-export const PAGE_COLUMNS = 'id, slug, title, product_name, warranty_months, ask_serial, welcome_message, instance_id, tag, is_active, registrations, created_at, updated_at'
+export const WARRANTY_COLUMNS = 'id, contact_id, product_name, serial_number, purchase_date, starts_on, expires_on, status, source, registration_page_id, instance_id, remind_days_before, reminder_sent_at, reminder_error, reminder_retry_at, notes, created_at, updated_at, contacts(id, name, phone)'
+export const MAINTENANCE_COLUMNS = 'id, contact_id, warranty_id, instance_id, title, interval_months, next_due_on, last_done_on, ends_on, remind_days_before, reminder_sent_for, reminder_error, reminder_retry_at, is_active, notes, created_at, updated_at, contacts(id, name, phone), warranties(id, product_name)'
+export const PAGE_COLUMNS = 'id, slug, title, product_name, warranty_months, ask_serial, serial_mode, welcome_message, instance_id, tag, is_active, registrations, created_at, updated_at'
+
+/** ?page=&limit= of the lists (50 rows a page). */
+export function pageOf(req: { query: Partial<Record<string, string | string[]>> }) {
+  const limit = Math.min(Math.max(parseInt(String(req.query.limit || ''), 10) || 50, 1), 200)
+  const page = Math.max(parseInt(String(req.query.page || ''), 10) || 1, 1)
+  return { page, limit, from: (page - 1) * limit, to: page * limit - 1 }
+}
+
+/** .or() filter for what was typed in the search box: product, serial number, customer's name or number (column record_text, migration 575). */
+export function recordSearch(q: unknown): string | null {
+  const text = toLatinDigits(String(q || '')).trim().replace(/\s+/g, ' ').slice(0, 100)
+  if (!text) return null
+  // "+20 100 123" and "0100 123" find 20100123…
+  const digits = /^[+\d\s().-]+$/.test(text) ? text.replace(/\D/g, '').replace(/^0+/, '') : ''
+  return [text, digits.length >= 4 && digits !== text ? digits : ''].filter(Boolean).map(v => `record_text.ilike.${orValue(`%${likeText(v)}%`)}`).join(',')
+}
 
 /** Today's date in the account's time zone. */
 export async function accountToday(ownerId: string): Promise<string> {
@@ -80,8 +101,6 @@ export function parseWarrantyInput(body: Body, opts: { partial: boolean; today: 
     return bad('expires_on', 'expires_on or months required')
   }
   if (out.starts_on && out.expires_on && (out.expires_on as string) < (out.starts_on as string)) return bad('expires_on', 'expires_on is before starts_on')
-  // A new expiry date re-arms the reminder.
-  if (out.expires_on) out.reminder_sent_at = null
   return { ok: true, value: out }
 }
 
@@ -155,10 +174,23 @@ export function parsePageInput(body: Body, opts: { partial: boolean }): Parsed<R
   return { ok: true, value: out }
 }
 
+/** A link that belongs, or once belonged, to another registration page (labels with it may be on sold boxes). */
+export async function pageSlugTaken(slug: string, exceptId?: string): Promise<boolean> {
+  const { data } = await supabaseAdmin().from('warranty_registration_pages').select('id').contains('old_slugs', [slug]).limit(2)
+  return ((data || []) as { id: string }[]).some(p => p.id !== exceptId)
+}
+
+/** Printed labels of a page that customers may still scan. */
+export async function pageLabels(pageId: string): Promise<number> {
+  const { count, error } = await supabaseAdmin().from('warranty_serials').select('id', { count: 'exact', head: true }).eq('page_id', pageId).neq('status', 'void')
+  if (error) throw error
+  return count || 0
+}
+
 /** Digits of an international phone number, or null (8–15 digits, E.164). */
 export function normalizePhone(v: unknown): string | null {
   if (typeof v !== 'string') return null
-  let d = v.replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 0x660)).replace(/[^\d+]/g, '')
+  let d = toLatinDigits(v).replace(/[^\d+]/g, '')
   if (d.startsWith('00')) d = d.slice(2)
   d = d.replace(/\D/g, '')
   return d.length >= 8 && d.length <= 15 && !d.startsWith('0') ? d : null
@@ -166,9 +198,10 @@ export function normalizePhone(v: unknown): string | null {
 
 /**
  * Contact of `phone` for an account: existing one (tag added), else a new one
- * within the plan's contact limit. Returns null when the limit is reached.
+ * within the plan's contact limit (with the columns in `added`). Returns null
+ * when the limit is reached.
  */
-export async function upsertContactForRegistration(ownerId: string, phone: string, name: string, tag: string | null): Promise<{ id: string; created: boolean } | null> {
+export async function upsertContactForRegistration(ownerId: string, phone: string, name: string, tag: string | null, added: Record<string, unknown> = {}): Promise<{ id: string; created: boolean } | null> {
   const db = supabaseAdmin()
   const { data: found } = await db.from('contacts').select('id, name, tags').eq('user_id', ownerId).in('phone', phoneVariants(phone)).limit(1)
   const hit = found?.[0] as { id: string; name: string | null; tags: string[] | null } | undefined
@@ -181,13 +214,14 @@ export async function upsertContactForRegistration(ownerId: string, phone: strin
   }
   const limit = await checkPlanLimit(ownerId, 'contacts')
   if (!limit.allowed) return null
-  const { data, error } = await db.from('contacts').insert({ user_id: ownerId, phone, name, tags: tag ? [tag] : [] }).select('id').single()
+  const { data, error } = await db.from('contacts').insert({ user_id: ownerId, phone, name, tags: tag ? [tag] : [], ...added }).select('id').single()
   if (error) {
     // Lost a race with another insert of the same phone: use that row.
     const { data: again } = await db.from('contacts').select('id').eq('user_id', ownerId).eq('phone', phone).limit(1)
     if (again?.[0]) return { id: again[0].id, created: false }
     throw error
   }
+  await newContact(ownerId, { id: data.id, phone, name, tags: tag ? [tag] : [] }, 'warranty')
   return { id: data.id, created: true }
 }
 
@@ -208,7 +242,9 @@ const MAINTENANCE_TEXT: Record<Lang, string> = {
 
 const langOf = (v: unknown): Lang => (v === 'ar' || v === 'fr' || v === 'tr' ? v : 'en')
 
-function fmtDate(iso: string, lang: Lang): string {
+/** A date as it is written in the messages ("23 December 2026"). */
+export function messageDate(iso: string, language: unknown): string {
+  const lang = langOf(language)
   try {
     const [y, m, d] = iso.split('-').map(Number)
     return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-u-nu-latn' : lang === 'en' ? 'en-GB' : lang, { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' })
@@ -216,96 +252,115 @@ function fmtDate(iso: string, lang: Lang): string {
   } catch { return iso }
 }
 
+/** Values of the approved template: customer, product or plan, date, business. */
+export const reminderParams = (lang: unknown, name: string | null | undefined, product: string, date: string, business: string) =>
+  [name || '', product, messageDate(date, lang), business]
+
 /** Reminder text for one customer (account text when set, else the built-in one). */
 export function reminderText(kind: 'warranty' | 'maintenance', custom: string | null | undefined, lang: unknown, vars: { name?: string | null; product: string; date: string }): string {
   const l = langOf(lang)
   const base = custom && custom.trim() ? custom : (kind === 'warranty' ? WARRANTY_TEXT : MAINTENANCE_TEXT)[l]
   const fallbackName = { en: 'there', ar: 'عميلنا العزيز', fr: '', tr: '' }[l]
-  return fillReminder(base, { name: vars.name || fallbackName, product: vars.product, date: fmtDate(vars.date, l) }).replace(/ {2,}/g, ' ')
+  return fillReminder(base, { name: vars.name || fallbackName, product: vars.product, date: messageDate(vars.date, l) }).replace(/ {2,}/g, ' ')
 }
 
-// Errors that will not go away by retrying: give up on this reminder.
-const FINAL_ERRORS = new Set(['no_instance', 'instance_not_configured', 'opted_out', 'blocked', 'outside_window', 'Recipient has opted out', 'Recipient is blocked'])
+interface OwnerCtx { allowed: boolean; lang: Lang; today: string; daytime: boolean; warrantyText: string | null; maintenanceText: string | null; business: string }
 
-interface OwnerCtx { allowed: boolean; lang: Lang; today: string; warrantyText: string | null; maintenanceText: string | null }
+async function ownerContext(ownerId: string, now: Date): Promise<OwnerCtx> {
+  const db = supabaseAdmin()
+  const [suspended, plan, { data: u }, { data: st }, business] = await Promise.all([
+    isAccountSuspended(ownerId),
+    getUserPlan(ownerId),
+    db.from('users').select('language, timezone').eq('id', ownerId).maybeSingle(),
+    db.from('helpdesk_settings').select('warranty_reminder_text, maintenance_reminder_text').eq('user_id', ownerId).maybeSingle(),
+    businessName(ownerId),
+  ])
+  const user = u as { language?: string; timezone?: string } | null
+  const texts = st as { warranty_reminder_text?: string | null; maintenance_reminder_text?: string | null } | null
+  return {
+    allowed: !suspended && planAllows(plan, 'allow_warranties'),
+    lang: langOf(user?.language),
+    today: todayIn(user?.timezone, now),
+    daytime: reminderHours(user?.timezone, now),
+    warrantyText: texts?.warranty_reminder_text || null,
+    maintenanceText: texts?.maintenance_reminder_text || null,
+    business,
+  }
+}
+
+export type ReminderKind = 'warranty' | 'maintenance'
+const TABLE = { warranty: 'warranties', maintenance: 'maintenance_plans' } as const
+const REMINDER_COLUMNS = {
+  warranty: 'id, user_id, contact_id, instance_id, product_name, expires_on, remind_days_before, reminder_sent_at, reminder_failed_at, status, contacts(name, phone)',
+  maintenance: 'id, user_id, contact_id, instance_id, title, next_due_on, ends_on, remind_days_before, reminder_sent_for, reminder_failed_at, is_active, contacts(name, phone)',
+} as const
+
+/** Sends one reminder and stores what became of it. */
+async function sendReminder(kind: ReminderKind, r: Record<string, any>, ctx: OwnerCtx, now: Date, sentBy?: string): Promise<{ ok: boolean; error?: string }> {
+  const contact = (Array.isArray(r.contacts) ? r.contacts[0] : r.contacts) as { name?: string; phone?: string } | null
+  const [product, date] = kind === 'warranty' ? [r.product_name, r.expires_on] : [r.title, r.next_due_on]
+  const sent = contact?.phone ? await sendCrmText({
+    ownerId: r.user_id, to: contact.phone, instanceId: r.instance_id, contactId: r.contact_id, sentBy,
+    text: reminderText(kind, kind === 'warranty' ? ctx.warrantyText : ctx.maintenanceText, ctx.lang, { name: contact.name, product, date }),
+    messageKind: { kind: kind === 'warranty' ? 'support_warranty_reminder' : 'support_maintenance_reminder', params: reminderParams(ctx.lang, contact.name, product, date, ctx.business) },
+  }) : { ok: false, error: 'no_phone' }
+  const result = sent.ok
+    ? { ...NO_FAILURE, ...(kind === 'warranty' ? { reminder_sent_at: now.toISOString() } : { reminder_sent_for: date }) }
+    : reminderFailed(sent.error, r.reminder_failed_at, now)
+  // A date changed meanwhile has its own reminder.
+  const { error } = await supabaseAdmin().from(TABLE[kind]).update({ ...result, updated_at: now.toISOString() })
+    .eq('id', r.id).eq(kind === 'warranty' ? 'expires_on' : 'next_due_on', date)
+  if (error) console.error('[warranties] reminder result not stored:', error.message)
+  return { ok: sent.ok, error: sent.ok ? undefined : sent.error || 'send_failed' }
+}
+
+/** "Send again" of a person: now, at any hour. null = no such row. */
+export async function remindNow(kind: ReminderKind, ownerId: string, id: string, actorId: string): Promise<{ ok: boolean; error?: string } | null> {
+  const now = new Date()
+  const { data, error } = await supabaseAdmin().from(TABLE[kind]).select(REMINDER_COLUMNS[kind]).eq('id', id).eq('user_id', ownerId).maybeSingle()
+  if (error) throw error
+  return data && sendReminder(kind, data, await ownerContext(ownerId, now), now, actorId)
+}
 
 /**
  * Send due warranty-expiry and maintenance reminders (cron, every few
- * minutes). Each reminder is sent once; at most `batch` per kind per run.
+ * minutes; customers get them during the day). Each reminder is sent once; at
+ * most `batch` per kind per run.
  */
 export async function runWarrantyReminders(now: Date, opts: { batch?: number; deadlineMs?: number } = {}): Promise<{ warranties: number; maintenance: number }> {
   const db = supabaseAdmin()
   const batch = opts.batch ?? 60
   const deadline = Date.now() + (opts.deadlineMs ?? 18_000)
   const utcToday = todayIn('UTC', now)
-  // Widest window any account can be in: a reminder up to 365 days ahead, ±1 day of time zones.
   const owners = new Map<string, OwnerCtx>()
-  const ownerCtx = async (ownerId: string): Promise<OwnerCtx> => {
-    const hit = owners.get(ownerId)
-    if (hit) return hit
-    const [plan, { data: u }, { data: st }] = await Promise.all([
-      getUserPlan(ownerId),
-      db.from('users').select('language, timezone').eq('id', ownerId).maybeSingle(),
-      db.from('helpdesk_settings').select('warranty_reminder_text, maintenance_reminder_text').eq('user_id', ownerId).maybeSingle(),
-    ])
-    const ctx: OwnerCtx = {
-      allowed: planAllows(plan, 'allow_warranties'),
-      lang: langOf((u as { language?: string } | null)?.language),
-      today: todayIn((u as { timezone?: string } | null)?.timezone, now),
-      warrantyText: (st as { warranty_reminder_text?: string | null } | null)?.warranty_reminder_text || null,
-      maintenanceText: (st as { maintenance_reminder_text?: string | null } | null)?.maintenance_reminder_text || null,
-    }
-    owners.set(ownerId, ctx)
-    return ctx
+  const sent = { warranty: 0, maintenance: 0 }
+  const open = `reminder_failed_at.is.null,reminder_retry_at.lte.${now.toISOString()}`
+
+  const queries = {
+    warranty: db.from('warranties').select(REMINDER_COLUMNS.warranty)
+      .eq('status', 'active').is('reminder_sent_at', null).gt('remind_days_before', 0)
+      .gte('expires_on', addDays(utcToday, -1)).lte('remind_on', addDays(utcToday, 1)).or(open) // ±1 day: time zones
+      .order('reminder_tried_at', { ascending: true, nullsFirst: true }).order('expires_on', { ascending: true }).limit(batch * 4),
+    maintenance: db.from('maintenance_plans').select(REMINDER_COLUMNS.maintenance)
+      .eq('is_active', true).gt('remind_days_before', 0)
+      .gte('next_due_on', addDays(utcToday, -2)).lte('remind_on', addDays(utcToday, 1)).or(open)
+      .order('reminder_tried_at', { ascending: true, nullsFirst: true }).order('next_due_on', { ascending: true }).limit(batch * 4),
   }
-
-  let warranties = 0
-  let maintenance = 0
-
-  // ── Warranty expiry ─────────────────────────────────────────────────────────
-  const { data: ws, error: wErr } = await db.from('warranties')
-    .select('id, user_id, contact_id, instance_id, product_name, expires_on, remind_days_before, reminder_sent_at, status, contacts(name, phone)')
-    .eq('status', 'active').is('reminder_sent_at', null).gt('remind_days_before', 0)
-    .gte('expires_on', addDays(utcToday, -1)).lte('expires_on', addDays(utcToday, 366))
-    .order('expires_on', { ascending: true }).limit(batch * 4)
-  if (wErr && !isMissingDbObject(wErr)) console.error('[warranties] reminder query failed:', wErr.message)
-  for (const w of (ws || []) as Record<string, any>[]) {
-    if (warranties >= batch || Date.now() > deadline) break
-    const ctx = await ownerCtx(w.user_id)
-    if (!ctx.allowed || !warrantyReminderDue(w as never, ctx.today)) continue
-    const contact = (Array.isArray(w.contacts) ? w.contacts[0] : w.contacts) as { name?: string; phone?: string } | null
-    if (!contact?.phone) { await db.from('warranties').update({ reminder_sent_at: now.toISOString() }).eq('id', w.id); continue }
-    const text = reminderText('warranty', ctx.warrantyText, ctx.lang, { name: contact.name, product: w.product_name, date: w.expires_on })
-    const r = await sendCrmText({ ownerId: w.user_id, to: contact.phone, text, instanceId: w.instance_id, contactId: w.contact_id })
-    if (r.ok || FINAL_ERRORS.has(String(r.error))) {
-      await db.from('warranties').update({ reminder_sent_at: now.toISOString(), updated_at: now.toISOString() }).eq('id', w.id).is('reminder_sent_at', null)
-      if (r.ok) warranties++
+  for (const kind of ['warranty', 'maintenance'] as const) {
+    const { data, error } = await queries[kind]
+    if (error && !isMissingDbObject(error)) console.error(`[warranties] ${kind} query failed:`, error.message)
+    for (const r of takeTurns((data || []) as Record<string, any>[], x => x.user_id)) {
+      if (sent[kind] >= batch || Date.now() > deadline) break
+      if (!owners.has(r.user_id)) owners.set(r.user_id, await ownerContext(r.user_id, now))
+      const ctx = owners.get(r.user_id)!
+      // Back of the queue, whatever comes of it.
+      await db.from(TABLE[kind]).update({ reminder_tried_at: now.toISOString() }).eq('id', r.id)
+      const due = kind === 'warranty' ? warrantyReminderDue(r as never, ctx.today) : maintenanceReminderDue(r as never, ctx.today)
+      if (!ctx.allowed || !ctx.daytime || !due) continue
+      if ((await sendReminder(kind, r, ctx, now)).ok) sent[kind]++
     }
   }
-
-  // ── Maintenance due ─────────────────────────────────────────────────────────
-  const { data: ms, error: mErr } = await db.from('maintenance_plans')
-    .select('id, user_id, contact_id, instance_id, title, next_due_on, ends_on, remind_days_before, reminder_sent_for, is_active, contacts(name, phone)')
-    .eq('is_active', true).gt('remind_days_before', 0)
-    .gte('next_due_on', addDays(utcToday, -2)).lte('next_due_on', addDays(utcToday, 122))
-    .order('next_due_on', { ascending: true }).limit(batch * 4)
-  if (mErr && !isMissingDbObject(mErr)) console.error('[warranties] maintenance query failed:', mErr.message)
-  for (const m of (ms || []) as Record<string, any>[]) {
-    if (maintenance >= batch || Date.now() > deadline) break
-    const ctx = await ownerCtx(m.user_id)
-    if (!ctx.allowed || !maintenanceReminderDue(m as never, ctx.today)) continue
-    const contact = (Array.isArray(m.contacts) ? m.contacts[0] : m.contacts) as { name?: string; phone?: string } | null
-    const mark = () => db.from('maintenance_plans').update({ reminder_sent_for: m.next_due_on, updated_at: now.toISOString() }).eq('id', m.id)
-    if (!contact?.phone) { await mark(); continue }
-    const text = reminderText('maintenance', ctx.maintenanceText, ctx.lang, { name: contact.name, product: m.title, date: m.next_due_on })
-    const r = await sendCrmText({ ownerId: m.user_id, to: contact.phone, text, instanceId: m.instance_id, contactId: m.contact_id })
-    if (r.ok || FINAL_ERRORS.has(String(r.error))) {
-      await mark()
-      if (r.ok) maintenance++
-    }
-  }
-
-  return { warranties, maintenance }
+  return { warranties: sent.warranty, maintenance: sent.maintenance }
 }
 
 // ── Public QR registration page ─────────────────────────────────────────────
@@ -323,7 +378,10 @@ export async function loadRegistrationPage(slug: string): Promise<(PublicRegistr
   const clean = String(slug || '').trim().toLowerCase()
   if (!/^[a-z0-9-]{3,60}$/.test(clean)) return null
   const db = supabaseAdmin()
-  const { data, error } = await db.from('warranty_registration_pages').select('*').ilike('slug', clean).eq('is_active', true).maybeSingle()
+  const live = () => db.from('warranty_registration_pages').select('*').eq('is_active', true)
+  let { data, error } = await live().ilike('slug', clean).maybeSingle()
+  // The page's link was changed after its labels were printed.
+  if (!data && !error) ({ data, error } = await live().contains('old_slugs', [clean]).limit(1).maybeSingle())
   if (error) {
     if (!isMissingDbObject(error)) console.error('[warranty-page] load failed:', error.message)
     return null
@@ -335,6 +393,7 @@ export async function loadRegistrationPage(slug: string): Promise<(PublicRegistr
   return {
     id: data.id, user_id: data.user_id, instance_id: data.instance_id, tag: data.tag, welcome_message: data.welcome_message,
     slug: data.slug, title: data.title, product_name: data.product_name, warranty_months: data.warranty_months,
-    ask_serial: data.ask_serial !== false, business_name: (owner as { name?: string } | null)?.name || '',
+    // A page that checks the printed serial always asks for it.
+    ask_serial: data.ask_serial !== false || data.serial_mode === 'validated', business_name: (owner as { name?: string } | null)?.name || '',
   }
 }

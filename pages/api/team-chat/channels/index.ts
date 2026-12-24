@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireAccountPerson, autoDbError, check, fieldErrors } from '@/lib/crm-automation/server'
-import { accountPeople, canSee, ensureDefaultChannel, openDm, unreadByChannel, type ChannelRow } from '@/lib/crm-automation/team-chat'
+import { accountPeople, canSee, ensureDefaultChannel, formerPeople, openDm, unreadByChannel, type ChannelRow } from '@/lib/crm-automation/team-chat'
 import { effectiveStatus, isUuid, type PresenceRow } from '@/lib/crm-automation/logic'
 
 const GENERAL: Record<string, string> = { en: 'general', ar: 'عام', fr: 'général', tr: 'genel' }
@@ -39,14 +39,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     ])
     const list = ((check(chans) || []) as ChannelRow[]).filter(c => canSee(c, actorId))
     const pres = (presence.data || []) as PresenceRow[]
+    const partner = (c: ChannelRow) => (c.kind === 'dm' ? (c.members || []).find(m => m !== actorId) || null : null)
     return res.status(200).json({
       me: actorId,
       channels: list.map(c => ({
         id: c.id, kind: c.kind, name: c.name, topic: c.topic, is_default: c.is_default, created_by: c.created_by,
         last_message_at: c.last_message_at, unread: unread.get(c.id) || 0,
-        other_id: c.kind === 'dm' ? (c.members || []).find(m => m !== actorId) || null : null,
+        other_id: partner(c),
       })),
       people: people.map(p => ({ id: p.id, name: p.name, avatar_url: p.avatar_url, role: p.role, status: effectiveStatus(pres.find(x => x.member_id === p.id)) })),
+      // Left the team: their direct chats can still be read.
+      former: await formerPeople(db, people, list.filter(c => c.last_message_at).map(partner)),
     })
   } catch (e) {
     return autoDbError(res, e, 'team chat channels')

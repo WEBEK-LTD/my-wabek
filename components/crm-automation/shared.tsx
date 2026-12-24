@@ -1,6 +1,6 @@
 // Shared building blocks of the CRM automation pages: data hooks, access,
 // error text, plan lock, weekly hours editor, people pickers, delays.
-import React, { useMemo } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from 'react-query'
 import axios from 'axios'
 import { LockClosedIcon, SparklesIcon, CheckIcon } from '@heroicons/react/24/outline'
@@ -12,6 +12,7 @@ import { friendlyError, errorBody } from '@/components/campaigns/shared'
 import type { AutomationPlan } from '@/lib/crm-automation/plan-fields'
 import type { BusinessHours } from '@/lib/crm-automation/logic'
 import dict from '@/locales/dashboard/crm-automation/common'
+import { timeZones } from '@/lib/timezones'
 
 export type AutoKey = keyof typeof dict.en
 export const useAutoT = () => useT(dict)
@@ -86,17 +87,32 @@ export function fmtDelay(minutes: number, t: (k: AutoKey, v?: Record<string, str
   return [d ? t('days_n', { n: d }) : '', h ? t('hours_n', { n: h }) : '', mi ? t('minutes_n', { n: mi }) : ''].filter(Boolean).join(' ')
 }
 
+const DELAY_UNIT = { m: 1, h: 60, d: 1440 }
+type DelayUnit = keyof typeof DELAY_UNIT
+const delayUnit = (minutes: number): DelayUnit => (minutes && minutes % 1440 === 0 ? 'd' : minutes && minutes % 60 === 0 ? 'h' : 'm')
+
 /** Number + unit editor for a delay stored in minutes. */
 export function DelayInput({ minutes, onChange, disabled, label, allowZero = true }: { minutes: number; onChange: (m: number) => void; disabled?: boolean; label: string; allowZero?: boolean }) {
   const { t } = useAutoT()
-  const unit = minutes && minutes % 1440 === 0 ? 'd' : minutes && minutes % 60 === 0 ? 'h' : 'm'
-  const factor = unit === 'd' ? 1440 : unit === 'h' ? 60 : 1
+  // Number and unit stay as they were typed ("0.33 days" is 475 minutes): only another value from outside changes the unit.
+  const [unit, setUnit] = useState<DelayUnit>(() => delayUnit(minutes))
+  const sent = useRef(minutes)
+  useEffect(() => {
+    if (minutes !== sent.current && minutes % DELAY_UNIT[unit]) setUnit(delayUnit(minutes))
+    sent.current = minutes
+  }, [minutes]) // eslint-disable-line react-hooks/exhaustive-deps
+  const amount = Math.round((minutes / DELAY_UNIT[unit]) * 100) / 100
+  const change = (n: number, u: DelayUnit) => {
+    setUnit(u)
+    sent.current = Math.max(0, Math.min(525600, Math.round(n * DELAY_UNIT[u]))) || (allowZero ? 0 : DELAY_UNIT[u])
+    onChange(sent.current)
+  }
   return (
     <div className="flex items-center gap-2">
-      <div className="w-24"><Input size="sm" type="number" dir="ltr" min={allowZero ? 0 : 1} max={525600} value={minutes / factor} disabled={disabled} aria-label={label}
-        onChange={e => onChange(Math.max(allowZero ? 0 : 1, Math.min(525600, Math.round((Number(e.target.value) || 0) * factor))))} /></div>
+      <div className="w-24"><Input size="sm" type="number" dir="ltr" min={allowZero ? 0 : 1} max={525600 / DELAY_UNIT[unit]} step="any" value={amount} disabled={disabled} aria-label={label}
+        onChange={e => change(Number(e.target.value) || 0, unit)} /></div>
       <div className="w-32"><Select size="sm" value={unit} disabled={disabled} aria-label={label}
-        onChange={e => { const f = e.target.value === 'd' ? 1440 : e.target.value === 'h' ? 60 : 1; onChange(Math.max(allowZero ? 0 : 1, Math.round((minutes / factor) * f))) }}
+        onChange={e => change(amount, e.target.value as DelayUnit)}
         options={[{ value: 'm', label: t('unit_minutes') }, { value: 'h', label: t('unit_hours') }, { value: 'd', label: t('unit_days') }]} /></div>
     </div>
   )
@@ -104,13 +120,7 @@ export function DelayInput({ minutes, onChange, disabled, label, allowZero = tru
 
 /* ── Weekly hours (business hours, shifts, send windows) ──── */
 
-export function timeZones(): string[] {
-  try {
-    const list = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone')
-    if (list?.length) return ['UTC', ...list.filter(z => z !== 'UTC')]
-  } catch { /* old browsers */ }
-  return ['UTC', 'Europe/Istanbul', 'Asia/Riyadh', 'Asia/Dubai', 'Africa/Cairo', 'Europe/Paris', 'Europe/London', 'America/New_York']
-}
+export { timeZones }
 
 export function defaultHours(): BusinessHours {
   let tz = 'UTC'
@@ -150,6 +160,7 @@ export function HoursEditor({ value, onChange, disabled, idPrefix = 'hours' }: {
                     className="h-8 rounded-[10px] border border-line bg-surface px-2 text-sm text-ink disabled:opacity-60" />
                 </span>
               ) : <span className="ms-auto text-xs text-muted">{t('closed')}</span>}
+              {d.open && d.end > '00:00' && d.end <= d.start && <span className="w-full text-end text-xs text-muted">{t('next_day')}</span>}
             </li>
           )
         })}

@@ -19,6 +19,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!address) return res.status(400).json({ error: 'Enter a location, a city or an address', code: 'invalid_address' })
     const currency = isCurrency(b.currency) ? b.currency : s.base_currency
     const r = await quoteDelivery(db, c.ownerId, address, Number(b.subtotal) || 0, currency, s)
-    return res.status(200).json({ zone: r.zone ? { id: r.zone.id, name: r.zone.name } : null, fee: r.fee, currency, free_delivery: r.freeDelivery, below_minimum: r.belowMinimum, has_zones: r.hasZones })
+    return res.status(200).json({ zone: r.zone ? { id: r.zone.id, name: r.zone.name } : null, fee: r.rateMissing ? null : r.fee, rate_missing: r.rateMissing, currency, free_delivery: r.freeDelivery, below_minimum: r.belowMinimum, has_zones: r.hasZones })
   } catch (e) { return sendError(res, e, 'quote') }
 }

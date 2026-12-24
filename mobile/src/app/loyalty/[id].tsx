@@ -11,6 +11,7 @@ import { Avatar, Btn, Empty, Loader, Ltr, Screen, T, TopBar } from '@/components
 import { GateView } from '@/components/CrmKit'
 import { Guard, Tiles, useCanEdit } from '@/components/GrowthKit'
 import { AdjustSheet } from '@/components/LoyaltySheets'
+import { usePhone } from '@/lib/usePhone'
 
 export default function LoyaltyMemberScreen() {
   const gt = useGT()
@@ -26,6 +27,7 @@ function Body() {
   const { fmtNumber, fmtDate } = useI18n()
   const gt = useGT()
   const money = useMoney()
+  const { phoneText, who } = usePhone()
   const canEdit = useCanEdit('growth')
   const [adjusting, setAdjusting] = useState(false)
   const d = useApi<{ member: LoyaltyMember; transactions: LoyaltyTx[] }>(id ? `/api/growth/loyalty/members/${id}` : null)
@@ -35,7 +37,7 @@ function Body() {
   if (!m) return <><TopBar title={gt('gr_loyalty')} /><Loader /></>
   return (
     <View style={{ flex: 1 }}>
-      <TopBar title={m.name || `+${m.phone}`} subtitle={m.name ? `+${m.phone}` : undefined} />
+      <TopBar title={who(m.name, m.phone)} subtitle={m.name ? phoneText(m.phone) : undefined} />
       <FlatList
         data={d.data?.transactions || []}
         keyExtractor={x => x.id}
@@ -44,7 +46,7 @@ function Body() {
         ListHeaderComponent={
           <View style={{ gap: 12, paddingBottom: 6 }}>
             <View style={{ marginHorizontal: 16, padding: 16, borderRadius: 22, backgroundColor: C.deep, flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-              <Avatar name={m.name || m.phone} size={48} />
+              <Avatar name={who(m.name, m.phone)} size={48} />
               <View style={{ flex: 1 }}>
                 <T size={12.5} color={C.onDeepMuted}>{gt('gr_l_balance')}</T>
                 <Ltr w="bold" size={30} color={C.green} style={{ alignSelf: 'flex-start' }}>{fmtNumber(m.points_balance)}</Ltr>
@@ -66,7 +68,7 @@ function Body() {
           <View style={{ marginHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: C.lineSoft }}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <T size={14}>{gt(`gr_lk_${item.kind}` as GrowthKey)}</T>
-              <T size={12} color={C.muted} numberOfLines={2}>{[item.note, item.order_ref, fmtDate(item.created_at)].filter(Boolean).join(' · ')}</T>
+              <T size={12} color={C.muted} numberOfLines={2}>{[item.note, item.order_ref?.replace(/^\w+:/, '#'), fmtDate(item.created_at)].filter(Boolean).join(' · ')}</T>
             </View>
             <Ltr w="bold" size={15} color={item.points >= 0 ? C.success : C.danger}>{`${item.points >= 0 ? '+' : ''}${fmtNumber(item.points)}`}</Ltr>
           </View>

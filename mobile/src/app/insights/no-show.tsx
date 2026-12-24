@@ -8,6 +8,8 @@ import { C } from '@/lib/theme'
 import { useSalesT } from '@/i18n/sales'
 import { Avatar, Badge, Card, Empty, IconBtn, T } from '@/components/ui'
 import { AreaScreen } from '@/components/SalesKit'
+import { usePhone } from '@/lib/usePhone'
+import { dialDigits } from '@/lib/digits'
 
 interface Appt {
   id: string; customer_name: string | null; customer_phone: string | null; contact_id: string | null; starts_at: string; status: string
@@ -18,6 +20,7 @@ const level = (s: number) => (s >= 60 ? 'high' : s >= 35 ? 'medium' : 'low')
 export default function NoShow() {
   const { fmtDate, fmtTime, fmtNumber } = useI18n()
   const st = useSalesT()
+  const { who } = usePhone()
   const r = useApi<{ no_show: Appt[] }>('/api/crm/insights/overview')
   const list = r.data?.no_show || []
   return (
@@ -26,7 +29,7 @@ export default function NoShow() {
       {list.length === 0 ? <Empty icon="calendar" title={st('in_noshow_empty')} /> : (
         <Card padded={false}>
           {list.map((a, i) => {
-            const name = a.customer_name || (a.customer_phone ? `+${a.customer_phone}` : '—')
+            const name = who(a.customer_name, a.customer_phone)
             const svc = Array.isArray(a.service) ? a.service[0]?.name : a.service?.name
             const lv = level(a.risk_score)
             return (
@@ -44,7 +47,7 @@ export default function NoShow() {
                     </View>
                   </View>
                 </Pressable>
-                {a.customer_phone ? <IconBtn name="call" label={st('call')} size={40} onPress={() => void Linking.openURL(`tel:+${a.customer_phone!.replace(/\D/g, '')}`)} /> : null}
+                {dialDigits(a.customer_phone) ? <IconBtn name="call" label={st('call')} size={40} onPress={() => void Linking.openURL(`tel:+${dialDigits(a.customer_phone)}`)} /> : null}
               </View>
             )
           })}

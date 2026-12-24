@@ -84,7 +84,8 @@ export type ChatCommand =
  * Commands a customer can type (any case, Arabic / Turkish / French aliases):
  *   NOTIFY <code> · نبهني <code>       → back-in-stock alert
  *   PRICE <code>  · سعر <code>         → price-drop alert
- *   PAUSE · إيقاف · DURDUR · PAUSE      → pause a recurring order
+ *   PAUSE · تأجيل · DURDUR · PAUSE      → pause a recurring order ("إيقاف" of older reminders is an
+ *                                         opt-out word: lib/wa-inbound/open-questions)
  *   RESUME · استئناف · DEVAM · REPRENDRE → resume it
  * Interactive button ids "cm:notify:<productId>" / "cm:price:<productId>" map the same way.
  */
@@ -98,7 +99,7 @@ export function parseChatCommand(text: unknown): ChatCommand | null {
   const p = s.match(/^(price|سعر|fiyat|prix)\s+#?([\p{L}\p{N}_.-]{1,64})$/iu)
   if (p) return { kind: 'notify_price', code: p[2] }
   const w = s.toLowerCase().replace(/["'«»“”.!]/g, '').trim()
-  if (['pause', 'إيقاف', 'ايقاف', 'durdur'].includes(w)) return { kind: 'pause_subscription' }
+  if (['pause', 'تأجيل', 'تاجيل', 'إيقاف', 'ايقاف', 'durdur'].includes(w)) return { kind: 'pause_subscription' }
   if (['resume', 'استئناف', 'استئناف الطلب', 'devam', 'reprendre'].includes(w)) return { kind: 'resume_subscription' }
   return null
 }

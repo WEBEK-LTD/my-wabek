@@ -46,6 +46,9 @@ export default defineMessages({
     title_404: "404 | Page Not Found",
     title_500: "500 – Server Error | {name}",
     mk_redirecting: "Redirecting...",
+    mk_link_inactive: 'This link is not active',
+    mk_link_inactive_shop: '{shop} no longer uses this link. Please contact them another way.',
+    mk_link_inactive_note: 'The link was switched off or deleted.',
     mk_redirect_note: "You are being taken to the link destination.",
     // Footer: more public pages (wave E4)
     footer_migrate: "Migration service",
@@ -96,6 +99,9 @@ export default defineMessages({
     title_404: "404 | الصفحة غير موجودة",
     title_500: "500 – خطأ في الخادم | {name}",
     mk_redirecting: "جارٍ التحويل…",
+    mk_link_inactive: 'هذا الرابط غير مفعّل',
+    mk_link_inactive_shop: 'أُوقف هذا الرابط. يُرجى التواصل مع {shop} بطريقة أخرى.',
+    mk_link_inactive_note: 'أُوقف هذا الرابط أو حُذف.',
     mk_redirect_note: "يجري نقلك إلى وجهة الرابط.",
     // Footer: more public pages (wave E4)
     footer_migrate: "خدمة نقل البيانات",
@@ -146,6 +152,9 @@ export default defineMessages({
     title_404: "404 | Page introuvable",
     title_500: "500 – Erreur serveur | {name}",
     mk_redirecting: "Redirection…",
+    mk_link_inactive: 'Ce lien n’est pas actif',
+    mk_link_inactive_shop: '{shop} n’utilise plus ce lien. Contactez cette entreprise autrement.',
+    mk_link_inactive_note: 'Le lien a été désactivé ou supprimé.',
     mk_redirect_note: "Vous êtes redirigé vers la destination du lien.",
     // Footer: more public pages (wave E4)
     footer_migrate: "Service de migration",
@@ -196,6 +205,9 @@ export default defineMessages({
     title_404: "404 | Sayfa Bulunamadı",
     title_500: "500 – Sunucu Hatası | {name}",
     mk_redirecting: "Yönlendiriliyor…",
+    mk_link_inactive: 'Bu bağlantı etkin değil',
+    mk_link_inactive_shop: '{shop} artık bu bağlantıyı kullanmıyor. Lütfen başka bir yoldan ulaşın.',
+    mk_link_inactive_note: 'Bağlantı kapatılmış veya silinmiş.',
     mk_redirect_note: "Bağlantının hedefine yönlendiriliyorsunuz.",
     // Footer: more public pages (wave E4)
     footer_migrate: "Taşıma hizmeti",

@@ -24,7 +24,7 @@ export async function recordConsent(c: ConsentChange): Promise<void> {
   const { error } = await supabaseAdmin().from('contacts').update({ opted_out: !c.marketing })
     .eq('user_id', c.userId).eq('id', c.contactId)
   if (error) throw error
-  await onSubscriptionChanged({ userId: c.userId, phone: c.phone, contactId: c.contactId, optedOut: !c.marketing, source: 'api' })
+  await onSubscriptionChanged({ userId: c.userId, phone: c.phone, contactId: c.contactId, optedOut: !c.marketing, source: c.source })
 }
 
 /** Audit hook for portal actions: governance audit log (best effort, never throws). */

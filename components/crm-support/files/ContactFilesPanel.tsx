@@ -19,7 +19,8 @@ import messages from '@/locales/dashboard/crm-support/files'
 import common from '@/locales/dashboard/crm-support/common'
 import commonA from '@/locales/dashboard/common-a'
 import { usePortalFileShare } from '@/components/portal/usePortalFileShare'
-import { FILE_CATEGORIES, FILE_MIME_EXT, MAX_FILE_BYTES, previewKind, sizeParts, type FileCategory } from '@/lib/crm-support/file-types'
+import { FILE_CATEGORIES, FILE_MIME_EXT, MAX_FILE_BYTES, fileMime, previewKind, sizeParts, type FileCategory } from '@/lib/crm-support/file-types'
+import { uploadCustomerFile } from './uploadFile'
 
 export interface LibraryFile {
   id: string
@@ -78,15 +79,12 @@ export default function ContactFilesPanel({ contactId, canEdit }: ContactPanelPr
 
   const maxMb = MAX_FILE_BYTES / 1024 / 1024
   const upload = async (file: File) => {
+    const mime = fileMime(file.name, file.type)
+    if (!mime) { toast.error(t('bad_type', { name: file.name })); return }
     if (file.size > MAX_FILE_BYTES) { toast.error(t('too_large', { name: file.name, size: maxMb })); return }
-    const form = new FormData()
-    form.append('contact_id', contactId)
-    form.append('file', file, file.name)
     setUploads(u => [...u, { name: file.name, pct: 0 }])
     try {
-      await axios.post('/api/crm/files', form, {
-        onUploadProgress: e => setUploads(u => u.map(x => (x.name === file.name ? { ...x, pct: e.total ? Math.round((e.loaded / e.total) * 100) : x.pct } : x))),
-      })
+      await uploadCustomerFile(contactId, file, mime, pct => setUploads(u => u.map(x => (x.name === file.name ? { ...x, pct } : x))))
       toast.success(t('uploaded', { name: file.name }))
     } catch (e) {
       const code = errorCode(e)
@@ -100,7 +98,6 @@ export default function ContactFilesPanel({ contactId, canEdit }: ContactPanelPr
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     disabled: !canEdit,
     multiple: true,
-    maxFiles: 10,
     accept: Object.fromEntries(Object.entries(FILE_MIME_EXT).map(([m, ext]) => [m, [`.${ext}`]])),
     onDrop: (accepted, rejected) => {
       rejected.forEach(r => toast.error(t('bad_type', { name: r.file.name })))

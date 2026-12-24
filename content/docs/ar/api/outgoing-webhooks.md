@@ -15,9 +15,9 @@ slug: api/outgoing-webhooks
 | الحدث | متى يُرسل |
 |---|---|
 | `message_received` | عندما يرسل إليك جهة اتصال رسالة (رقم Cloud API أو واتساب ويب) |
-| `message_sent` | عند إرسال أي رسالة صادرة: عبر API أو صندوق الوارد أو الحملات أو روبوت المحادثة أو الأتمتة أو الذكاء الاصطناعي (لا تُضمَّن رموز التحقق أبدًا) |
-| `message_status` | عندما تصبح رسالة صادرة `delivered` أو `read` أو `failed` |
-| `contact_created` | عند إنشاء جهة اتصال جديدة (من لوحة التحكم أو API أو أول رسالة من رقم غير معروف) |
+| `message_sent` | عند إرسال أي رسالة صادرة: عبر API أو صندوق الوارد أو الحملات أو روبوت المحادثة أو الأتمتة أو الذكاء الاصطناعي (ما عدا الرسائل التي تحمل رمز تحقق) |
+| `message_status` | عندما تصبح رسالة صادرة `delivered` أو `read` أو `failed`. ويشمل رموز التحقق، دون الرمز نفسه |
+| `contact_created` | عند إنشاء جهة اتصال جديدة: من لوحة التحكم أو API أو أول رسالة من رقم غير معروف أو استيراد أو نموذج أو حجز أو مزامنة متجر أو CRM أو إضافة Chrome. وتُرسل جهات الاستيراد والمزامنة واحدة تلو الأخرى في الخلفية |
 | `campaign_completed` | عند انتهاء حملة من الإرسال |
 | `opt_out` | عندما يلغي جهة اتصال اشتراكه (الكلمة `STOP` أو زر لوحة التحكم أو API) |
 | `opt_in` | عندما يعيد جهة اتصال اشتراكه (الكلمة `START` أو زر لوحة التحكم أو API) |
@@ -27,6 +27,9 @@ slug: api/outgoing-webhooks
 | `deal.stage_changed` | عند نقل صفقة إلى مرحلة أخرى في مسار المبيعات (باقة Pro) |
 | `deal.won` | عند تحديد صفقة كرابحة (باقة Pro) |
 | `deal.lost` | عند تحديد صفقة كخاسرة (باقة Pro) |
+| `order.paid` | عند سداد طلب من المتجر بالكامل |
+| `ticket.created` | عند فتح تذكرة دعم من فريقك أو من العميل أو من قاعدة أو من API |
+| `appointment.booked` | عند حجز موعد من العميل أو من فريقك |
 
 ## الطلب
 
@@ -73,15 +76,20 @@ X-WABEK-Signature: sha256=3f6c…e91b
 |---|---|
 | `message_received` | `message_id`، `id`، `from`، `name`، `message`، `type`، `media_url`، `contact_id`، `instance_id`، `provider` (`cloud_api` / `wa_web`) |
 | `message_sent` | `message_id`، `id`، `to`، `message`، `type`، `method` (`text` / `template` / `wa_web` / `media`)، `source` (`api`، `campaign`، `chatbot`، `automation`، `live_chat`، …)، `template`، `contact_id`، `campaign_id`، `instance_id` |
-| `message_status` | `message_id`، `id`، `status` (`delivered` / `read` / `failed`)، `to`، `contact_id`، `campaign_id`، `instance_id`، `error` (`{code, message}` عند الفشل فقط) |
-| `contact_created` | `contact_id`، `phone`، `name`، `email`، `tags`، `source` (`dashboard` / `api` / `inbound_message`) |
+| `message_status` | `message_id`، `id`، `status` (`delivered` / `read` / `failed`)، `to`، `contact_id`، `campaign_id`، `instance_id`، `error` (`{code, message}` عند الفشل فقط)، `otp_id` (لرموز [إرسال رمز تحقق](/docs/api/send-otp) فقط، وتكون `id` حينها `null`) |
+| `contact_created` | `contact_id`، `phone`، `name`، `email`، `tags`، `source` (`dashboard` أو `api` أو `inbound_message` أو `import` أو `form` أو `appointment` أو `extension` أو اسم المتجر أو الـ CRM المتصل) |
 | `campaign_completed` | `campaign_id`، `name`، `status`، `total`، `sent`، `failed`، `completed_at` |
-| `opt_out` / `opt_in` | `phone`، `contact_id`، `opted_out`، `source` (`keyword` / `dashboard` / `api`)، `instance_id` |
+| `opt_out` / `opt_in` | `phone`، `contact_id`، `opted_out`، `source` (`keyword` / `dashboard` / `api` / `portal`)، `instance_id` |
 | `chatbot_triggered` | `flow_id`، `flow_name`، `trigger_type`، `from`، `message`، `instance_id` |
 | `link_clicked` | `link_id`، `short_code`، `url`، `clicked_at` |
 | `deal.created` / `deal.won` | `deal` ([كائن الصفقة](/docs/api/crm-deals)) |
 | `deal.stage_changed` | `deal`، `from_stage` `{id, name}`، `to_stage` `{id, name}` |
 | `deal.lost` | `deal`، `lost_reason` |
+| `order.paid` | `order`: ‏`id`، `number`، `status`، `payment_status`، `payment_method`، `currency`، `customer_name`، `customer_phone`، `contact_id`، `source`، `created_at`، `updated_at`، `total`، `amount_paid`، `subtotal`، `delivery_fee` |
+| `ticket.created` | `ticket`: ‏`id`، `number`، `subject`، `description`، `priority`، `status`، `source`، `tags`، `contact_id`، `conversation_id`، `assignee_id`، `first_response_due_at`، … |
+| `appointment.booked` | `appointment`: ‏`id`، `service_id`، `staff_id`، `contact_id`، `customer_name`، `customer_phone`، `customer_email`، `starts_at`، `ends_at`، `status`، `source`، `currency`، `notes`، `created_at`، `price`، `deposit_amount` |
+
+يُرسل `message_received` للرسائل فقط، لا للتفاعلات ولا الرسائل المعدّلة أو المحذوفة ولا تصويت الاستطلاعات ولا المكالمات الفائتة. وعندما تحمل رسالة من إحدى القنوات عدة ملفات يكون `media_url` أولها، وتضم `attachments` الملفات كلها (`url` و`mime` و`filename`). وعندما يُخفي واتساب رقم العميل يكون `from` معرّف واتساب المنتهي بـ `@lid` بدلًا من رقم الهاتف.
 
 للإرسال التجريبي (زر **Test**) الترويسات والغلاف نفسها مع الحقل `"test": true`.
 
@@ -170,10 +178,15 @@ def wabek_hook():
 | المهلة | 5 ثوانٍ |
 | النجاح | أي استجابة `2xx` |
 | إعادة المحاولة | يُعاد التسليم الفاشل بفواصل متزايدة — نحو 1 و5 و15 و60 و180 دقيقة — حتى 6 محاولات إجمالًا، بمعرّف `X-WABEK-Delivery` نفسه |
-| الحد الأقصى | 20 رابطًا لكل حدث |
+| الحد الأقصى | 100 Webhook لكل حساب |
+| الإيقاف التلقائي | بعد 25 فشلًا متتاليًا يُوقف الـ Webhook مؤقتًا ويصلك إشعار |
 | حجم الاستجابة المقروءة | حتى 64 كيلوبايت |
 
 أعد استجابة `2xx` بسرعة، ونفّذ المعالجة الثقيلة في الخلفية. قد يصل التسليم أكثر من مرة أو بغير ترتيب، فاجعل معالجتك متساوية الأثر (idempotent).
+
+### الـ Webhook الموقوف مؤقتًا
+
+يتوقف الـ Webhook مؤقتًا إذا أوقفته أنت، أو تلقائيًا بعد 25 فشلًا متتاليًا. لا تُسجَّل أحداث جديدة أثناء الإيقاف. أما الأحداث التي كانت تنتظر إعادة المحاولة فتبقى حتى 3 أيام: يظهر عددها بجانب الـ Webhook، ويرسلها زر **استئناف** واحدًا تلو الآخر. وبعد 3 أيام، أو عند حذف الـ Webhook، تُسجَّل كفاشلة.
 
 ## اختبار الرابط
 

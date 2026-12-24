@@ -19,6 +19,20 @@ export const isValidPoint = (p: { lat?: unknown; lng?: unknown } | null | undefi
   !!p && typeof p.lat === 'number' && typeof p.lng === 'number' && Number.isFinite(p.lat) && Number.isFinite(p.lng)
   && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180 && !(p.lat === 0 && p.lng === 0)
 
+/** A coordinate as typed or sent: a number, or text with a decimal point or comma (also Arabic digits). */
+function coordinate(v: unknown): number {
+  if (typeof v === 'number') return v
+  if (typeof v !== 'string') return NaN
+  const s = v.replace(/[٠-٩۰-۹]/g, d => String(d.charCodeAt(0) & 15)).replace(/[\s\u200e\u200f]/g, '').replace(/[,٫]/, '.')
+  return /^[+-]?\d+(\.\d+)?$/.test(s) ? Number(s) : NaN
+}
+
+/** The point given by two typed or sent coordinates, or null when it is not one. */
+export function readPoint(lat: unknown, lng: unknown): { lat: number; lng: number } | null {
+  const p = { lat: coordinate(lat), lng: coordinate(lng) }
+  return isValidPoint(p) ? p : null
+}
+
 /** Length of an open path start → points[order[0]] → … (km). */
 export function pathKm(start: { lat: number; lng: number } | null, pts: Point[], order: number[]): number {
   let total = 0

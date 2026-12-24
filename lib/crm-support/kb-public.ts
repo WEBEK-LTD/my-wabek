@@ -4,12 +4,25 @@
 import { supabaseAdmin } from '../supabase'
 import { getUserPlan } from '../middleware'
 import { planAllows } from './server'
-import { plainText, rankArticles } from './kb-search'
-import { parsePublicSlug } from './kb-api'
+import { readableLine, rankArticles } from './kb-search'
+import { KB_LANGUAGES, parsePublicSlug } from './kb-api'
 
 export interface HelpArticleSummary { slug: string; title: string; excerpt: string; language: string; category: string | null; updated_at: string }
 export interface HelpArticleFull extends HelpArticleSummary { id: string; body: string }
-export interface HelpCenter { slug: string; title: string | null; articles: HelpArticleSummary[]; categories: string[] }
+export interface HelpCenter { slug: string; title: string | null; lang: HelpLang; articles: HelpArticleSummary[]; categories: string[] }
+
+export type HelpLang = (typeof KB_LANGUAGES)[number]
+export const helpLang = (v: unknown): HelpLang | null => ((KB_LANGUAGES as readonly unknown[]).includes(v) ? v as HelpLang : null)
+
+/** The page around the articles speaks their language; without articles, the business's own. */
+export function centerLang(articles: { language: string }[], ownerLang: unknown): HelpLang {
+  const count = new Map<HelpLang, number>()
+  for (const a of articles) { const l = helpLang(a.language); if (l) count.set(l, (count.get(l) || 0) + 1) }
+  const own = helpLang(ownerLang)
+  let best = own
+  for (const [l, n] of Array.from(count)) if (n > (best ? count.get(best) || 0 : 0)) best = l
+  return best || 'en'
+}
 
 interface Loaded { ownerId: string; center: HelpCenter; full: HelpArticleFull[] }
 
@@ -29,13 +42,14 @@ async function load(slugRaw: unknown): Promise<Loaded | null> {
   const full: HelpArticleFull[] = (rows || []).map((r: Record<string, any>) => ({
     id: r.id, slug: r.slug, title: r.title, body: r.body || '', language: r.language,
     category: r.kb_categories?.name || null, updated_at: r.updated_at,
-    excerpt: plainText(r.body || '').slice(0, 200),
+    excerpt: readableLine(r.body || '').slice(0, 200),
   }))
   const catOrder = new Map<string, number>()
   for (const r of rows || []) { const c = (r as Record<string, any>).kb_categories; if (c?.name && !catOrder.has(c.name)) catOrder.set(c.name, c.sort_order ?? 0) }
   const categories = Array.from(catOrder.entries()).sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0])).map(([n]) => n)
   const articles = full.map(({ id: _id, body: _body, ...rest }) => rest)
-  return { ownerId: s.user_id, center: { slug: String(s.kb_public_slug), title: s.kb_public_title || null, articles, categories }, full }
+  const { data: owner } = await db.from('users').select('language').eq('id', s.user_id).maybeSingle()
+  return { ownerId: s.user_id, center: { slug: String(s.kb_public_slug), title: s.kb_public_title || null, lang: centerLang(full, owner?.language), articles, categories }, full }
 }
 
 /** The help center (index page), optionally with search results for `q`. */

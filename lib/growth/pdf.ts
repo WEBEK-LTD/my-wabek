@@ -8,8 +8,10 @@ import path from 'path'
 import { PDFDocument, rgb, type PDFFont, type PDFPage, type PDFImage, type RGB } from 'pdf-lib'
 import fontkit from '@pdf-lib/fontkit'
 import type { QuoteRow } from './quotes'
-import { formatMoney } from './core/quote-math'
+import { formatMoney } from '@/lib/commerce/money'
 import type { GrowthSettings } from './settings'
+import type { PublicBrand } from './public'
+import { drawRun, runWidth } from '@/lib/pdf-text'
 import { publicBaseUrl } from './urls'
 
 // ── Labels ────────────────────────────────────────────────────────────────
@@ -54,12 +56,12 @@ class Writer {
   constructor(fonts: Fonts) { this.fonts = fonts }
   font(rtl: boolean, bold: boolean) { return rtl ? (bold ? this.fonts.arabicBold : this.fonts.arabic) : (bold ? this.fonts.latinBold : this.fonts.latin) }
   width(text: string, size: number, bold = false, rtl = false): number {
-    return bidiRuns(text, rtl).reduce((w, r) => w + this.font(r.rtl, bold).widthOfTextAtSize(r.text, size), 0)
+    return bidiRuns(text, rtl).reduce((w, r) => w + runWidth(this.font(r.rtl, bold), r.text, size), 0)
   }
   /** Draw one line. `x` is the start edge in the paragraph direction (right edge for RTL). */
   draw(page: PDFPage, text: string, o: { x: number; y: number; size: number; bold?: boolean; color?: RGB; rtl: boolean; align?: 'start' | 'end' | 'center'; width?: number }) {
     const runs = bidiRuns(text, o.rtl)
-    const widths = runs.map(r => this.font(r.rtl, !!o.bold).widthOfTextAtSize(r.text, o.size))
+    const widths = runs.map(r => runWidth(this.font(r.rtl, !!o.bold), r.text, o.size))
     const total = widths.reduce((a, b) => a + b, 0)
     const box = o.width ?? 0
     // Left edge of the whole line in page coordinates.
@@ -76,7 +78,7 @@ class Writer {
     let cx = left
     for (const i of order) {
       const r = runs[i]
-      page.drawText(r.text, { x: cx, y: o.y, size: o.size, font: this.font(r.rtl, !!o.bold), color: o.color || INK })
+      drawRun(page, this.font(r.rtl, !!o.bold), r.text, { x: cx, y: o.y, size: o.size, color: o.color || INK })
       cx += widths[i]
     }
   }
@@ -139,7 +141,8 @@ function fmtDate(iso: string | null | undefined, lang: string): string {
 
 const fill = (s: string, v: Record<string, string>) => s.replace(/\{(\w+)\}/g, (m, k) => v[k] ?? m)
 
-export async function renderQuotePdf(q: QuoteRow, settings: GrowthSettings, company: string): Promise<Uint8Array> {
+/** `brand`: name and logo as on the online quote (publicBrand). */
+export async function renderQuotePdf(q: QuoteRow, settings: GrowthSettings, { company, logo_url }: Pick<PublicBrand, 'company' | 'logo_url'>): Promise<Uint8Array> {
   const lang = (q.language in LABELS ? q.language : 'en') as keyof typeof LABELS
   const L: Labels = LABELS[lang]
   const rtl = lang === 'ar'
@@ -148,7 +151,7 @@ export async function renderQuotePdf(q: QuoteRow, settings: GrowthSettings, comp
   const [latin, latinBold, arabic, arabicBold] = await Promise.all((['latin', 'latinBold', 'arabic', 'arabicBold'] as FontKey[]).map(async k => doc.embedFont(await fontBytes(k), { subset: true })))
   const W = new Writer({ latin, latinBold, arabic, arabicBold })
   const brand = hexToRgb(settings.brand.color)
-  const logo = await loadLogo(doc, settings.brand.logo_url)
+  const logo = await loadLogo(doc, logo_url)
   doc.setTitle(`${L.title} ${q.number}`)
   doc.setAuthor(company || 'WABEK')
   doc.setCreator('WABEK')
@@ -160,6 +163,8 @@ export async function renderQuotePdf(q: QuoteRow, settings: GrowthSettings, comp
   const X = (fromStart: number, width = 0) => (rtl ? PW - M - fromStart - width : M + fromStart)
   const SX = (fromStart: number) => (rtl ? PW - M - fromStart : M + fromStart) // start edge for W.draw
   const money = (n: number) => formatMoney(n, q.currency, lang)
+
+  const plain = (n: number) => new Intl.NumberFormat(lang === 'ar' ? 'ar-u-nu-latn' : lang, { maximumFractionDigits: 6 }).format(n)
 
   const pages: PDFPage[] = []
   let page!: PDFPage
@@ -230,7 +235,6 @@ export async function renderQuotePdf(q: QuoteRow, settings: GrowthSettings, comp
     y -= 22
   }
   drawHeader()
-  const qtyText = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2))
   q.items.forEach((it, idx) => {
     const nameLines = W.wrap(it.name, 10, cols[1].w - 12, true)
     const descLines = it.description ? W.wrap(it.description, 8.5, cols[1].w - 12) : []
@@ -243,10 +247,10 @@ export async function renderQuotePdf(q: QuoteRow, settings: GrowthSettings, comp
     let ly = top
     nameLines.forEach(l => { W.draw(page, l, { x: SX(colStart(1) + 6), y: ly, size: 10, bold: true, rtl }); ly -= 13 })
     descLines.forEach(l => { W.draw(page, l, { x: SX(colStart(1) + 6), y: ly, size: 8.5, color: MUTED, rtl }); ly -= 11 })
-    if (it.discount_pct) W.draw(page, `-${it.discount_pct}%`, { x: SX(colStart(1) + 6), y: ly, size: 8.5, color: brand, rtl })
-    W.draw(page, qtyText(it.qty), { x: SX(colStart(2) + 6), y: top, size: 9.5, rtl, align: 'end', width: cols[2].w - 12 })
+    if (it.discount_pct) W.draw(page, `-${plain(it.discount_pct)}%`, { x: SX(colStart(1) + 6), y: ly, size: 8.5, color: brand, rtl })
+    W.draw(page, plain(it.qty), { x: SX(colStart(2) + 6), y: top, size: 9.5, rtl, align: 'end', width: cols[2].w - 12 })
     W.draw(page, money(it.unit_price), { x: SX(colStart(3) + 6), y: top, size: 9.5, rtl, align: 'end', width: cols[3].w - 12 })
-    W.draw(page, it.tax_pct ? `${it.tax_pct}%` : '—', { x: SX(colStart(4) + 6), y: top, size: 9.5, rtl, align: 'end', width: cols[4].w - 12 })
+    W.draw(page, it.tax_pct ? `${plain(it.tax_pct)}%` : '—', { x: SX(colStart(4) + 6), y: top, size: 9.5, rtl, align: 'end', width: cols[4].w - 12 })
     W.draw(page, money(it.net), { x: SX(colStart(5) + 6), y: top, size: 9.5, bold: true, rtl, align: 'end', width: cols[5].w - 12 })
     y -= rowH
     page.drawLine({ start: { x: M, y }, end: { x: M + CW, y }, thickness: 0.6, color: LINE })
@@ -254,7 +258,7 @@ export async function renderQuotePdf(q: QuoteRow, settings: GrowthSettings, comp
 
   // ── Totals (end side) ──
   const rows: Array<[string, string, boolean]> = [[L.subtotal, money(q.subtotal), false]]
-  if (q.discount_total > 0) rows.push([q.discount_type === 'percent' ? `${L.discount} (${q.discount_value}%)` : L.discount, `-${money(q.discount_total)}`, false])
+  if (q.discount_total > 0) rows.push([q.discount_type === 'percent' ? `${L.discount} (${plain(q.discount_value)}%)` : L.discount, `-${money(q.discount_total)}`, false])
   if (q.tax_total > 0) rows.push([L.tax_total, money(q.tax_total), false])
   const totalsH = rows.length * 18 + 34
   if (y - totalsH < M + 40) newPage()

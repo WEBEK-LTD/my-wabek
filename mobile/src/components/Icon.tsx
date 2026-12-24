@@ -16,6 +16,7 @@ const P: Record<string, { d?: string[]; circles?: [number, number, number][]; re
   plus: { d: ['M12 5v14M5 12h14'] },
   back: { d: ['M15 6l-6 6 6 6'], flip: true },
   chevron: { d: ['M9 6l6 6-6 6'], flip: true },
+  arrowDown: { d: ['M12 5v14M6 13l6 6 6-6'] },
   forward: { d: ['M5 12h14M13 6l6 6-6 6'], flip: true },
   send: { d: ['M4 12l16-8-6 16-2.5-6.5z'], flip: true },
   attach: { d: ['M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9'] },

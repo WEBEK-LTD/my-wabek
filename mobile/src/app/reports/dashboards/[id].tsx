@@ -4,12 +4,12 @@ import { View } from 'react-native'
 import { useLocalSearchParams } from 'expo-router'
 import { useI18n } from '@/i18n'
 import { api } from '@/lib/api'
-import { useApi } from '@/lib/useApi'
+import { useApi, useErrorText } from '@/lib/useApi'
 import { useMoney } from '@/lib/money'
 import { C } from '@/lib/theme'
 import { maxOf, pctOf } from '@/lib/sales/logic'
 import { useSalesT, type SalesKey } from '@/i18n/sales'
-import { Card, Loader, Ltr, T } from '@/components/ui'
+import { Card, ErrorView, Loader, Ltr, T } from '@/components/ui'
 import { CardTitle } from '@/components/CrmKit'
 import { AreaScreen, BarRow } from '@/components/SalesKit'
 
@@ -29,11 +29,14 @@ export default function DashboardView() {
   const money = useMoney()
   const d = useApi<{ dashboard: { name: string; description: string | null; widgets: Widget[] } }>(id ? `/api/reports/dashboards/${id}` : null)
   const [results, setResults] = useState<Record<string, Result> | null>(null)
+  const [failed, setFailed] = useState<unknown>(null)
+  const errText = useErrorText()
   const widgets = d.data?.dashboard.widgets || []
 
   const loadData = useCallback(async () => {
+    setFailed(null)
     if (!widgets.length) { setResults({}); return }
-    try { setResults((await api<{ results: Record<string, Result> }>('/api/reports/dashboards/data', { method: 'POST', body: { widgets } })).results) } catch { setResults({}) }
+    try { setResults((await api<{ results: Record<string, Result> }>('/api/reports/dashboards/data', { method: 'POST', body: { widgets } })).results) } catch (e) { setFailed(e) }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [JSON.stringify(widgets)])
   useEffect(() => { if (d.data) void loadData() }, [d.data, loadData])
@@ -50,8 +53,8 @@ export default function DashboardView() {
 
   return (
     <AreaScreen title={d.data?.dashboard.name || st('rp_dashboards')} subtitle={d.data?.dashboard.description || undefined} area={st('rp_dashboards')}
-      loading={d.loading && !d.data} error={!d.data ? d.error : null} onRetry={d.reload} refreshing={d.refreshing} onRefresh={() => { d.refresh(); setResults(null) }}>
-      {results === null ? <Loader /> : widgets.map(w => {
+      loading={d.loading && !d.data} error={!d.data ? d.error : null} onRetry={d.reload} refreshing={d.refreshing} onRefresh={d.refresh}>
+      {failed ? <ErrorView message={errText(failed)} onRetry={() => { setResults(null); void loadData() }} /> : results === null ? <Loader /> : widgets.map(w => {
         const r = results[w.id]
         if (!r) return null
         const data = r.data

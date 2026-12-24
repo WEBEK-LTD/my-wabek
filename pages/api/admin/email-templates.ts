@@ -130,7 +130,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const to = typeof body.to === 'string' ? body.to.trim().toLowerCase() : ''
     if (!EMAIL_RE.test(to) || to.length > 254) return res.status(400).json({ error: 'Invalid email address' })
     if (!(await hitRateLimit(`email-template-test:${admin.userId}`, 20, 60 * 60))) {
-      return res.status(429).json({ error: 'Too many test emails. Please try again later.' })
+      return res.status(429).json({ error: 'Too many test emails. Please try again later.', code: 'rate_limited' })
     }
     const ok = await sendEmail({ to, subject: `[Test] ${rendered.subject}`, html: rendered.html, text: rendered.text })
     if (!ok) return res.status(502).json({ error: 'The email could not be sent (check the SMTP settings)' })

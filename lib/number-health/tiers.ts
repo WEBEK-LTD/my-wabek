@@ -2,7 +2,8 @@
 //
 // Graph API fields on GET /{phone-number-id}:
 //   quality_rating        GREEN | YELLOW | RED | UNKNOWN (sometimes NA)
-//   messaging_limit_tier  TIER_50 | TIER_250 | TIER_1K | TIER_2K | TIER_10K | TIER_100K | TIER_UNLIMITED
+//   whatsapp_business_manager_messaging_limit   the limit; shared by all numbers of a business
+//   messaging_limit_tier  the same in older Graph versions: TIER_50 | TIER_250 | TIER_1K | TIER_2K | TIER_10K | TIER_100K | TIER_UNLIMITED
 //   status                CONNECTED | FLAGGED | RESTRICTED | PENDING | DISCONNECTED | BANNED | ...
 // Webhook field `phone_number_quality_update` carries `event`
 // (FLAGGED | UNFLAGGED | DOWNGRADE | UPGRADE | ONBOARDING) and `current_limit`.
@@ -76,3 +77,44 @@ export function limitUsagePct(sent: number, tier: unknown): number | null {
   if (!lim) return null
   return Math.min(999, Math.round((Math.max(0, sent) / lim) * 100))
 }
+
+// ── Restrictions ─────────────────────────────────────────────────────────────
+
+export interface Restriction {
+  event?: string; violation_type?: string; restriction_type?: string; ban_state?: string
+  /** Meta: seconds since 1970, or an ISO date. */
+  expiration?: number | string | null
+  /** When Meta told us (ISO). */
+  since?: string
+}
+
+/** End of a restriction in milliseconds; null = Meta named none. */
+export function restrictionEnd(r: Restriction | null | undefined): number | null {
+  const v = r?.expiration
+  if (v === null || v === undefined || v === '') return null
+  const n = Number(v)
+  const ms = Number.isFinite(n) ? (n > 1e12 ? n : n * 1000) : Date.parse(String(v))
+  return Number.isFinite(ms) && ms > 0 ? ms : null
+}
+
+/** The restriction while it lasts: null once its end has passed. */
+export function currentRestriction<T extends Restriction>(r: T | null | undefined, now = Date.now()): T | null {
+  if (!r) return null
+  const end = restrictionEnd(r)
+  return end !== null && end <= now ? null : r
+}
+
+/**
+ * Whether Meta answering "CONNECTED" ends a restriction without an end date:
+ * the number came back, or the note is a day old.
+ */
+export function endedByConnection(r: Restriction, prevStatus: unknown, now = Date.now()): boolean {
+  if (restrictionEnd(r) !== null) return false
+  const since = Date.parse(String(r.since || ''))
+  return normNumberStatus(prevStatus) !== 'CONNECTED' || !Number.isFinite(since) || now - since > 86400_000
+}
+
+/** ban_info.waba_ban_state in which Meta has switched the account off. SCHEDULE_FOR_DISABLE is still a warning, REINSTATE the way back. */
+export const isBanned = (banState: unknown) => String(banState || '').toUpperCase() === 'DISABLE'
+export const isReinstated = (event: unknown, banState?: unknown) =>
+  String(banState || '').toUpperCase() === 'REINSTATE' || /REINSTATE/.test(String(event || '').toUpperCase())

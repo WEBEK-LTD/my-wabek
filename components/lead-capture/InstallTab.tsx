@@ -11,6 +11,7 @@ import common from '@/locales/dashboard/lead-capture/common'
 import { FORMS_KEY } from './FormsTab'
 import { CodeBlock, OVERVIEW_KEY, SaveBar, ViewOnlyNotice, formCode, snippetFor, useErrText, useNumberLabel, type LeadForm, type Overview, SectionTitle } from './shared'
 import type { EmbedSettings } from './shared'
+import { wrongDomains } from '@/lib/lead-capture/core'
 
 export default function InstallTab({ overview, embed, canEdit }: { overview: Overview; embed: EmbedSettings; canEdit: boolean }) {
   const { t, fmtNumber } = useT(messages)
@@ -29,6 +30,8 @@ export default function InstallTab({ overview, embed, canEdit }: { overview: Ove
   useEffect(() => setDraft(initial), [initial])
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial)
   const [rotating, setRotating] = useState(false)
+  const wrong = wrongDomains(draft.domains.split(/[\n,]+/))
+  const [showWrong, setShowWrong] = useState(false)
 
   const save = useMutation(() => axios.put('/api/lead-capture/embed', {
     instance_id: draft.instance_id || null,
@@ -102,11 +105,11 @@ export default function InstallTab({ overview, embed, canEdit }: { overview: Ove
               <Input dir="ltr" inputMode="tel" value={draft.wa_phone} maxLength={24} onChange={e => setDraft(d => ({ ...d, wa_phone: e.target.value }))} placeholder={t('wa_phone_ph')} disabled={ro} />
             </Field>
           </div>
-          <Field label={t('domains')} hint={t('domains_hint')}>
+          <Field label={t('domains')} hint={t('domains_hint')} error={showWrong && wrong.length ? t('domains_wrong', { list: wrong.slice(0, 3).join(', ') }) : undefined}>
             <Textarea rows={5} dir="ltr" className="font-mono text-[13px]" value={draft.domains} onChange={e => setDraft(d => ({ ...d, domains: e.target.value }))} placeholder={t('domains_ph')} disabled={ro} />
           </Field>
         </div>
-        {canEdit && <SaveBar dirty={dirty} saving={save.isLoading} onSave={() => save.mutate()} onDiscard={() => setDraft(initial)} />}
+        {canEdit && <SaveBar dirty={dirty} saving={save.isLoading} onSave={() => { if (wrong.length) setShowWrong(true); else save.mutate() }} onDiscard={() => setDraft(initial)} />}
       </Card>
 
       <div className="grid gap-5 lg:grid-cols-2">

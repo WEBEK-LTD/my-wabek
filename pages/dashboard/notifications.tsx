@@ -34,11 +34,11 @@ export default function NotificationsPage() {
   const { t, lang, locale, fmtRelative } = useT(messages)
   const [filter, setFilter] = useState('all')
 
-  // The Unread tab is filtered on the server (own pages, own "load more").
-  const unreadOnly = filter === 'unread'
-  const listKey = ['notifications-all', unreadOnly]
+  // Every tab is filtered on the server (own pages, own "load more").
+  const listKey = ['notifications-all', filter]
+  const tabQuery = filter === 'all' ? '' : filter === 'unread' ? '&unread=1' : `&type=${filter}`
   const { data, isLoading, isError, refetch, isFetching, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery<NotifPage>(listKey,
-    ({ pageParam }) => axios.get(`/api/notifications?limit=50${unreadOnly ? '&unread=1' : ''}${pageParam ? `&before=${encodeURIComponent(pageParam)}` : ''}`).then(r => r.data),
+    ({ pageParam }) => axios.get(`/api/notifications?limit=50${tabQuery}${pageParam ? `&before=${encodeURIComponent(pageParam)}` : ''}`).then(r => r.data),
     { getNextPageParam: last => last?.next_before || undefined })
   const notifications: Notification[] = (data?.pages || []).flatMap(p => p.notifications || [])
 
@@ -74,10 +74,8 @@ export default function NotificationsPage() {
   const firstPage = data?.pages?.[0]
   const unreadCount = typeof firstPage?.unread_count === 'number' ? firstPage.unread_count : notifications.filter(n => !n.is_read).length
 
-  const filtered = filter === 'unread'
-    ? notifications.filter(n => !n.is_read)
-    : filter === 'all' ? notifications
-    : notifications.filter(n => n.type === filter)
+  // One marked as read leaves the Unread tab at once.
+  const filtered = filter === 'unread' ? notifications.filter(n => !n.is_read) : notifications
 
   const groups = useMemo(() => {
     const dayFmt = new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long' })
@@ -102,14 +100,13 @@ export default function NotificationsPage() {
     else if (/^https?:\/\//i.test(n.link)) window.location.href = n.link
   }
 
-  const count = (type: string) => notifications.filter(n => n.type === type).length
   const tabs = [
-    { id: 'all', label: t('f_all'), count: (!unreadOnly && notifications.length) || undefined },
+    { id: 'all', label: t('f_all') },
     { id: 'unread', label: t('f_unread'), count: unreadCount || undefined },
-    { id: 'message', label: t('f_message'), count: count('message') || undefined },
-    { id: 'campaign', label: t('f_campaign'), count: count('campaign') || undefined },
-    { id: 'success', label: t('f_success'), count: count('success') || undefined },
-    { id: 'warning', label: t('f_warning'), count: count('warning') || undefined },
+    { id: 'message', label: t('f_message') },
+    { id: 'campaign', label: t('f_campaign') },
+    { id: 'success', label: t('f_success') },
+    { id: 'warning', label: t('f_warning') },
   ]
 
   return (
@@ -141,7 +138,7 @@ export default function NotificationsPage() {
           <EmptyState variant="card" icon={ExclamationTriangleIcon} title={t('error')}
             action={<Button variant="secondary" icon={ArrowPathIcon} loading={isFetching} onClick={() => refetch()}>{t('retry')}</Button>} />
         ) : filtered.length === 0 ? (
-          notifications.length === 0
+          filter === 'all'
             ? <EmptyState variant="card" icon={BellIcon} title={t('empty')} description={t('empty_d')} />
             : <EmptyState variant="card" icon={BellIcon} title={t('empty_filter')} description={t('empty_filter_d')}
                 action={<Button variant="secondary" onClick={() => setFilter('all')}>{t('show_all')}</Button>} />

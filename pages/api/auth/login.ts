@@ -1,10 +1,12 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase'
-import { comparePassword } from '@/lib/auth'
+import { ACCOUNT_SUSPENDED_ERROR, comparePassword } from '@/lib/auth'
 import { authRateLimitAsync, hitRateLimit, logAction, getClientIp } from '@/lib/middleware'
-import { getSetting } from '@/lib/settings'
+import { settingNumber } from '@/lib/settings'
 import { completeSignIn, maskEmail, requireSecondFactor, sendVerificationCode } from '@/lib/auth-flows'
+import { maintenanceError, maintenanceOn } from '@/lib/maintenance'
+import { pickLang } from '@/lib/impersonation/policy'
 
 const schema = z.object({
   email: z.string().email().max(254),
@@ -12,16 +14,19 @@ const schema = z.object({
   // The mobile app's per-install id (used for "trust this device"). Browsers
   // use an HttpOnly cookie instead and anything they send here is ignored.
   deviceFingerprint: z.string().max(128).optional(),
+  /** 'email': send the two-step code by email instead of WhatsApp. */
+  code_by: z.enum(['email']).optional(),
 })
 
-const LOCKOUT_MINUTES = 15
+const RATE_WINDOW_MINUTES = 15
 const GENERIC_INVALID = 'Invalid email or password'
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
+const lockedMinutes = (lockedUntil: string) => Math.max(1, Math.ceil((new Date(lockedUntil).getTime() - Date.now()) / 60000))
+
 function lockedMessage(lockedUntil: string): string {
-  const mins = Math.max(1, Math.ceil((new Date(lockedUntil).getTime() - Date.now()) / 60000))
-  return `Account temporarily locked. Try again in ${mins} minutes.`
+  return `Account temporarily locked. Try again in ${lockedMinutes(lockedUntil)} minutes.`
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -36,12 +41,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     // Throttle guessing per (account, IP) and per account across all IPs.
     // Applied before the account is looked up, so it reveals nothing.
+    const maxAttempts = await settingNumber('max_login_attempts')
     const [perPair, perAccount] = await Promise.all([
-      hitRateLimit(`login:${email}:${ip}`, 10, LOCKOUT_MINUTES * 60),
-      hitRateLimit(`login:${email}`, 30, LOCKOUT_MINUTES * 60),
+      hitRateLimit(`login:${email}:${ip}`, Math.max(10, maxAttempts + 2), RATE_WINDOW_MINUTES * 60),
+      hitRateLimit(`login:${email}`, 30, RATE_WINDOW_MINUTES * 60),
     ])
     if (!perPair || !perAccount) {
-      return res.status(429).json({ error: 'Too many login attempts. Please try again later.' })
+      return res.status(429).json({ error: 'Too many login attempts. Please try again later.', code: 'rate_limited' })
     }
 
     const { data: user } = await db.from('users').select('*').eq('email', email).maybeSingle()
@@ -53,19 +59,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // wrong — otherwise the lock would confirm a correct guess.
     if (user && user.locked_until && new Date(user.locked_until) > new Date()) {
       if (!valid) await logAction({ userId: user.id, action: 'login_failed', ipAddress: ip })
-      return res.status(429).json({ error: lockedMessage(user.locked_until) })
+      return res.status(429).json({ error: lockedMessage(user.locked_until), code: 'login_locked', minutes: lockedMinutes(user.locked_until) })
     }
 
     if (!user || !valid) {
       if (user) {
-        const maxAttempts = Math.max(3, Number(await getSetting('max_login_attempts', 5)) || 5)
         const lockExpired = !!user.locked_until
         const prev = lockExpired ? 0 : (user.failed_login_attempts || 0)
         const attempts = prev + 1
         const update: Record<string, unknown> = { failed_login_attempts: attempts }
         if (lockExpired) update.locked_until = null
         if (attempts >= maxAttempts) {
-          update.locked_until = new Date(Date.now() + LOCKOUT_MINUTES * 60000).toISOString()
+          update.locked_until = new Date(Date.now() + (await settingNumber('lockout_minutes')) * 60000).toISOString()
         }
         await db.from('users').update(update).eq('id', user.id)
         await logAction({ userId: user.id, action: 'login_failed', ipAddress: ip })
@@ -78,7 +83,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     // Password is correct — only now reveal account state.
-    if (user.is_active === false) return res.status(403).json({ error: 'Account suspended' })
+    if (user.is_active === false) return res.status(403).json(ACCOUNT_SUSPENDED_ERROR)
+
+    if (user.role !== 'admin' && await maintenanceOn()) return res.status(503).json(maintenanceError(pickLang(req.cookies?.wabek_lang, req.headers['accept-language'])))
 
     await db.from('users').update({ failed_login_attempts: 0, locked_until: null }).eq('id', user.id)
 
@@ -98,7 +105,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     // Two-step verification (same step for OAuth and magic-link sign-ins).
-    const second = await requireSecondFactor(req, user, { appDeviceId: body.deviceFingerprint })
+    const second = await requireSecondFactor(req, user, { appDeviceId: body.deviceFingerprint, byEmail: body.code_by === 'email' })
     if (second) return res.status(second.status).json(second.body)
 
     const token = await completeSignIn(req, res, user)

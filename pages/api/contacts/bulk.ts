@@ -4,6 +4,9 @@ import { supabaseAdmin } from '@/lib/supabase'
 import {
   ContactFilter, applyContactFilter, chunks, isUuid, parseContactFilter, runLimited, scanContacts,
 } from '@/lib/contacts-query'
+import { applyAccess, idsInAccess, recordAccess } from '@/lib/governance/scope'
+import { audit, governDeleteContacts } from '@/lib/governance/audit'
+import { textArray } from '@/lib/pg-filter'
 
 /**
  * POST /api/contacts/bulk
@@ -13,13 +16,19 @@ import {
  *     tags?: string[] | tag?: string }                 // add_tag / remove_tag (≤ 20 tags)
  * → 200 { success: true, action, matched, affected }  (+ `deleted` for delete)
  *   matched = contacts targeted, affected = rows actually changed.
+ * Only contacts the person may see are targeted (record access, branches).
+ * Deleted contacts go to the recycle bin (plans with backups). A very large
+ * delete stops before the time limit: `remaining` > 0, send it again.
  *
  * Side effects: none of these actions change opted_out, and the single-contact
  * endpoint emits no webhook for block / unblock / delete / tag edits, so there
  * is nothing to emit here either.
  */
+export const config = { maxDuration: 26 }
+
 const MAX_IDS = 1000
 const MAX_FILTER = 50_000
+const BUDGET_MS = 20_000
 const ID_CHUNK = 200 // keeps `id=in.(…)` URLs well under proxy limits
 const CONCURRENCY = 6
 
@@ -36,6 +45,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   const user = await requireMemberAccess(req, res, 'contacts')
   if (!user) return
+  const started = Date.now()
   const db = supabaseAdmin()
   const userId = user.userId
 
@@ -69,38 +79,56 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const now = new Date().toISOString()
   try {
+    const access = await recordAccess(user)
+    if (ids) ids = await idsInAccess(access, 'contact', ids)
     // How many contacts the filter selects (the UI showed this number).
     let matched = ids ? ids.length : 0
     if (filter) {
-      const { count } = check(await applyContactFilter(
+      const { count } = check(await applyAccess(applyContactFilter(
         db.from('contacts').select('id', { count: 'exact', head: true }), userId, filter,
-      ))
+      ), access, 'contact'))
       matched = count || 0
       if (matched > MAX_FILTER) {
         return res.status(400).json({ error: `Too many contacts for one bulk action (max ${MAX_FILTER}). Narrow the filter.`, code: 'bulk_too_many', limit: MAX_FILTER })
       }
-      if (!matched) return res.status(200).json({ success: true, action, matched: 0, affected: 0, ...(action === 'delete' ? { deleted: 0 } : {}) })
+    }
+    if (!matched) return res.status(200).json({ success: true, action, matched: 0, affected: 0, ...(action === 'delete' ? { deleted: 0 } : {}) })
+
+    if (action === 'delete') {
+      if (filter) {
+        const found: string[] = []
+        await scanContacts(db, userId, filter, {
+          select: 'id, created_at', max: MAX_FILTER, deadline: started + BUDGET_MS / 2, where: q => applyAccess(q, access, 'contact'), onRows: rows => { found.push(...rows.map(r => r.id)) },
+        })
+        ids = found
+      }
+      const deadline = started + BUDGET_MS
+      const deleted = await governDeleteContacts(req, user, ids!, deadline)
+      const partly = matched > deleted && (Date.now() > deadline || ids!.length < matched)
+      return res.status(200).json({ success: true, action, matched, affected: deleted, deleted, ...(partly ? { remaining: matched - deleted } : {}) })
     }
 
-    if (action === 'delete' || action === 'block' || action === 'unblock') {
+    const done = async (affected: number) => {
+      if (affected) await audit(req, user, { action: 'update', entity_type: 'contact', summary: `bulk ${action}: ${affected} contacts`, after: tags.length ? { tags } : null })
+      return res.status(200).json({ success: true, action, matched, affected })
+    }
+
+    if (action === 'block' || action === 'unblock') {
       const run = async (scope: (q: any) => any): Promise<number> => { // eslint-disable-line @typescript-eslint/no-explicit-any
-        let q
-        if (action === 'delete') q = db.from('contacts').delete({ count: 'exact' })
-        else q = db.from('contacts').update({ is_blocked: action === 'block', updated_at: now }, { count: 'exact' })
-          .eq('is_blocked', action !== 'block') // count only rows that actually change
-        const { count } = check(await scope(q))
+        const { count } = check(await scope(db.from('contacts').update({ is_blocked: action === 'block', updated_at: now }, { count: 'exact' })
+          .eq('is_blocked', action !== 'block'))) // count only rows that actually change
         return count || 0
       }
       let affected = 0
       if (filter) {
         // One statement for the whole filter (count checked above).
-        affected = await run(q => applyContactFilter(q, userId, filter!))
+        affected = await run(q => applyAccess(applyContactFilter(q, userId, filter!), access, 'contact'))
       } else {
         await runLimited(chunks(ids!, ID_CHUNK), CONCURRENCY, async part => {
           affected += await run(q => q.eq('user_id', userId).in('id', part))
         })
       }
-      return res.status(200).json({ success: true, action, matched, affected, ...(action === 'delete' ? { deleted: affected } : {}) })
+      return done(affected)
     }
 
     // add_tag / remove_tag: read (id, tags), compute the new array per row,
@@ -131,7 +159,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         select: 'id, created_at, tags',
         max: MAX_FILTER,
         // remove_tag only needs rows that carry one of the tags
-        where: action === 'remove_tag' ? q => q.overlaps('tags', tags) : undefined,
+        where: q => applyAccess(action === 'remove_tag' ? q.overlaps('tags', textArray(tags)) : q, access, 'contact'),
         onRows: plan,
       })
     } else {
@@ -150,7 +178,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         .eq('user_id', userId).in('id', w.ids))
       affected += count || 0
     })
-    return res.status(200).json({ success: true, action, matched, affected })
+    return done(affected)
   } catch (err) {
     console.error(`[contacts] bulk ${action} error:`, (err as Error).message)
     return res.status(500).json({ error: 'Bulk action failed' })

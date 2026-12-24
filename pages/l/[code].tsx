@@ -9,7 +9,7 @@ import { ErrorScreen } from '@/components/marketing/ErrorScreen'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/marketing'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
-import { hashClickIp, isBotClick } from '@/lib/link-safety'
+import { hashClickIp, isBotClick, linkContactId } from '@/lib/link-safety'
 
 // Visual fallback only: getServerSideProps below always answers with a redirect.
 export default function RedirectPage() {
@@ -120,10 +120,17 @@ async function resolveShortLink(context: GetServerSidePropsContext) {
     const ip = (typeof nfIp === 'string' && nfIp.trim())
       || (context.req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim()
       || context.req.socket.remoteAddress || ''
+    let owner: { user_id: string; short_code: string } | null = null
     try {
+      owner = (await db.from('tracked_links').select('user_id, short_code').eq('id', link.id).maybeSingle()).data
+      // The recipient of a campaign (`r`, see linksForContact), only among the contacts of the link's owner
+      const contactId = linkContactId(context.query.r)
+      const { data: contact } = owner?.user_id && contactId
+        ? await db.from('contacts').select('phone').eq('id', contactId).eq('user_id', owner.user_id).maybeSingle() : { data: null }
       const row = {
         id: uuidv4(),
         link_id: link.id,
+        contact_phone: contact?.phone || null,
         ip_address: hashClickIp(ip.slice(0, 64)),
         user_agent: ua.slice(0, 500),
       }
@@ -133,7 +140,6 @@ async function resolveShortLink(context: GetServerSidePropsContext) {
       if (error && country && isMissingDbObject(error)) await db.from('link_clicks').insert(row)
     } catch { /* the click record never blocks the redirect */ }
     try {
-      const { data: owner } = await db.from('tracked_links').select('user_id, short_code').eq('id', link.id).maybeSingle()
       if (owner?.user_id) {
         // Do not hold the visitor's redirect for a slow receiver
         await Promise.race([

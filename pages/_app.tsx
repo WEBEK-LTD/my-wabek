@@ -35,9 +35,14 @@ function syncUrlLang(lang: string) {
 import type { AppProps } from 'next/app'
 import { QueryClient, QueryClientProvider } from 'react-query'
 import '@/styles/globals.css'
+import { reportMutationError } from '@/lib/mutation-error'
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
+  defaultOptions: {
+    queries: { retry: 1, refetchOnWindowFocus: false },
+    // Only for mutations without their own onError: no action may fail in silence.
+    mutations: { onError: (e: unknown) => { void reportMutationError(e) } },
+  },
 })
 
 export default function App({ Component, pageProps }: AppProps) {

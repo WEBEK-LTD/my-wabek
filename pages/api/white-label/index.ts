@@ -5,6 +5,7 @@ import { v4 as uuidv4 } from 'uuid'
 import { checkPlanFeature, hitRateLimit } from '@/lib/middleware'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { domainVerification, dnsInstructions, dnsTarget, hasVerificationRecord } from '@/lib/white-label-domain'
+import { hexColor } from '@/lib/hex-color'
 
 type DB = ReturnType<typeof supabaseAdmin>
 
@@ -143,9 +144,8 @@ function str(v: unknown, max: number): string | null {
   return typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null
 }
 
-function color(v: unknown, fallback: string): string {
-  return typeof v === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(v) ? v : fallback
-}
+/** Empty → the default colour; null = not a colour. */
+const color = (v: unknown, fallback: string): string | null => (v === undefined || v === null || v === '' ? fallback : hexColor(v))
 
 // Image URLs: http(s) or inline data:image/* only (no javascript: etc.).
 // Empty → null (cleared); anything else that is not acceptable → invalid
@@ -319,13 +319,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const favicon = imageUrl(body.favicon_url)
   if (!favicon.ok) return res.status(400).json({ error: 'Invalid favicon URL', code: 'invalid_favicon_url', field: 'favicon_url' })
 
+  const brandColor = color(body.brand_color, '#00D46A')
+  if (!brandColor) return res.status(400).json({ error: 'Invalid colour', code: 'invalid_color', field: 'brand_color' })
+  const secondaryColor = color(body.brand_secondary_color, '#F8FAFC')
+  if (!secondaryColor) return res.status(400).json({ error: 'Invalid colour', code: 'invalid_color', field: 'brand_secondary_color' })
+
   const row: Record<string, unknown> = {
     id: existing?.id || uuidv4(),
     user_id: user.userId,
     brand_name:            str(body.brand_name, 100),
     brand_logo:            logo.value,
-    brand_color:           color(body.brand_color, '#00D46A'),
-    brand_secondary_color: color(body.brand_secondary_color, '#F8FAFC'),
+    brand_color:           brandColor,
+    brand_secondary_color: secondaryColor,
     custom_domain:         cleanDomain,
     favicon_url:           favicon.value,
     support_email:         supportEmail,

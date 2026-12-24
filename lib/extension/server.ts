@@ -10,8 +10,10 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { getUserPlanOrThrow, getClientIp, hitRateLimit } from '@/lib/middleware'
 import { isMissingDbObject } from '@/lib/db-compat'
+import { isLoginSuspended } from '@/lib/account-state'
 import { effectivePermissions, levelAllows, type PermGroup, type PermissionMap } from '@/lib/team-permissions'
 import type { MemberRole } from '@/lib/auth'
+import { recordAccess, type RecordAccess } from '@/lib/governance/scope'
 import {
   deviceLabel, extensionTokenFrom, newExtensionToken, newPairingCode, normalizePairingCode, PAIRING_TTL_MS, SESSION_TTL_DAYS,
   sessionState, sha256, underDeviceLimit,
@@ -143,7 +145,7 @@ interface Actor { id: string; email: string; ownerId: string; tokenVersion: numb
 async function loadActor(db: DB, actorId: string): Promise<Actor | null> {
   const { data: u } = await db.from('users').select('id, email, name, is_active, sub_account_of, token_version').eq('id', actorId).maybeSingle()
   const user = u as { id: string; email: string; name?: string | null; is_active?: boolean | null; sub_account_of?: string | null; token_version?: number | null } | null
-  if (!user || user.is_active === false) return null
+  if (!user || await isLoginSuspended(user)) return null
   const tv = typeof user.token_version === 'number' ? user.token_version : 0
   if (!user.sub_account_of) return { id: user.id, email: user.email, ownerId: user.id, tokenVersion: tv, isMember: false, role: null, perms: null, name: user.name || null }
   const { data: m } = await db.from('team_members').select('*').eq('owner_id', user.sub_account_of).eq('user_id', user.id).eq('status', 'active').limit(1)
@@ -161,6 +163,8 @@ export interface ExtCtx {
   actor: Actor
   /** Whether this person may `need` in a permission group (owners and team admins always may). */
   can: (group: PermGroup, need: 'view' | 'edit') => boolean
+  /** Which records this person may see (record access, branches). */
+  access: RecordAccess
 }
 
 /**
@@ -190,7 +194,8 @@ export async function requireExtension(req: NextApiRequest, res: NextApiResponse
     if (!s.last_used_at || Date.now() - Date.parse(s.last_used_at) > 5 * 60_000) {
       await db.from('extension_sessions').update({ last_used_at: new Date().toISOString(), last_ip: getClientIp(req).slice(0, 64) }).eq('id', s.id)
     }
-    return { db, ownerId: s.user_id, actorId: actor.id, sessionId: s.id, actor, can }
+    const records = await recordAccess({ userId: s.user_id, actualUserId: actor.isMember ? actor.id : undefined, memberRole: actor.role || undefined, memberPermissions: actor.perms || undefined })
+    return { db, ownerId: s.user_id, actorId: actor.id, sessionId: s.id, actor, can, access: records }
   } catch (e) {
     sendError(res, e)
     return null

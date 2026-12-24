@@ -1,0 +1,42 @@
+# Google Play billing — setup (scripts/play-billing-setup.mjs)
+#
+# Creates / updates and activates the Android subscriptions (wabek_starter,
+# wabek_pro, wabek_business; base plans monthly / yearly; free-trial offer
+# trial-3d) with prices from lib/store-iap/products.ts, and sets up the Pub/Sub
+# topic + push subscription for real-time developer notifications.
+# Safe to run again: unchanged items are reported as "unchanged".
+#
+# Secret: PLAY_SERVICE_ACCOUNT_JSON (the same service account as "Mobile app —
+# build & publish"). Order: release app 1.2.0 (with billing) to internal testing
+# first — Google Play refuses subscriptions for an app without the BILLING permission.
+name: Google Play billing — setup
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Dry run (only show what would change)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: play-billing-setup
+  cancel-in-progress: false
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Subscriptions, prices, offers and notifications
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: node --experimental-strip-types --no-warnings scripts/play-billing-setup.mjs

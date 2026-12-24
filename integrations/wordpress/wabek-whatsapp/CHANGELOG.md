@@ -2,6 +2,16 @@
 
 All notable changes to the WABEK WhatsApp for WooCommerce plugin.
 
+## 1.3.1 — 2026-12-23
+
+### Fixed
+- **Customer consent:** with *Only message customers who ticked the checkbox* off, the checkout box starts ticked and only customers who untick it (or opted out before) are skipped, as the setting says. On the block checkout the box cannot start ticked: an empty box is recorded as "Not recorded" and does not stop messages while consent is not required.
+- **Cash-on-delivery confirmation:** when WABEK does not send the confirmation (turned off in WABEK, plan limit, no number, connection error), the customer gets the normal "new order" message. The order note says what really happened, also for orders waiting for your review.
+- Customers who did not agree to WhatsApp messages, or opted out, are not asked to confirm; the order still shows in WABEK.
+- **Many messages at once:** when WABEK answers "too many requests" (more than 100 a minute) the message waits as long as asked and is sent later instead of being marked as failed. Cash-on-delivery orders, carts and orders for WABEK CRM are tried again as well.
+- **Consent taken back at checkout:** the cart is also cancelled in WABEK, so *Let WABEK send the reminders* sends none.
+- **One cart reminder:** a shopper who comes back through the reminder link and leaves again is not reminded a second time within 7 days (filter `wabek_whatsapp_cart_repeat_days`).
+
 ## 1.3.0 — 2026-12-11
 
 ### Added

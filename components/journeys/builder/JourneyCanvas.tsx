@@ -125,8 +125,8 @@ export interface CanvasProps {
   highlight?: string | null
   readOnly: boolean
   onSelect: (id: string | null) => void
-  /** history: whether this change is an undo step (false while dragging). */
-  onChange: (g: JGraph, opts?: { history?: boolean }) => void
+  /** history: whether this change is an undo step (false while dragging); from: what undo goes back to, when not the graph of now. */
+  onChange: (g: JGraph, opts?: { history?: boolean; from?: JGraph }) => void
   onDropType: (type: string, position: { x: number; y: number }) => void
 }
 
@@ -150,6 +150,9 @@ export function JourneyCanvas({ graph, lists, selectedId, stats, issues, highlig
     className: 'journey-edge',
   })), [graph.edges, readOnly])
 
+  /** The graph before the drag that is going on: one drag is one undo step. */
+  const beforeDrag = useRef<JGraph | null>(null)
+
   const onNodesChange = useCallback((changes: NodeChange<CardNode>[]) => {
     let moved = false, removed = false, endDrag = false
     let next = graph
@@ -158,7 +161,8 @@ export function JourneyCanvas({ graph, lists, selectedId, stats, issues, highlig
       if (c.type === 'dimensions' && c.dimensions) { sized[c.id] = { width: c.dimensions.width, height: c.dimensions.height }; continue }
       if (c.type === 'position' && c.position) {
         moved = true
-        if (c.dragging === false) endDrag = true
+        if (c.dragging) beforeDrag.current = beforeDrag.current || graph
+        else endDrag = true
         next = { ...next, nodes: next.nodes.map(n => (n.id === c.id ? { ...n, position: { x: Math.round(c.position!.x), y: Math.round(c.position!.y) } } : n)) }
       } else if (c.type === 'position' && c.dragging === false) endDrag = true
       else if (c.type === 'remove' && !readOnly) {
@@ -168,7 +172,12 @@ export function JourneyCanvas({ graph, lists, selectedId, stats, issues, highlig
     }
     if (Object.keys(sized).length) setDims(d => ({ ...d, ...sized }))
     if (removed) { onSelect(null); onChange(next, { history: true }) }
-    else if (moved || endDrag) onChange(next, { history: endDrag })
+    else if (moved || endDrag) {
+      const from = beforeDrag.current || graph
+      if (endDrag) beforeDrag.current = null
+      const same = from.nodes.every(n => { const now = next.nodes.find(x => x.id === n.id); return now?.position.x === n.position.x && now.position.y === n.position.y })
+      onChange(next, { history: endDrag && !same, from })
+    }
   }, [graph, onChange, onSelect, readOnly])
 
   const onEdgesChange = useCallback((changes: EdgeChange[]) => {

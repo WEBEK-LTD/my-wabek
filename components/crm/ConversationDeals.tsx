@@ -16,6 +16,7 @@ import { useContactDeals, useCrmMeta, usePipelines } from './hooks'
 import { DealFormModal, type DealFormValues } from './DealFormModal'
 import { useCrmErrorText } from './errors'
 import { useMoney } from './format'
+import { contactLabel } from '@/lib/channels/phone-display'
 
 export function ConversationDeals({ contact, conversationId }: { contact: CrmContactRef | null; conversationId: string | null }) {
   const { t } = useT(messages)
@@ -86,7 +87,7 @@ export function ConversationDeals({ contact, conversationId }: { contact: CrmCon
       {canEdit && creating && pipelinesQ.data && (
         <DealFormModal open={creating} onClose={() => setCreating(false)} saving={create.isLoading} error={error}
           pipelines={pipelinesQ.data} members={meta.data?.members || []} onSubmit={v => create.mutate(v)}
-          initial={{ title: contact.name || contact.phone || '', contact, conversation_id: conversationId, owner_member_id: (me as { id?: string } | null)?.id || null }} />
+          initial={{ title: contactLabel(contact), contact, conversation_id: conversationId, owner_member_id: (me as { id?: string } | null)?.id || null }} />
       )}
     </section>
   )

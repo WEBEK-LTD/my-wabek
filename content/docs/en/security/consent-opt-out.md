@@ -37,6 +37,7 @@ When a contact sends a message that is **exactly** one of these words (spaces ar
 | `STOP`, `UNSUBSCRIBE`, `إلغاء`, `الغاء`, `توقف`, `إيقاف` | The contact is marked `opted_out` |
 | `START`, `اشتراك` | The contact is subscribed again (`opted_out` cleared) |
 
+- An answer to something you just asked is not an opt-out. While a cash-on-delivery confirmation (7 days), an appointment confirmation or reminder, or the reminder of a recurring order waits for a reply, `إلغاء` cancels that order or appointment, and `إلغاء` or `إيقاف` pauses the recurring order. The contact stays subscribed. `STOP` and `UNSUBSCRIBE` always unsubscribe.
 - The contact receives **one** short confirmation, in Arabic or English to match the keyword — only when their state actually changed. This confirmation is the only message sent to a contact who has just opted out.
 - The message is not answered by the chatbot, automations or the AI assistant.
 - The `opt_out` / `opt_in` [outgoing webhooks](/docs/api/outgoing-webhooks) fire, and re-subscribing runs your **opt-in** [automations](/docs/guides/automation).
@@ -44,15 +45,15 @@ When a contact sends a message that is **exactly** one of these words (spaces ar
 
 ## Opting a contact out or in manually
 
-On the contact's page in **Contacts**, click **Mark as opted out** (or **Re-subscribe**). Integrations can do the same through [`POST /api/v1/contacts-opt-out`](/docs/api/create-contact) with `{"phone": "...", "opted_out": true|false}`; recording `opted_out: false` counts as an opt-in (webhook and opt-in automations).
+On the contact's page in **Contacts**, turn the **Subscribed to messages** switch off (or on again). Integrations can do the same through [`POST /api/v1/contacts-opt-out`](/docs/api/create-contact) with `{"phone": "...", "opted_out": true|false}`; recording `opted_out: false` counts as an opt-in (webhook and opt-in automations).
 
-**Block Contact** remains available for numbers you never want to message or hear from.
+**Block contact** remains available for numbers you never want to message or hear from.
 
 > **Warning:** Ignoring stop requests raises block and report rates, lowers your number's quality rating with Meta, and can lead to sending restrictions or the number being disconnected.
 
 ## Turning off AI only
 
-If the customer wants to talk to a person rather than the assistant, click **Disable AI** on the contact's page. Their messages still arrive and you can reply manually. See [AI assistant](/docs/guides/ai-assistant).
+If the customer wants to talk to a person rather than the assistant, turn off the **AI auto-reply** switch on the contact's page. Their messages still arrive and you can reply manually. See [AI assistant](/docs/guides/ai-assistant).
 
 ## Personal data
 

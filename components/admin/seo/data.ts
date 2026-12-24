@@ -8,6 +8,9 @@ export type PublicPage = SeoRoute
 /** Every public page (same list as sitemap.xml). */
 export const PUBLIC_PAGES: PublicPage[] = SEO_ROUTES
 
+/** Types the AI assistant can write. */
+export const SCHEMA_TYPES = ['Organization', 'WebSite', 'SoftwareApplication', 'FAQPage', 'Article', 'BreadcrumbList', 'Product', 'HowTo', 'LocalBusiness', 'WebPage']
+
 export const SCHEMA_TEMPLATES: Record<string, string> = {
   Organization: `{
   "@context": "https://schema.org",

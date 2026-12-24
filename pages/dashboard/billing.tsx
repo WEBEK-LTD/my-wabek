@@ -11,10 +11,17 @@ import {
 import { useRouter } from 'next/router'
 import { Badge, Button, Card, ConfirmDialog, EmptyState, PageHeader, Skeleton, Spinner, Tabs } from '@/components/ui'
 import { ErrorState, Notice, apiError } from '@/components/settings/Shared'
-import { PlanCard, yearlySaving } from '@/components/billing/PlanCard'
+import { PlanCard, popularPlanId, yearlySaving } from '@/components/billing/PlanCard'
 import { UsageMeters, GiftCodeCard } from '@/components/billing/UsageMeters'
+import { HowToUpgradePanel, RequestPlanDialog } from '@/components/billing/HowToUpgrade'
+import { googleManageUrl } from '@/lib/store-iap/products'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/billing'
+import { useGiftRedeem } from '@/components/billing/GiftRedeem'
+import { usePaymentReturn } from '@/hooks/usePaymentReturn'
+import { refreshPlan } from '@/lib/plan-queries'
+
+const WIX_UPGRADE_URL = 'https://www.wix.com/apps/upgrade/48cfce94-1e3d-4d09-a34d-e5f41e5b0469'
 
 export default function BillingPage() {
   const { t, fmtDate } = useT(messages)
@@ -24,41 +31,45 @@ export default function BillingPage() {
   const [alreadySubscribed, setAlreadySubscribed] = useState<string | null>(null)
   const [pendingPlanId, setPendingPlanId] = useState<string | null>(null)
 
-  // Wix-origin accounts must manage billing/upgrades inside Wix only
-  // (Wix Internal Pricing requirement) — redirect away from this page.
+  // Wix-origin accounts buy and change plans inside Wix only (Wix Internal
+  // Pricing requirement): this page shows their plan and the way into Wix.
   const { data: meData, isLoading: meLoading } = useQuery('me', () => axios.get('/api/auth/me').then(r => r.data))
   const me = meData?.user
 
-  useEffect(() => {
-    if (me?.wix_instance_id) {
-      router.replace('/wix-setup?tab=billing')
-    }
-  }, [me, router])
+  const isWix = !!me?.wix_instance_id
 
-  const { data, isLoading, isError, error, refetch } = useQuery('billing', () => axios.get('/api/billing').then(r => r.data), {
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery('billing', () => axios.get('/api/billing').then(r => r.data), {
     refetchOnWindowFocus: true, staleTime: 0,
-    enabled: !meLoading && !me?.wix_instance_id,
+    enabled: !meLoading,
   })
 
   // Usage for the meters (same stats the home page uses).
   const { data: statsData, isLoading: statsLoading } = useQuery('billing-usage', () => axios.get('/api/dashboard/stats').then(r => r.data), {
-    enabled: !meLoading && !me?.wix_instance_id, staleTime: 60000, retry: false,
+    enabled: !meLoading, staleTime: 60000, retry: false,
   })
   const usage = statsData?.stats ? {
-    messages: statsData.stats.sent_this_month || 0,
+    // What the plan's limit counts: sent messages and API verification codes.
+    messages: statsData.stats.messages_used_this_month ?? statsData.stats.sent_this_month ?? 0,
     contacts: statsData.stats.total_contacts || 0,
-    instances: (statsData.instances || []).length,
+    // A QR code nobody has scanned yet is not a number.
+    instances: (statsData.instances || []).filter(i => i.phone_number !== 'pending').length,
   } : null
 
   const plans = data?.plans || []
+  const popularId = popularPlanId(plans)
   const sub = data?.subscription
   const currentPlanId = sub?.plan_id || null
   // Who bills the subscription: stripe / stripe_connect / reseller (the
   // reseller's own Stripe account) / apple / manual (gift or admin).
   const sid = String(sub?.stripe_subscription_id || '')
-  const provider = sub?.provider || (sid ? (sid.startsWith('apple:') ? 'apple' : sid.startsWith('rs:') ? 'reseller' : 'stripe') : 'manual')
+  const provider = sub?.provider || (sid ? (sid.startsWith('apple:') ? 'apple' : sid.startsWith('google:') ? 'google' : sid.startsWith('rs:') ? 'reseller' : 'stripe') : 'manual')
   const isManualSub = provider === 'manual'
   const isApple = provider === 'apple'
+  const isGoogle = provider === 'google'
+  // Website checkout switch (Admin → Settings → Billing): off → "How to upgrade" + "Request this plan".
+  const checkoutOff = !!data && data.web_checkout_enabled === false
+  const channels = data?.upgrade_channels || {}
+  const [requested, setRequested] = useState<{ plan: any; cycle: string } | null>(null)
   const isResellerBilled = provider === 'reseller'
   const isStripeSub = provider === 'stripe' || provider === 'stripe_connect' || isResellerBilled
   const pastDue = sub?.status === 'past_due'
@@ -72,8 +83,7 @@ export default function BillingPage() {
 
   useEffect(() => {
     if (router.query.success) {
-      toast.success(t('subActivated'))
-      qc.invalidateQueries('billing')
+      setPaid(true)
       router.replace('/dashboard/billing', undefined, { shallow: true })
     }
     if (router.query.cancelled) {
@@ -82,10 +92,29 @@ export default function BillingPage() {
     }
   }, [router.query])
 
+  // The provider confirms the payment to our server a moment after the visitor is back.
+  const [paid, setPaid] = useState(false)
+  const payment = usePaymentReturn(paid && !meLoading, async () => {
+    const r = await refetch()
+    return !!r.data?.subscription?.stripe_subscription_id
+  })
+  useEffect(() => {
+    if (payment.state !== 'done') return
+    toast.success(t('subActivated'))
+    void refreshPlan(qc)
+    payment.dismiss()
+  }, [payment.state]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const checkoutMut = useMutation(
     body => axios.post('/api/billing', { action: 'checkout', ...body }).then(r => r.data),
     { onSuccess: d => { if (d.url) window.location.href = d.url }, onError: e => {
       const msg = apiError(e, t('stripeError'))
+      // Website checkout switched off since the page loaded → show How to upgrade.
+      if (e?.response?.data?.code === 'web_checkout_disabled') {
+        toast(t('checkoutDisabled'))
+        qc.invalidateQueries('billing')
+        return
+      }
       // Already subscribed (Stripe) → plan changes / cancellation go through Manage billing.
       if (e?.response?.data?.code === 'already_subscribed') {
         setAlreadySubscribed(msg)
@@ -113,26 +142,21 @@ export default function BillingPage() {
       onError: e => toast.error(apiError(e, t('stripeError'))),
     }
   )
-  const redeemMut = useMutation(
-    code => axios.post('/api/billing/redeem-gift', { code }).then(r => r.data),
-    {
-      onSuccess: r => { toast.success(t('giftActivated', { plan: r.plan, days: r.duration_days })); qc.invalidateQueries('billing') },
-      onError: e => toast.error(apiError(e, t('giftInvalid'))),
-    }
-  )
+  const gift = useGiftRedeem()
 
-  if (meLoading || me?.wix_instance_id) {
+  if (meLoading) {
     return (
       <DashboardLayout title={t('pageTitle')}>
         <div className="flex items-center justify-center gap-3 py-20 text-sm text-muted">
           <Spinner className="h-5 w-5 text-brand-ink" />
-          {me?.wix_instance_id ? t('redirectingWix') : t('loading')}
+          {t('loading')}
         </div>
       </DashboardLayout>
     )
   }
 
   const choose = (plan, planCycle) => {
+    if (checkoutOff) { setRequested({ plan, cycle: planCycle }); return }
     setPendingPlanId(plan.id)
     checkoutMut.mutate({ plan_id: plan.id, billing_cycle: planCycle, reseller_plan_id: plan.reseller_plan_id })
   }
@@ -153,6 +177,8 @@ export default function BillingPage() {
     <Button variant={variant} icon={ArrowTopRightOnSquareIcon} loading={portalMut.isLoading} onClick={() => portalMut.mutate()}>{variant === 'secondary' ? t('manageBilling') : t('manageSub')}</Button>
   ) : isApple ? (
     <Button variant={variant} icon={DevicePhoneMobileIcon} href="https://apps.apple.com/account/subscriptions" target="_blank" rel="noopener noreferrer">{t('appStoreOpen')}</Button>
+  ) : isGoogle ? (
+    <Button variant={variant} icon={DevicePhoneMobileIcon} href={googleManageUrl(null)} target="_blank" rel="noopener noreferrer">{t('playOpen')}</Button>
   ) : undefined
 
   return (
@@ -161,13 +187,31 @@ export default function BillingPage() {
         <PageHeader
           eyebrow={t('eyebrow')}
           title={t('title')}
-          description={t('description')}
+          description={isWix ? undefined : checkoutOff && !isStripeSub ? t('descriptionOff') : t('description')}
           actions={manageButton('secondary')}
         />
 
         {isMember && <Notice tone="info">{t('memberNotice')}</Notice>}
+        {payment.state === 'waiting' && (
+          <Notice tone="info" icon={ArrowPathIcon} title={t('confirmingTitle')}>{t('confirmingBody')}</Notice>
+        )}
+        {payment.state === 'late' && (
+          <Notice tone="warning" icon={ExclamationTriangleIcon} title={t('confirmLateTitle')}
+            action={<Button size="sm" variant="secondary" loading={isFetching} onClick={() => refetch().then(r => { if (r.data?.subscription?.stripe_subscription_id) { payment.dismiss(); void refreshPlan(qc) } })}>{t('checkAgain')}</Button>}>
+            {t('confirmLateBody')}
+          </Notice>
+        )}
+        {isWix && !isMember && !isApple && !isGoogle && (
+          <Notice tone="info" title={t('wixTitle')}
+            action={<Button size="sm" icon={ArrowTopRightOnSquareIcon} href={`${WIX_UPGRADE_URL}?appInstanceId=${encodeURIComponent(me.wix_instance_id)}`} target="_blank" rel="noopener noreferrer">{t('wixOpen')}</Button>}>
+            {t('wixBody')}
+          </Notice>
+        )}
         {isApple && (
           <Notice tone="info" icon={DevicePhoneMobileIcon} title={t('appStoreTitle')}>{t('appStoreBody')}</Notice>
+        )}
+        {isGoogle && (
+          <Notice tone="info" icon={DevicePhoneMobileIcon} title={t('managedByPlay')}>{t('playBody')}</Notice>
         )}
         {pastDue && isStripeSub && (
           <Notice tone="warning" icon={ExclamationTriangleIcon} title={t('pastDueTitle')} action={manageButton('secondary')}>{t('pastDueBody')}</Notice>
@@ -198,8 +242,9 @@ export default function BillingPage() {
                       : sub.status === 'trialing'
                         ? <Badge tone="brand" dot size="sm">{t('statusTrialing')}</Badge>
                         : <Badge tone="success" dot size="sm">{t('active')}</Badge>}
-                    {isManualSub && <Badge tone="neutral" size="sm">{sub.id === 'manual' ? t('adminAssigned') : t('giftOrAdmin')}</Badge>}
+                    {isManualSub && !isWix && <Badge tone="neutral" size="sm">{sub.id === 'manual' ? t('adminAssigned') : t('giftOrAdmin')}</Badge>}
                     {isApple && <Badge tone="neutral" size="sm">{t('appStoreTitle')}</Badge>}
+                    {isGoogle && <Badge tone="neutral" size="sm">{t('managedByPlay')}</Badge>}
                     {isResellerBilled && <Badge tone="neutral" size="sm">{t('billedByReseller')}</Badge>}
                   </div>
                   <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-deep-muted">
@@ -210,7 +255,7 @@ export default function BillingPage() {
                         {/* Only a paid subscription renews; a gift / admin plan just ends. */}
                         {t(sub.cancel_at_period_end || isManualSub ? 'endsOn' : 'renewsOn', { date: fmtDate(periodEnd) })}
                       </span>
-                    ) : isManualSub ? (
+                    ) : isManualSub && !isWix ? (
                       <span className="flex items-center gap-1.5"><CalendarDaysIcon className="h-4 w-4" aria-hidden="true" />{t('noExpiry')}</span>
                     ) : null}
                   </div>
@@ -230,10 +275,14 @@ export default function BillingPage() {
             </div>
           </Card>
         ) : (
-          <Notice tone="warning" icon={BoltIcon} title={t('noSubTitle')}>{t('noSubBody')}</Notice>
+          <Notice tone="warning" icon={BoltIcon} title={t('noSubTitle')}>{isWix ? t('wixBody') : t('noSubBody')}</Notice>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        {checkoutOff && !isWix && !isMember && !isApple && !isGoogle && !isResellerBilled && !isLoading && !isError && (
+          <HowToUpgradePanel channels={channels} email={me?.email} />
+        )}
+
+        {!isWix && <><div className="flex flex-wrap items-center justify-between gap-3">
           <div className="contents">
             <div>
               <h2 className="text-xl font-bold text-ink">{t('plans')}</h2>
@@ -262,9 +311,10 @@ export default function BillingPage() {
                 plan={plan}
                 cycle={cycle}
                 isCurrent={currentPlanId === plan.id}
-                isPopular={plan.sort_order === 1 || plan.name?.toLowerCase() === 'pro'}
+                isPopular={plan.id === popularId}
                 hasSub={!!sub}
-                readOnly={isMember || isApple}
+                readOnly={isMember || isApple || isGoogle}
+                requestOnly={checkoutOff}
                 choosing={checkoutMut.isLoading && pendingPlanId === plan.id}
                 onChoose={planCycle => choose(plan, planCycle)}
               />
@@ -272,15 +322,20 @@ export default function BillingPage() {
           </div>
         )}
 
+        </>}
+
         <div className="grid gap-5 md:grid-cols-[minmax(0,420px)_1fr] md:items-start">
-          {!isMember && <GiftCodeCard loading={redeemMut.isLoading} onRedeem={(code, done) => redeemMut.mutate(code, { onSuccess: done })} />}
+          {!isMember && !isWix && <GiftCodeCard loading={gift.loading} onRedeem={gift.redeem} />}
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted md:pt-4">
-            <span className="flex items-center gap-1.5"><LockClosedIcon className="h-4 w-4" aria-hidden="true" />{t('securePayments')}</span>
+            <span className="flex items-center gap-1.5"><LockClosedIcon className="h-4 w-4" aria-hidden="true" />{isWix ? t('wixTitle') : checkoutOff ? t('paymentsBy') : t('securePayments')}</span>
             <a href="/legal/refund" target="_blank" rel="noopener noreferrer" className="text-link hover:text-link-hover">{t('refundPolicy')}</a>
             <a href="/legal/terms" target="_blank" rel="noopener noreferrer" className="text-link hover:text-link-hover">{t('terms')}</a>
           </div>
         </div>
       </div>
+
+      {gift.dialog}
+      <RequestPlanDialog plan={requested?.plan || null} cycle={requested?.cycle === 'yearly' ? 'yearly' : 'monthly'} channels={channels} email={me?.email} onClose={() => setRequested(null)} />
 
       <ConfirmDialog
         open={!!alreadySubscribed}

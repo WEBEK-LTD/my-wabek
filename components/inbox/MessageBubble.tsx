@@ -7,7 +7,8 @@ import {
 import { cn } from '@/components/ui/utils'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/inbox'
-import { MEDIA_PLACEHOLDER, clockTime, isAiMessage } from './utils'
+import channelMessages from '@/locales/dashboard/channels/inbox'
+import { MEDIA_PLACEHOLDER, clockTime, isAiMessage, isUnsupported, messageFailure } from './utils'
 import { attachmentsOf } from '@/lib/channels/email-attachments'
 
 function docIconFor(mime?: string, filename?: string): React.ElementType {
@@ -102,16 +103,17 @@ export function MediaBubbleContent({ msg }: { msg: any }) {
 }
 
 /**
- * Email messages carry every file in meta.attachments (the first one is also
- * media_url, shown above): the others render here — images inline, other
- * files as download links — plus a note for files that were not kept.
+ * Messages with several files carry them all in meta.attachments (the first
+ * one is also media_url, shown above): the others render here — images inline,
+ * other files as download links — plus a note for files that were not kept.
  */
 export function ExtraAttachments({ msg }: { msg: any }) {
   const { t } = useT(messages)
   const files = attachmentsOf(msg.meta)
   const rest = msg.media_url ? files.filter(f => f.url !== msg.media_url) : files
   const skipped: { filename?: string | null }[] = Array.isArray(msg.meta?.attachments_skipped) ? msg.meta.attachments_skipped : []
-  if (!rest.length && !skipped.length) return null
+  const pending = Number(msg.meta?.files_pending) || 0
+  if (!rest.length && !skipped.length && !pending) return null
   const images = rest.filter(f => f.mime.startsWith('image/'))
   const others = rest.filter(f => !f.mime.startsWith('image/'))
   return (
@@ -137,6 +139,11 @@ export function ExtraAttachments({ msg }: { msg: any }) {
           </a>
         )
       })}
+      {pending > 0 && (
+        <p className="flex items-center gap-1 text-[11px] text-muted" role="status">
+          <ClockIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{t('files_pending', { count: pending })}
+        </p>
+      )}
       {skipped.length > 0 && (
         <p className="flex items-start gap-1 text-[11px] text-warning">
           <ExclamationCircleIcon className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -172,10 +179,13 @@ export function DeliveryTicks({ status, windowWarning }: { status?: string; wind
 export function MessageBubble({ msg, grouped, extra }: { msg: any; grouped?: boolean; extra?: React.ReactNode }) {
   const { t, lang } = useT(messages)
   const isOut = msg.direction === 'outbound'
-  const isMediaOnly = msg.media_url && MEDIA_PLACEHOLDER.test(msg.content || '')
+  // The line above or the file itself says it.
+  const isMediaOnly = (msg.media_url || msg.meta?.files_pending || msg.meta?.attachments_skipped?.length) && MEDIA_PLACEHOLDER.test(msg.content || '')
   const hasText = !!msg.content && !isMediaOnly
   const ai = isAiMessage(msg)
   const bot = msg.meta?.source === 'chatbot'
+  const { t: tc } = useT(channelMessages)
+  const failure = !msg._windowWarning && msg.status === 'failed' ? messageFailure(msg, t, lang, detail => tc('err_provider', { detail })) : ''
 
   return (
     <div className={cn('flex w-full', isOut ? 'justify-end' : 'justify-start', grouped ? 'mt-0.5' : 'mt-3')}>
@@ -192,7 +202,7 @@ export function MessageBubble({ msg, grouped, extra }: { msg: any; grouped?: boo
         >
           <MediaBubbleContent msg={msg} />
           <ExtraAttachments msg={msg} />
-          {hasText && <p className="whitespace-pre-wrap break-words leading-relaxed" dir="auto">{msg.content}</p>}
+          {hasText && <p className="whitespace-pre-wrap break-words leading-relaxed" dir="auto">{isUnsupported(msg) ? t('media_unsupported') : msg.content}</p>}
           {extra}
           <div className={cn('mt-1 flex items-center gap-1.5 text-[10.5px] text-muted', isOut ? 'justify-end' : 'justify-start')}>
             {ai && (
@@ -205,6 +215,7 @@ export function MessageBubble({ msg, grouped, extra }: { msg: any; grouped?: boo
                 <CpuChipIcon className="h-3 w-3" aria-hidden="true" />{t('bot_badge')}
               </span>
             )}
+            {msg.meta?.edited && <span>{t('edited')}</span>}
             <time dateTime={msg.created_at} className="tabular">{msg.created_at ? clockTime(msg.created_at, lang) : ''}</time>
             {isOut && <DeliveryTicks status={msg.status} windowWarning={msg._windowWarning} />}
           </div>
@@ -212,15 +223,7 @@ export function MessageBubble({ msg, grouped, extra }: { msg: any; grouped?: boo
         {msg._windowWarning && (
           <p className="mt-1 text-[11px] font-medium text-warning">{t('not_delivered_window')}</p>
         )}
-        {!msg._windowWarning && msg.status === 'failed' && msg.meta?.error_code && (
-          <p className="mt-1 text-[11px] font-medium text-danger">
-            {msg.meta.error_code === 131047
-              ? t('err_131047')
-              : msg.meta.error_code === 131026
-                ? t('err_131026')
-                : t('err_failed', { code: msg.meta.error_code, msg: msg.meta.error_msg || t('unknown_error') })}
-          </p>
-        )}
+        {failure && <p className="mt-1 text-[11px] font-medium text-danger" dir="auto">{failure}</p>}
       </div>
     </div>
   )

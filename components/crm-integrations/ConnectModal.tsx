@@ -13,8 +13,10 @@ import { errMessage } from './shared'
 type Key = keyof typeof messages.en
 
 /** Connect form: credential fields, or the OAuth hand-off for providers that sign in with their own app. */
-export function ConnectModal({ provider, oauthReady, onClose, onConnected }: {
+export function ConnectModal({ provider, initial, oauthReady, onClose, onConnected }: {
   provider: ProviderDef | null
+  /** Connecting again: the values that are not secret. */
+  initial?: Record<string, unknown>
   oauthReady: boolean
   onClose: () => void
   onConnected: (id: string) => void
@@ -30,8 +32,9 @@ export function ConnectModal({ provider, oauthReady, onClose, onConnected }: {
     if (!provider) return
     const init: Record<string, string> = {}
     for (const f of provider.fields) if (f.type === 'select' && f.options?.length) init[f.key] = f.options[0].value
+    for (const f of provider.fields) if (f.public && typeof initial?.[f.key] === 'string') init[f.key] = initial[f.key] as string
     setValues(init); setError(null); setBadFields([])
-  }, [provider])
+  }, [provider]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!provider) return <Modal open={false} onClose={onClose} title=""><span /></Modal>
   const name = provider.name
@@ -49,6 +52,7 @@ export function ConnectModal({ provider, oauthReady, onClose, onConnected }: {
       if (missing.length) { setBadFields(missing); setError(t('err_missing_fields')); setBusy(false); return }
       const r = await axios.post('/api/integrations/connections', { provider: provider.id, fields: values })
       toast.success(t('connected_toast', { name }))
+      setBusy(false)
       onConnected(r.data.connection.id)
       router.push(`/dashboard/crm/connectors/${r.data.connection.id}?connected=1`)
     } catch (e) {

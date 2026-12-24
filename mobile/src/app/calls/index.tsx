@@ -1,5 +1,5 @@
 // AI phone bot: call log with this month's numbers, outcome filters and callbacks (crm/voice-video).
-import React, { useEffect, useState } from 'react'
+import React, { useState } from 'react'
 import { FlatList, RefreshControl, View } from 'react-native'
 import { router } from 'expo-router'
 import { useI18n } from '@/i18n'
@@ -12,6 +12,7 @@ import { C } from '@/lib/theme'
 import { Badge, Card, Chips, Empty, IconBtn, Loader, Screen, T, TopBar } from '@/components/ui'
 import { GateView, Stat } from '@/components/CrmKit'
 import { Guard, MoreButton, Row } from '@/components/ops/OpsKit'
+import { useMorePages } from '@/lib/paged'
 
 type Filter = 'all' | 'callbacks' | 'voicemail' | 'booked' | 'order' | 'lead' | 'forwarded'
 const FILTERS: Filter[] = ['all', 'callbacks', 'voicemail', 'booked', 'order', 'lead', 'forwarded']
@@ -37,25 +38,14 @@ function CallList() {
   const [filter, setFilter] = useState<Filter>('all')
   const query = filter === 'all' || filter === 'callbacks' ? { limit: filter === 'callbacks' ? 100 : 30 } : { outcome: filter, limit: 30 }
   const q = useApi<CallsPage>('/api/voice/calls', { query, pollMs: 30000 })
-  const [extra, setExtra] = useState<CallItem[]>([])
-  const [cursor, setCursor] = useState<string | null>(null)
-  const [more, setMore] = useState(false)
-
-  useEffect(() => { setExtra([]); setCursor(q.data?.next_before ?? null) }, [q.data])
-
-  const loadMore = async () => {
-    if (!cursor || more) return
-    setMore(true)
-    try {
-      const r = await api<CallsPage>('/api/voice/calls', { query: { ...query, before: cursor } })
-      setExtra(x => [...x, ...r.calls])
-      setCursor(r.next_before)
-    } catch { /* tap again */ } finally { setMore(false) }
-  }
+  const list = useMorePages<CallsPage>(filter, q.data, last => (last.next_before ? api<CallsPage>('/api/voice/calls', { query: { ...query, before: last.next_before } }) : null))
+  const cursor = list.all[list.all.length - 1]?.next_before
+  const more = list.loading
+  const { loadMore } = list
 
   if (q.loading && !q.data) return <Loader />
   if (q.error && !q.data) return <GateView error={q.error} area={o('calls_title')} onRetry={q.reload} />
-  const all = [...(q.data?.calls || []), ...extra]
+  const all = list.all.flatMap(p => p.calls)
   const rows = filter === 'callbacks' ? callbackCalls(all) : all
   const s = q.data?.stats
 
@@ -63,7 +53,7 @@ function CallList() {
     <FlatList
       data={rows}
       keyExtractor={c => c.id}
-      refreshControl={<RefreshControl refreshing={q.refreshing} onRefresh={q.refresh} tintColor={C.teal} />}
+      refreshControl={<RefreshControl refreshing={q.refreshing} onRefresh={() => { list.reset(); void q.refresh() }} tintColor={C.teal} />}
       contentContainerStyle={{ paddingBottom: 40 }}
       ListHeaderComponent={
         <View style={{ gap: 12, paddingBottom: 12 }}>
@@ -91,8 +81,8 @@ function CallList() {
             <Row
               icon={c.voicemail ? 'mail' : 'call'}
               tone={c.outcome ? OUTCOME_TONE[c.outcome] : c.status === 'failed' ? 'danger' : 'brand'}
-              title={c.contact?.name || c.from_number || o('calls_unknown')}
-              ltrTitle={!c.contact?.name}
+              title={c.contact?.name || c.from_number || o('calls_hidden')}
+              ltrTitle={!c.contact?.name && !!c.from_number}
               subtitle={c.summary || (c.status === 'in_progress' ? o('calls_live') : o('calls_no_summary'))}
               meta={`${fmtRelative(c.started_at)} · ${fmtDuration(c.duration_seconds)}${c.number?.label ? ` · ${c.number.label}` : ''}`}
               right={<View style={{ alignItems: 'flex-end', gap: 4 }}>

@@ -8,7 +8,7 @@
 import { insertCodedNotification } from '@/lib/notification-codes'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { processCall, MAX_ATTEMPTS } from './voice/post-call'
-import { submitVideo, pollVideo, sendVideo, rollupCampaigns, type VideoRow } from './video/jobs'
+import { closeCutOffSends, submitVideo, pollVideo, retryLater, sendVideo, rollupCampaigns, type SendOutcome, type VideoRow } from './video/jobs'
 import { capsOf, loadSettings, planAccess, usageThisMonth, type DB } from './server'
 import { monthKey, shouldAlert } from './plan'
 import { callEnded } from './voice/engine'
@@ -43,27 +43,40 @@ export async function runVoiceVideoJobs(db: DB): Promise<Record<string, number |
 
     // 3. Videos.
     const nowIso = new Date().toISOString()
-    const { data: queued } = await db.from('ai_videos').select('*').eq('status', 'queued').or(`next_poll_at.is.null,next_poll_at.lte.${nowIso}`).order('created_at').limit(10)
-    for (const v of (queued || []) as VideoRow[]) {
+    await closeCutOffSends(db)
+    const campaigns = await runningCampaigns(db)
+    const running = campaigns.map(c => c.id)
+    const queued = await fairVideos(db, running, 10, seen => {
+      const q = db.from('ai_videos').select('*').eq('status', 'queued').or(`next_poll_at.is.null,next_poll_at.lte.${nowIso}`)
+      return (seen.length ? q.not('user_id', 'in', `(${seen.join(',')})`) : q).order('created_at')
+    })
+    for (const v of queued) {
       if (left() < 6000) break
-      const { data: camp } = v.campaign_id ? await db.from('ai_video_campaigns').select('status').eq('id', v.campaign_id).maybeSingle() : { data: null }
-      if (camp && (camp as { status: string }).status !== 'generating') continue
-      try { await submitVideo(db, v); out.submitted = Number(out.submitted) + 1 } catch (e) { console.error('[ai-videos] submit failed:', (e as Error)?.message) }
+      try { await submitVideo(db, v); out.submitted = Number(out.submitted) + 1 } catch (e) {
+        console.error('[ai-videos] submit failed:', (e as Error)?.message)
+        await retryLater(db, v, (e as Error)?.message || 'submit_failed')
+      }
     }
     const { data: rendering } = await db.from('ai_videos').select('*').eq('status', 'rendering').lte('next_poll_at', nowIso).order('next_poll_at').limit(10)
     for (const v of (rendering || []) as VideoRow[]) {
       if (left() < 6000) break
       try { await pollVideo(db, v); out.polled = Number(out.polled) + 1 } catch (e) { console.error('[ai-videos] poll failed:', (e as Error)?.message) }
     }
-    const { data: ready } = await db.from('ai_videos').select('*').eq('status', 'ready').eq('send_requested', true).order('updated_at').limit(15)
-    for (const v of (ready || []) as VideoRow[]) {
+    // Campaigns whose number was down lately wait for their next try.
+    const sending = campaigns.filter(c => !c.send_after || Date.parse(c.send_after) <= Date.now()).map(c => c.id)
+    const ready = await fairVideos(db, sending, 15, seen => {
+      const q = db.from('ai_videos').select('*').eq('status', 'ready').eq('send_requested', true).or(`next_poll_at.is.null,next_poll_at.lte.${nowIso}`)
+      return (seen.length ? q.not('user_id', 'in', `(${seen.join(',')})`) : q).order('updated_at')
+    })
+    const waiting = new Set<string>()
+    for (const v of ready) {
       if (left() < 3000) break
-      const { data: camp } = v.campaign_id ? await db.from('ai_video_campaigns').select('status').eq('id', v.campaign_id).maybeSingle() : { data: null }
-      if (camp && (camp as { status: string }).status !== 'generating') continue
-      const r = await sendVideo(db, v).catch(e => ({ ok: false, error: (e as Error)?.message }))
+      if (v.campaign_id && waiting.has(v.campaign_id)) continue
+      const r: SendOutcome = await sendVideo(db, v).catch(e => ({ ok: false, error: (e as Error)?.message }))
       if (r.ok) out.sent = Number(out.sent) + 1
+      else if (r.waiting && v.campaign_id) waiting.add(v.campaign_id)
     }
-    out.campaigns = await rollupCampaigns(db)
+    out.campaigns = await rollupCampaigns(db, running, () => left() > 1500)
 
     // 4. Usage alerts for accounts active this month.
     if (left() > 2000) out.alerts = await usageAlerts(db)
@@ -72,6 +85,36 @@ export async function runVoiceVideoJobs(db: DB): Promise<Record<string, number |
     console.error('[voice-video] cron failed:', (e as Error)?.message)
     out.error = 'failed'
   }
+  return out
+}
+
+/** Campaigns that make videos now, at most 200 a run; with more, each run starts at another place. */
+async function runningCampaigns(db: DB): Promise<{ id: string; send_after: string | null }[]> {
+  const { data, error } = await db.from('ai_video_campaigns').select('id, send_after').eq('status', 'generating').order('created_at').limit(1000)
+  if (error) throw error
+  const ids = (data || []) as { id: string; send_after: string | null }[]
+  const at = ids.length > 200 ? (Math.floor(Date.now() / 60_000) * 200) % ids.length : 0
+  return [...ids.slice(at), ...ids.slice(0, at)].slice(0, 200)
+}
+
+/**
+ * The next `max` videos that may go on: single ones and those of running campaigns
+ * (a paused campaign takes no place). Accounts take turns, so a big campaign of one
+ * does not hold up the others.
+ */
+async function fairVideos(db: DB, running: string[], max: number, query: (seen: string[]) => any): Promise<VideoRow[]> { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const byUser = new Map<string, VideoRow[]>()
+  for (let round = 0; round < 5 && byUser.size < max; round++) {
+    const q = query(Array.from(byUser.keys()))
+    const { data, error } = await (running.length ? q.or(`campaign_id.is.null,campaign_id.in.(${running.join(',')})`) : q.is('campaign_id', null)).limit(max * 2)
+    if (error) throw error
+    const rows = (data || []) as VideoRow[]
+    for (const v of rows) byUser.set(v.user_id, [...(byUser.get(v.user_id) || []), v])
+    if (rows.length < max * 2) break
+  }
+  const lists = Array.from(byUser.values())
+  const out: VideoRow[] = []
+  for (let i = 0; out.length < max && lists.some(l => l.length > i); i++) for (const l of lists) if (l[i] && out.length < max) out.push(l[i])
   return out
 }
 

@@ -68,7 +68,7 @@ POST /api/v1/automation/sequences/{id}/enroll
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `contact_id` | string (UUID) | One of the two | The contact |
-| `phone` | string | One of the two | Customer number with country code (digits). The contact must already exist — create it with `POST /api/v1/crm/contacts` |
+| `phone` | string | One of the two | Customer number with country code (digits). The contact must already exist — create it with [`POST /api/v1/contacts`](/docs/api/create-contact) |
 | `deal_id` | string (UUID) | No | Ties the enrollment to a deal: it stops when that deal is won or lost |
 
 ```bash

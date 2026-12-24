@@ -3,9 +3,12 @@ import { requireOwnerOrRole } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { v4 as uuidv4 } from 'uuid'
 import { isMissingDbObject } from '@/lib/db-compat'
+import { totalPastEnd } from '@/lib/contacts-query'
 import { secretsKey } from '@/lib/secret-box'
 import { PUBLISHABLE_KEY_RE, SECRET_KEY_RE, WEBHOOK_SECRET_RE, countLiveOwnKeysSubscriptions, encryptResellerSecret } from '@/lib/reseller-stripe'
 
+/** Clients per page of the client list. */
+const CLIENTS_PAGE = 100
 const PAYMENT_METHODS = ['platform', 'stripe_own', 'both']
 const PAYOUT_SCHEDULES = ['weekly', 'biweekly', 'monthly']
 const PAYOUT_METHODS = ['bank_transfer', 'paypal', 'wise', 'crypto']
@@ -33,21 +36,50 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
 
   if (req.method === 'GET') {
-    const { data } = await db.from('reseller_profiles').select('*').eq('user_id', user.userId).maybeSingle()
-    const { data: referrals } = await db.from('reseller_referrals').select('*, referred_user:referred_user_id(name, email, created_at)').eq('reseller_id', user.userId)
-    const { data: payouts } = await db.from('reseller_payouts').select('*').eq('reseller_id', user.userId).order('created_at', { ascending: false }).limit(10)
-    return res.status(200).json({ profile: sanitize(data), referrals: referrals || [], payouts: payouts || [] })
+    const page = Math.min(Math.max(parseInt(String(req.query.clients_page || '1'), 10) || 1, 1), 10_000)
+    const failed = (what: string, message: string) => {
+      console.error(`[reseller/profile] ${what} could not be read:`, message)
+      return res.status(500).json({ error: 'Could not load your reseller account', code: 'server_error' })
+    }
+    const clients = () => db.from('reseller_referrals')
+      .select('*, referred_user:referred_user_id(name, email, created_at)', { count: 'exact' }).eq('reseller_id', user.userId)
+      .order('created_at', { ascending: false }).order('id').range((page - 1) * CLIENTS_PAGE, page * CLIENTS_PAGE - 1)
+    // Further pages of the client list (?clients_page=2 …).
+    if (page > 1) {
+      const { data, count, error } = await clients()
+      if (error && totalPastEnd(error) === null) return failed('clients', error.message)
+      return res.status(200).json({ referrals: data || [], referrals_total: count ?? totalPastEnd(error) ?? 0 })
+    }
+    const [profile, referrals, payouts, reversals] = await Promise.all([
+      db.from('reseller_profiles').select('*').eq('user_id', user.userId).maybeSingle(),
+      clients(),
+      db.from('reseller_payouts').select('*').eq('reseller_id', user.userId).order('created_at', { ascending: false }).limit(10),
+      // Earnings taken back after a refund or dispute (migration 496; none before it).
+      db.from('reseller_earnings').select('id, amount, source, created_at, referred_user:referred_user_id(name, email)')
+        .eq('reseller_id', user.userId).not('reverses_id', 'is', null).lt('amount', 0).order('created_at', { ascending: false }).limit(50),
+    ])
+    // Never zeros for something that could not be read: the page shows an error with "Try again".
+    if (profile.error) return failed('profile', profile.error.message)
+    if (referrals.error) return failed('clients', referrals.error.message)
+    if (payouts.error) return failed('payouts', payouts.error.message)
+    if (reversals.error && !isMissingDbObject(reversals.error)) return failed('reversals', reversals.error.message)
+    return res.status(200).json({
+      profile: sanitize(profile.data), referrals: referrals.data || [], referrals_total: referrals.count || 0, clients_page_size: CLIENTS_PAGE,
+      payouts: payouts.data || [], reversals: reversals.data || [],
+    })
   }
 
   if (req.method === 'PUT') {
     const body = req.body || {}
-    const { data: existing } = await db.from('reseller_profiles').select('id').eq('user_id', user.userId).maybeSingle()
-
-    const upsertData: Record<string, unknown> = {
-      id: existing?.id || uuidv4(),
-      user_id: user.userId,
-      updated_at: new Date().toISOString(),
+    const { data: existing, error: readErr } = await db.from('reseller_profiles').select('id').eq('user_id', user.userId).maybeSingle()
+    if (readErr) {
+      // Not knowing whether there is a profile must never look like "there is none":
+      // a new one starts without approval and without a balance.
+      console.error('[reseller/profile] lookup failed:', readErr.message)
+      return res.status(500).json({ error: 'Could not save profile', code: 'server_error' })
     }
+
+    const changes: Record<string, unknown> = { updated_at: new Date().toISOString() }
 
     // Reseller's own Stripe keys: write-only. Only replaced when a new, well-formed
     // value is sent; an empty/omitted field keeps the stored secret. Secrets are
@@ -72,46 +104,43 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const value = v.trim()
         if (!re.test(value)) return res.status(400).json({ error: `Invalid ${field.replace(/_/g, ' ')}`, code: 'invalid_input' })
         if (field === 'own_stripe_publishable_key') {
-          upsertData[field] = value
+          changes[field] = value
           continue
         }
         if (!secretsKey()) return res.status(503).json({ error: 'Secure storage is not configured.', code: 'encryption_unavailable' })
-        upsertData[field] = encryptResellerSecret(user.userId, field as 'own_stripe_secret_key' | 'own_stripe_webhook_secret', value)
+        changes[field] = encryptResellerSecret(user.userId, field as 'own_stripe_secret_key' | 'own_stripe_webhook_secret', value)
         if (field === 'own_stripe_secret_key') newSecretKey = true
       }
     }
     if (body.payment_method !== undefined && body.payment_method !== null) {
       if (!PAYMENT_METHODS.includes(body.payment_method)) return res.status(400).json({ error: 'Invalid payment method', code: 'invalid_input' })
-      upsertData.payment_method = body.payment_method
+      changes.payment_method = body.payment_method
     }
     if (body.payout_schedule !== undefined && body.payout_schedule !== null) {
       if (!PAYOUT_SCHEDULES.includes(body.payout_schedule)) return res.status(400).json({ error: 'Invalid payout schedule', code: 'invalid_input' })
-      upsertData.payout_schedule = body.payout_schedule
+      changes.payout_schedule = body.payout_schedule
     }
     if (body.payout_method !== undefined && body.payout_method !== null) {
       if (!PAYOUT_METHODS.includes(body.payout_method)) return res.status(400).json({ error: 'Invalid payout method', code: 'invalid_input' })
-      upsertData.payout_method = body.payout_method
+      changes.payout_method = body.payout_method
     }
     if (body.payout_details !== undefined && body.payout_details !== null) {
       if (typeof body.payout_details !== 'object' || Array.isArray(body.payout_details) || JSON.stringify(body.payout_details).length > 4000) {
         return res.status(400).json({ error: 'Invalid payout details', code: 'invalid_input' })
       }
-      upsertData.payout_details = body.payout_details
+      changes.payout_details = body.payout_details
     }
 
-    // Only set these on new profiles (never override admin-controlled data)
-    if (!existing) {
-      upsertData.is_approved = false
-      upsertData.balance_pending = 0
-      upsertData.balance_paid = 0
-      upsertData.balance_total = 0
-      upsertData.referral_commission_pct = 0
-      upsertData.created_at = new Date().toISOString()
-    }
-
-    const { data, error } = await db.from('reseller_profiles').upsert(upsertData, { onConflict: 'user_id' }).select().single()
+    // Approval and balances are only ever written for a new profile. An existing one is
+    // updated, never replaced, so the admin's decision and the money stay as they are.
+    const update = () => db.from('reseller_profiles').update(changes).eq('user_id', user.userId).select().single()
+    let { data, error } = existing ? await update() : await db.from('reseller_profiles').insert({
+      ...changes, id: uuidv4(), user_id: user.userId, is_approved: false, balance_pending: 0, balance_paid: 0, balance_total: 0,
+      referral_commission_pct: 0, created_at: new Date().toISOString(),
+    }).select().single()
+    if (error?.code === '23505') ({ data, error } = await update()) // saved twice at the same moment
     if (error) {
-      console.error('[reseller/profile] upsert failed:', error.message)
+      console.error('[reseller/profile] save failed:', error.message)
       return res.status(500).json({ error: 'Could not save profile', code: 'server_error' })
     }
     if (newSecretKey) {

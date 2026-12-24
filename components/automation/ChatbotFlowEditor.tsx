@@ -1,16 +1,19 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useRouter } from 'next/router'
 import {
   ArrowRightIcon, BeakerIcon, CheckCircleIcon, ChevronDownIcon, PlusIcon, TrashIcon, XMarkIcon, ArrowTurnDownLeftIcon,
   ExclamationTriangleIcon, LinkSlashIcon,
 } from '@heroicons/react/24/outline'
-import { Badge, Button, Card, CardHeader, Dropdown, Field, Input, Select, Textarea, cn, toneClasses } from '@/components/ui'
+import { Badge, Button, Card, CardHeader, ConfirmDialog, Dropdown, Field, Input, Select, Textarea, cn, toneClasses } from '@/components/ui'
 import { KeywordInput } from './KeywordInput'
 import {
-  ADDABLE_TYPES, CONDITION_OPERATORS, FlowButton, FlowEdge, FlowNode, NODE_TYPES, NodeType, defaultData, orderNodes, slotsOf,
+  ADDABLE_TYPES, CONDITION_OPERATORS, FlowButton, FlowEdge, FlowNode, NODE_TYPES, NodeType, buttonsProblem, defaultData, openFlow, orderNodes, slotsOf,
   summaryOf, typeInfo, uid,
 } from './chatbotNodes'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/chatbot'
+import common from '@/locales/dashboard/common-a'
+import { formerNumberName, type FormerNumber } from '@/components/numbers/former-number'
 
 type Key = keyof typeof messages.en
 
@@ -19,7 +22,9 @@ export interface ChatbotFlowDraft {
   name: string
   trigger_type: string
   trigger_keywords: string[]
-  instance_id: string
+  /** '' = all numbers, undefined = not chosen since its number was deleted (`former_number`) */
+  instance_id: string | undefined
+  former_number?: FormerNumber | null
   nodes: FlowNode[]
   edges: FlowEdge[]
 }
@@ -42,7 +47,7 @@ interface Props {
   onTest: (draft: ChatbotFlowDraft) => void
 }
 
-function NodeFields({ node, teamMembers, onChange }: { node: FlowNode; teamMembers: Props['teamMembers']; onChange: (data: FlowNode['data']) => void }) {
+function NodeFields({ node, teamMembers, problem, onChange }: { node: FlowNode; teamMembers: Props['teamMembers']; problem?: 'same' | 'empty'; onChange: (data: FlowNode['data']) => void }) {
   const { t } = useT(messages)
   const d = node.data || {}
   const upd = (k: string, v: unknown) => onChange({ ...d, [k]: v })
@@ -76,6 +81,7 @@ function NodeFields({ node, teamMembers, onChange }: { node: FlowNode; teamMembe
               ))}
             </div>
             <Button size="sm" variant="secondary" icon={PlusIcon} className="mt-2" onClick={() => upd('buttons', [...buttons, { id: uid(), text: '' }])}>{t('f_add_button')}</Button>
+            {problem && <p role="alert" className="mt-2 text-xs font-medium text-danger">{t(problem === 'same' ? 'f_button_same' : 'f_button_empty')}</p>}
           </div>
         </div>
       )
@@ -118,12 +124,14 @@ function NodeFields({ node, teamMembers, onChange }: { node: FlowNode; teamMembe
  */
 export function ChatbotFlowEditor({ initial, instances, teamMembers, saving, onBack, onSave, onTest }: Props) {
   const { t } = useT(messages)
+  const { t: tc } = useT(common)
   const [name, setName] = useState(initial.name)
   const [triggerType, setTriggerType] = useState(initial.trigger_type || 'keyword')
   const [keywords, setKeywords] = useState<string[]>(initial.trigger_keywords || [])
-  const [instanceId, setInstanceId] = useState(initial.instance_id || '')
-  const [nodes, setNodes] = useState<FlowNode[]>(initial.nodes)
-  const [edges, setEdges] = useState<FlowEdge[]>(initial.edges)
+  const [instanceId, setInstanceId] = useState(initial.instance_id)
+  const [opened] = useState(() => openFlow(initial.nodes, initial.edges))
+  const [nodes, setNodes] = useState<FlowNode[]>(opened.nodes)
+  const [edges, setEdges] = useState<FlowEdge[]>(opened.edges)
   const [openId, setOpenId] = useState<string | null>(null)
   const [nameError, setNameError] = useState(false)
 
@@ -136,6 +144,25 @@ export function ChatbotFlowEditor({ initial, instances, teamMembers, saving, onB
   // Keywords only belong to keyword flows: other triggers save none.
   const cleanKw = keywords.map(k => k.trim()).filter(Boolean)
   const draft = (): ChatbotFlowDraft => ({ id: initial.id, name: name.trim(), trigger_type: triggerType, trigger_keywords: triggerType === 'keyword' ? cleanKw : [], instance_id: instanceId, nodes, edges })
+
+  // Leaving with changes that are not saved: asked first, whatever the way out.
+  const router = useRouter()
+  const [leaving, setLeaving] = useState(false)
+  const now = JSON.stringify([name.trim(), triggerType, cleanKw, instanceId, nodes, edges])
+  const [saved] = useState(now)
+  const dirty = now !== saved && !saving
+  useEffect(() => {
+    if (!dirty) return
+    const unload = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    const route = () => {
+      if (window.confirm(`${t('leave_title')}\n${t('leave_desc')}`)) return
+      router.events.emit('routeChangeError')
+      throw 'Unsaved chatbot flow' // stops the navigation
+    }
+    window.addEventListener('beforeunload', unload)
+    router.events.on('routeChangeStart', route)
+    return () => { window.removeEventListener('beforeunload', unload); router.events.off('routeChangeStart', route) }
+  }, [dirty, router.events, t])
 
   const targetOf = (source: string, label: string | null) => edges.find(e => e.source === source && (e.label ?? null) === label)?.target || ''
   const connect = (source: string, label: string | null, target: string) => {
@@ -165,18 +192,10 @@ export function ChatbotFlowEditor({ initial, instances, teamMembers, saving, onB
   }
 
   const updateData = (node: FlowNode, data: FlowNode['data']) => {
-    // Keep button branches attached when a button is renamed.
+    // The branch of a removed button goes with it.
     if (node.type === 'buttons') {
-      const before: FlowButton[] = node.data.buttons || []
-      const after: FlowButton[] = data.buttons || []
-      setEdges(prev => prev.flatMap(e => {
-        if (e.source !== node.id || e.label == null) return [e]
-        const old = before.find(b => b.text === e.label)
-        if (!old) return [e]
-        const now = after.find(b => b.id === old.id)
-        if (!now) return []
-        return [{ ...e, label: now.text }]
-      }))
+      const gone = ((node.data.buttons || []) as FlowButton[]).filter(b => !((data.buttons || []) as FlowButton[]).some(x => x.id === b.id)).map(b => b.id)
+      if (gone.length) setEdges(prev => prev.filter(e => e.source !== node.id || !e.label || !gone.includes(e.label)))
     }
     setNodes(p => p.map(n => (n.id === node.id ? { ...n, data } : n)))
   }
@@ -190,8 +209,18 @@ export function ChatbotFlowEditor({ initial, instances, teamMembers, saving, onB
   const save = () => {
     if (!name.trim()) { setNameError(true); window.scrollTo({ top: 0, behavior: 'smooth' }); return }
     if (triggerType === 'keyword' && !cleanKw.length) { setKeywordsError(true); return }
+    const wrong = buttonsProblem(nodes)
+    setChecked(!!wrong)
+    if (wrong) {
+      setOpenId(wrong.nodeId)
+      window.setTimeout(() => document.getElementById(`step-${wrong.nodeId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
+      return
+    }
     onSave(draft())
   }
+  // After a refused save: shown at the step until it is right.
+  const [checked, setChecked] = useState(false)
+  const wrong = checked ? buttonsProblem(nodes) : null
 
   const triggerOptions = ['keyword', 'any_message', 'first_message', ...(TRIGGER_TYPES[triggerType] && !['keyword', 'any_message', 'first_message'].includes(triggerType) ? [triggerType] : [])]
 
@@ -208,7 +237,7 @@ export function ChatbotFlowEditor({ initial, instances, teamMembers, saving, onB
     const otherNodes = all.filter(n => n.id !== node.id && n.type !== 'start')
 
     return (
-      <li key={node.id} className="group relative">
+      <li key={node.id} id={`step-${node.id}`} className="group relative">
         <div className={cn('rounded-card border bg-surface transition-shadow', open ? 'border-brand-teal shadow-card-hover' : 'border-line shadow-card hover:shadow-card-hover', detached && 'border-dashed')}>
           <div className="flex items-center gap-3 p-3.5 sm:p-4">
             <span className="tabular flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-surface-3 text-2xs font-bold text-muted">{number(node.id)}</span>
@@ -230,7 +259,7 @@ export function ChatbotFlowEditor({ initial, instances, teamMembers, saving, onB
 
           {open && (
             <div className="border-t border-line-soft p-4">
-              <NodeFields node={node} teamMembers={teamMembers} onChange={data => updateData(node, data)} />
+              <NodeFields node={node} teamMembers={teamMembers} problem={wrong?.nodeId === node.id ? wrong.problem : undefined} onChange={data => updateData(node, data)} />
             </div>
           )}
 
@@ -275,7 +304,7 @@ export function ChatbotFlowEditor({ initial, instances, teamMembers, saving, onB
     <div className="flex flex-col gap-5">
       {/* Top bar */}
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="ghost" size="sm" icon={ArrowRightIcon} onClick={onBack} className="[&>svg]:ltr:rotate-180">{t('e_all_flows')}</Button>
+        <Button variant="ghost" size="sm" icon={ArrowRightIcon} onClick={() => (dirty ? setLeaving(true) : onBack())} className="[&>svg]:ltr:rotate-180">{t('e_all_flows')}</Button>
         <div className="min-w-[200px] flex-1">
           <Input value={name} size="lg" maxLength={200} placeholder={t('e_name_ph')} aria-label={t('e_name_aria')} invalid={nameError}
             className="text-lg font-semibold" onChange={e => { setName(e.target.value); setNameError(false) }} />
@@ -283,6 +312,8 @@ export function ChatbotFlowEditor({ initial, instances, teamMembers, saving, onB
         <Button variant="secondary" icon={BeakerIcon} onClick={() => onTest(draft())}>{t('e_test')}</Button>
         <Button icon={CheckCircleIcon} loading={saving} onClick={save}>{t('e_save')}</Button>
       </div>
+      <ConfirmDialog open={leaving} onClose={() => setLeaving(false)} onConfirm={onBack} destructive
+        title={t('leave_title')} description={t('leave_desc')} confirmLabel={t('leave_ok')} cancelLabel={t('leave_stay')} />
       {nameError && <p role="alert" className="-mt-3 text-xs font-medium text-danger">{t('e_name_required')}</p>}
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
@@ -303,9 +334,12 @@ export function ChatbotFlowEditor({ initial, instances, teamMembers, saving, onB
               <KeywordInput value={keywords} onChange={v => { setKeywords(v); setKeywordsError(false) }} placeholder={t('e_keywords_ph')} />
             </Field>
           )}
-          <Field label={t('e_number')} className="mt-4">
-            <Select value={instanceId} onChange={e => setInstanceId(e.target.value)}
-              options={[{ value: '', label: t('e_all_numbers') }, ...instances.map(i => ({ value: i.id, label: i.display_name || i.phone_number || i.id }))]} />
+          <Field label={t('e_number')} hint={instanceId === undefined ? tc('former_number_hint') : undefined} className="mt-4">
+            <Select value={instanceId ?? 'former'} onChange={e => setInstanceId(e.target.value)}
+              options={[
+                ...(instanceId === undefined ? [{ value: 'former', label: tc('former_number', { name: formerNumberName(initial.former_number) }), disabled: true }] : []),
+                { value: '', label: t('e_all_numbers') }, ...instances.map(i => ({ value: i.id, label: i.display_name || i.phone_number || i.id })),
+              ]} />
           </Field>
         </Card>
 

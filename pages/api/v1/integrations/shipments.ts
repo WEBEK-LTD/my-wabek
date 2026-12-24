@@ -5,6 +5,7 @@ import { pageParams, v1Auth } from '@/lib/integrations/v1'
 import { SHIPPING_CONNECTORS } from '@/lib/integrations/providers'
 import { integrationGate, planError } from '@/lib/integrations/server'
 import { normalizePhone } from '@/lib/integrations/util'
+import { accountCountryCode } from '@/lib/country-code'
 
 // GET  /api/v1/integrations/shipments — tracked shipments (permission contacts:read).
 // POST /api/v1/integrations/shipments — follow an AWB and send WhatsApp tracking updates (permission send):
@@ -34,7 +35,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!gate.features.allow_shipping_connectors) return res.status(403).json(planError('allow_shipping_connectors'))
     const { data: conn } = await db.from('integration_connections').select('id').eq('user_id', auth.userId).eq('provider', carrier).eq('status', 'connected').limit(1).maybeSingle()
     if (!conn) return res.status(400).json({ error: `Connect ${carrier} in WABEK first`, code: 'carrier_not_connected' })
-    const phone = normalizePhone(b.recipient_phone)
+    const phone = normalizePhone(b.recipient_phone, await accountCountryCode(db, auth.userId))
     const { data, error } = await db.from('integration_shipments').upsert({
       user_id: auth.userId, connection_id: conn.id, tracking_number: tn,
       tracking_url: SHIPPING_CONNECTORS[carrier as keyof typeof SHIPPING_CONNECTORS]!.trackingUrl(tn),

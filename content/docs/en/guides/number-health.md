@@ -53,7 +53,7 @@ WhatsApp gives no quality rating for linked devices, so the WhatsApp Web score l
 
 ## Set up number health
 
-1. Open **CRM → Number health**. Each number has a card with its rating, the **Unique recipients in the last 24 hours** against its daily limit, a 7-day chart and its history. Cards are marked *Healthy*, *Needs attention* or *At risk*.
+1. Open **CRM → Number health**. Each number has a card with its rating, the **Customers you messaged first in the last 24 hours** against its daily limit, a 7-day chart and its history. Cards are marked *Healthy*, *Needs attention* or *At risk*. A number that is not connected is *At risk* and shows a **Reconnect** link. When Meta does not report a limit, the card says *Not reported by Meta* and there is no limit alert.
 2. Click **Alert settings** and choose how alerts reach you:
    - **In-app notifications** — the bell, for you and team members with access to this section.
    - **Email** — to the account owner's email address.
@@ -69,22 +69,22 @@ WhatsApp gives no quality rating for linked devices, so the WhatsApp Web score l
 | Flagged / flag lifted | Meta flags the number, or lifts the flag | Flagged only |
 | Restricted | Number becomes restricted or banned | Yes |
 | Limit lowered / raised | Meta changes the messaging limit tier | Lowered only |
-| Near the daily limit | Unique recipients in 24 h reach your threshold | Yes |
+| Near the daily limit | Different customers who got a template from you in 24 h reach your threshold. Replies in an open conversation do not count | Yes |
 | Low WhatsApp Web score | Score below your threshold, with at least 20 messages sent in 7 days | Yes |
 | Account update | Meta sends an account event | Yes |
 | Budget near / reached | Monthly spend reaches your warning level, or the budget | Reached only |
 
-The same alert is not repeated for a number for a few hours (a week for budget alerts). Every alert is kept in the **Alerts** tab; **Mark all as read** clears the counter.
+The same alert is not repeated for a number for a few hours (a week for budget alerts, unless the budget was changed or a new month began). Every alert is kept in the **Alerts** tab; **Mark all as read** clears the counter.
 
 ## Warm up a new number
 
-A warm-up plan caps how many messages **campaigns** send from a number each day, rising to a final cap over the days you choose.
+A warm-up plan caps how many **bulk messages** go out from a number each day, rising to a final cap over the days you choose.
 
 1. In **CRM → Number health**, open the **Warm-up** tab and click **Start warm-up** on the number.
 2. Set **Length (days)** (3–60), **Day 1 cap**, **Final daily cap** (at least the day 1 cap), **Growth** — *Gradual (recommended)* or *Even steps* — and the **Start date**. The default is 14 days from 50 to 1,000. The preview lists each day's cap.
 3. Click **Save plan**.
 
-Days follow your account time zone, and before the start date the day 1 cap applies. All outbound messages from the number that day count toward the cap, but only campaigns are held back: when the cap is reached, the campaign continues the next day. You can **Pause**, **Resume**, **Skip warm-up** (asks for confirmation and is written to the audit log) or delete the plan.
+Days follow your account time zone, and before the start date the day 1 cap applies. Campaigns, auto campaigns, group messages and personal videos of that day count toward the cap; replies to customers and other single messages do not. Only campaigns are held back: when the cap is reached, the campaign continues the next day. When its days are over the plan is *Completed* and no longer counts toward your plan's limit. Editing a paused or skipped plan does not start it: use **Resume**. You can **Pause**, **Resume**, **Skip warm-up** (asks for confirmation and is written to the audit log) or delete the plan.
 
 ## Send rules: quiet hours and Ramadan mode
 
@@ -122,7 +122,7 @@ Open a campaign in **Campaigns → Campaigns**. The **Smart sending** card can b
 
 - **Respect send rules** — follows your quiet hours and Ramadan windows.
 - **Best send time per contact** — each contact gets the message at the hour they usually write to you (from at least 3 past messages); contacts without history get it right away.
-- **A/B test** — set a **Test group** (2–50 %, default 20 %), **Pick the winner after** (1–72 h, default 4 h) and **Winner by** *Reply rate* or *Link click rate*; give version B a message or an approved template. The test group alternates A and B, then the rest goes out with the winner (a tie keeps A). **Pick the winner now** ends the wait early. Settings lock once the test starts.
+- **A/B test** — set a **Test group** (2–50 %, default 20 %), **Pick the winner after** (1–72 h, default 4 h) and **Winner by** *Reply rate* or *Link click rate*; give version B a message or an approved template. The test group alternates A and B, then the rest goes out with the winner (a tie keeps A). **Pick the winner now** ends the wait early. Settings lock once the test starts. *Link click rate* needs a short link from [Link tracking](/docs/guides/link-tracking) in both versions, in your own text or as a template value; a link that is part of a template's text cannot be counted per version. If nobody clicks, the reply rate decides.
 - **Estimated Meta cost** — cost for the audience and budget left after this campaign.
 
 **Recipients waiting** shows how many contacts are held by quiet hours, a day off, the Ramadan window or their best hour. See [Campaigns](/docs/guides/campaigns).
@@ -131,8 +131,10 @@ Open a campaign in **Campaigns → Campaigns**. The **Smart sending** card can b
 
 1. Open **CRM → Template assistant**, pick the **Category** and **Template language**.
 2. Describe the message and click **Write with AI**, or type your own and click **Improve with AI**.
-3. Adjust the name, header, message, footer, buttons and **Sample values**. The **Approval check** flags what Meta would likely reject: variables out of order, at the start or end, or side by side, missing samples, promotional words in a Utility template, link shorteners, length limits.
+3. Adjust the name, header, message, footer, buttons and **Sample values**. The **Approval check** flags what Meta would likely reject: variables out of order, at the start or end, or side by side, missing samples, names instead of numbers such as `{{customer_name}}` (**Turn them into numbers** fixes them), promotional words in a Utility template, link shorteners, length limits.
 4. Choose the WhatsApp Business Account and click **Submit for review**. **Recent** lists your drafts and submissions.
+
+**Authentication** templates (one-time codes) have a fixed text that Meta writes in the chosen language. You only decide whether it advises not to share the code and whether it says how long the code works (1 to 90 minutes). A button copies the code.
 
 ## Limits
 

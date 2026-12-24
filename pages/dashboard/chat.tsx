@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
+import React, { useState, useEffect, useReducer, useRef, useMemo, useCallback } from 'react'
 import axios from 'axios'
 import toast from 'react-hot-toast'
-import { useQueryClient } from 'react-query'
+import { useQuery, useQueryClient } from 'react-query'
 import {
   ArrowLeftIcon, UserCircleIcon, ChatBubbleLeftRightIcon, ClockIcon, CheckBadgeIcon, InformationCircleIcon, EyeIcon,
 } from '@heroicons/react/24/outline'
@@ -13,53 +13,76 @@ import { cn } from '@/components/ui/utils'
 import { useAuthStore } from '@/lib/store'
 import { useRouter } from 'next/router'
 import { useRequireAuth } from '@/hooks/useAuth'
+import { useMinWidth } from '@/hooks/useMinWidth'
 import { useT } from '@/lib/i18n-local'
 import inboxMessages from '@/locales/dashboard/inbox'
+import channelCopy from '@/locales/dashboard/channels/inbox'
+import { fitText } from '@/lib/channels/rules'
 import { ConversationList, STATUS_KEYS } from '@/components/inbox/ConversationList'
 import type { AssignFilter } from '@/components/inbox/ConversationList'
 import { MessageBubble } from '@/components/inbox/MessageBubble'
 import { Composer } from '@/components/inbox/Composer'
+import { SenderNotice } from '@/components/inbox/SenderNotice'
+import { convKey, createDrafts, sessionStore, type Attachment } from '@/components/inbox/drafts'
+import { changeRow, fitsList, mergeFirstPage, reopenedBy } from '@/components/inbox/list'
+import { fileRefusal, uploadErrorText, uploadMedia, type UploadedMedia } from '@/components/inbox/uploadMedia'
+import { mediaKind, mimeOfFile } from '@/lib/media-types'
+import { asInstance, pickInbox, replySender, type InboxNumber, type ReplySender } from '@/components/inbox/senders'
 import KbSuggestions from '@/components/crm-support/kb/KbSuggestions'
 import { CustomerPanel } from '@/components/inbox/CustomerPanel'
 import { TemplatesModal, type InboxTemplate, type TemplateParams } from '@/components/inbox/TemplatesModal'
-import { apiErrorText, dayLabel, isAiMessage, windowState } from '@/components/inbox/utils'
+import { apiErrorText, dayLabel, isAiMessage, isolate, windowState, type WindowState } from '@/components/inbox/utils'
+import { formerNumberName } from '@/components/numbers/former-number'
 // Unified inbox: Instagram / Messenger / Telegram / SMS / email (lib/channels)
 import { ChannelBadge } from '@/components/channels/ChannelBadge'
-import { ChannelComposerNote, ChannelCounter, useChannelInbox, isChannelConv, channelThreadState } from '@/components/channels/inbox'
-import { displayPhone, isPlaceholderPhone, type Channel } from '@/lib/channels/types'
-import { ConversationAiBadges, MessageAiExtra, TranslateToggle, useAiInboxFilters, useInboxAi } from '@/components/ai-crm/inbox'
-
-/** ≥1280px: the customer panel sits beside the thread instead of over it. */
-function useIsWide() {
-  const [wide, setWide] = useState(false)
-  useEffect(() => {
-    const mq = window.matchMedia('(min-width: 1280px)')
-    const on = () => setWide(mq.matches)
-    on()
-    mq.addEventListener?.('change', on)
-    return () => mq.removeEventListener?.('change', on)
-  }, [])
-  return wide
-}
+import { ChannelComposerNote, ChannelCounter, EmailSubject, useChannelInbox, isChannelConv, channelThreadState } from '@/components/channels/inbox'
+import { CHANNEL_LIMITS, displayPhone, isExtraChannel, isPlaceholderPhone, type Channel } from '@/lib/channels/types'
+import { AiPausedBar, ConversationAiBadges, MessageAiExtra, TranslateToggle, useAiInboxFilters, useInboxAi, type MoodFilter } from '@/components/ai-crm/inbox'
 
 const PENDING_STATUSES = new Set(['pending', 'sending', 'waiting', 'sent'])
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-/** Channel conversations (lib/channels) only take their own account's messages; WhatsApp ones never take channel messages. */
-const sameChannel = (conv: any, m: any) => (conv.channel_account_id || null) === (m.channel_account_id || null)
+/** Channel conversations (lib/channels) only take their own account's messages (none: it was removed); WhatsApp ones never take channel messages. */
+const sameChannel = (conv: any, m: any) =>
+  (conv.channel || 'whatsapp') === (m.channel || 'whatsapp') && (conv.channel_account_id || null) === (m.channel_account_id || null)
 
-/** Same thread = same contact on the same number (a conversation without a number matches any). */
+/** Same number (a conversation that never had one matches any; one whose number was deleted only its own history). */
+const sameNumber = (conv: any, m: any) =>
+  !conv.instance_id && conv.former_instance_id ? (m.former_instance_id || m.instance_id) === conv.former_instance_id
+    : !conv.instance_id || !m.instance_id || m.instance_id === conv.instance_id
+
+/** Same thread = same contact on the same number. */
 const sameThread = (conv: any, m: any) =>
-  !!conv && m.contact_id === conv.contact_id && sameChannel(conv, m) && (!conv.instance_id || !m.instance_id || m.instance_id === conv.instance_id)
+  !!conv && m.contact_id === conv.contact_id && sameChannel(conv, m) && sameNumber(conv, m)
 
 /** The listed conversation a message belongs to. */
 const convMatches = (c: any, m: any) =>
-  c.contact_id === m.contact_id && sameChannel(c, m) && (!m.instance_id || !c.instance_id || c.instance_id === m.instance_id)
+  c.contact_id === m.contact_id && sameChannel(c, m) && sameNumber(c, m)
+
+/** Request for the messages of a conversation: one contact on one channel, and there on one number or account. */
+const threadParams = (conv: any): Record<string, string | number> => ({
+  contact_id: conv.contact_id, limit: 50, channel: conv.channel || 'whatsapp',
+  ...(conv.channel_account_id ? { channel_account_id: conv.channel_account_id } : conv.instance_id ? { instance_id: conv.instance_id }
+    : conv.former_instance_id ? { former_instance_id: conv.former_instance_id } : {}),
+})
 
 /** Header / list title: name, the channel handle, the phone — never a placeholder phone. */
 const convTitle = (conv: any): string =>
   conv?.contacts?.name || conv?.channel_identity?.display_name || (conv?.channel_identity?.username ? `@${conv.channel_identity.username}` : '')
   || displayPhone(conv?.contacts?.phone) || conv?.channel_identity?.external_id || ''
+
+/** A reply ready to go out: `text` is the translation when live translation is on. */
+interface Outgoing { text: string; original: string | null; lang: string | null; media?: { url: string; type: string; mime?: string; filename?: string } }
+
+/** When a message reached the inbox: later than it was written when the number was offline. */
+const arrivedAt = (m: any): string => m.meta?.arrived_at || m.created_at
+
+/** The thread with a new message: at the end, or at the time it was written when it arrived late (or was edited). */
+const withMessage = (list: any[], m: any, hasOlder: boolean): any[] => {
+  const i = m.meta?.updated_at ? list.findIndex(x => Date.parse(x.created_at) > Date.parse(m.created_at)) : -1
+  if (i === 0 && hasOlder) return list // belongs to an older page, which brings it
+  return i < 0 ? [...list, m] : [...list.slice(0, i), m, ...list.slice(i)]
+}
 
 const byLastMessage = (a: any, b: any) => new Date(b.last_message_at || 0).getTime() - new Date(a.last_message_at || 0).getTime()
 
@@ -67,7 +90,8 @@ export default function ChatPage() {
   useRequireAuth()
   const { user } = useAuthStore()
   const { t, lang, locale } = useT(inboxMessages)
-  const isWide = useIsWide()
+  const { t: tci } = useT(channelCopy)
+  const isWide = useMinWidth(1360) // the customer panel sits beside the thread instead of over it
   const qc = useQueryClient()
   const { can } = usePermissions()
   const canEdit = can('inbox', 'edit')
@@ -77,27 +101,35 @@ export default function ChatPage() {
   const [total, setTotal] = useState(0)
   const [hasMore, setHasMore] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
-  const pageRef = useRef(1)
+  const skipRef = useRef(0)
   const listSeqRef = useRef(0)
   const [loading, setLoading] = useState(true)
   const [searchQ, setSearchQ] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('open')
   const [assignFilter, setAssignFilter] = useState<AssignFilter>('all')
+  const [mood, setMood] = useState<MoodFilter>('')
+  const [appliedAi, setAppliedAi] = useState<string[]>([]) // AI filters the server chose the loaded rows with
+  const appliedAiRef = useRef(appliedAi)
+  appliedAiRef.current = appliedAi
   const [channelFilter, setChannelFilter] = useState<Channel | null>(null)
   const channelInbox = useChannelInbox()
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({}) // conversation id → unread
 
-  // Inboxes = the connected numbers this person may use (also the reply numbers)
-  const [inboxes, setInboxes] = useState<any[]>([])
+  // Inboxes = the connected numbers this person may use (also the reply numbers); null = not loaded
+  const [inboxes, setInboxes] = useState<InboxNumber[] | null>(null)
   const [canSeeAll, setCanSeeAll] = useState(true)
   const [selectedInbox, setSelectedInbox] = useState<string | null>(null) // null = All Inboxes
   const [inboxesReady, setInboxesReady] = useState(false)
+  const [unreadTotal, setUnreadTotal] = useState(0) // of all inboxes, other channels included
+
+  // Conversations on other channels have no number: such a channel is listed for all numbers.
+  const listInbox = isExtraChannel(channelFilter) ? null : selectedInbox
 
   // Current selection for async code (polling, late responses): always the
   // latest values, never a stale closure.
-  const selRef = useRef({ inbox: null as string | null, status: 'open', assign: 'all' as AssignFilter, search: '', canSeeAll: true, channel: null as Channel | null })
-  selRef.current = { inbox: selectedInbox, status: statusFilter, assign: assignFilter, search: debouncedSearch.trim(), canSeeAll, channel: channelFilter }
+  const selRef = useRef({ inbox: null as string | null, status: 'open', assign: 'all' as AssignFilter, mood: '' as MoodFilter, search: '', canSeeAll: true, channel: null as Channel | null })
+  selRef.current = { inbox: listInbox, status: statusFilter, assign: assignFilter, mood, search: debouncedSearch.trim(), canSeeAll, channel: channelFilter }
 
   // ── Thread ──────────────────────────────────────────────────
   const [activeConv, setActiveConv] = useState<any>(null)
@@ -108,65 +140,94 @@ export default function ChatPage() {
   useEffect(() => { messagesRef.current = messages }, [messages])
   const [loadingMessages, setLoadingMessages] = useState(false)
   const [hasOlder, setHasOlder] = useState(false)
+  const hasOlderRef = useRef(false)
+  useEffect(() => { hasOlderRef.current = hasOlder }, [hasOlder])
   const [loadingOlder, setLoadingOlder] = useState(false)
   const openSeqRef = useRef(0)
 
-  const [text, setText] = useState('')
-  const [sending, setSending] = useState(false)
-  const [attachment, setAttachment] = useState<any>(null) // { file, previewUrl, type, caption }
-  const [uploadingAttachment, setUploadingAttachment] = useState(false)
+  // What is being written belongs to one conversation (components/inbox/drafts.ts).
+  // Async code takes the key when it starts and changes only that draft.
+  const personRef = useRef<string | undefined>(undefined)
+  personRef.current = user?.id
+  const [, redraw] = useReducer((n: number) => n + 1, 0)
+  const [drafts] = useState(() => createDrafts(redraw, sessionStore(() => personRef.current)))
+  const draftKey = convKey(activeConv)
+  const draft = drafts.get(draftKey)
+  const isOpen = (key: string) => drafts.same(key, convKey(activeConvRef.current))
+  const setText = (v: string | ((prev: string) => string)) => drafts.patch(draftKey, d => ({ text: typeof v === 'function' ? v(d.text) : v }))
+
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [showQuickReplies, setShowQuickReplies] = useState(false)
-  const [quickReplies, setQuickReplies] = useState<any[]>([])
+  const [quickReplies, setQuickReplies] = useState<any[] | null>([]) // null = could not be loaded
   const [showEmoji, setShowEmoji] = useState(false)
   const [showDetails, setShowDetails] = useState(false)
   // Large screens open the customer panel by default (true three-pane view).
   useEffect(() => { if (window.matchMedia('(min-width: 1536px)').matches) setShowDetails(true) }, [])
   const [teamMembers, setTeamMembers] = useState<any[]>([])
   const [owner, setOwner] = useState<{ id: string; name: string } | null>(null)
-  const [windowWarning, setWindowWarning] = useState<string | null>(null)
-  const [mode, setMode] = useState<'reply' | 'note'>('reply')
-  const [savingNote, setSavingNote] = useState(false)
   const [templatesOpen, setTemplatesOpen] = useState(false)
   const [contactDetails, setContactDetails] = useState<Record<string, any>>({})
   const [contactLoading, setContactLoading] = useState(false)
-  const [aiSuggestion, setAiSuggestion] = useState<string | null>(null)
-  const [aiLoading, setAiLoading] = useState(false)
   const [aiBlocked, setAiBlocked] = useState(false)
 
   const scrollRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
+  /** The filters a conversation can leave by a change (components/inbox/list.ts). */
+  const listFilter = () => ({ status: selRef.current.status, assign: selRef.current.assign, me: personRef.current })
+  /** A listed conversation changed: its row follows, or leaves the list. */
+  const applyChange = (id: string, change: Record<string, unknown>) => {
+    if (!Object.keys(change).length) return
+    const row = conversationsRef.current.find(c => c.id === id)
+    if (!row) { if (fitsList(change, listFilter())) scheduleListReload(); return } // came into this list
+    if (!fitsList({ ...row, ...change }, listFilter())) setTotal(n => Math.max(0, n - 1))
+    setConversations(prev => changeRow(prev, id, change, listFilter()))
+  }
+
   /** Sidebar badge (DashboardLayout) re-reads the unread totals. */
   const refreshShellBadge = () => { qc.invalidateQueries('shell-inbox-unread') }
 
   // ── Loading the list (server-side filters, search and paging) ──
-  const loadConversations = useCallback(async (opts: { append?: boolean } = {}) => {
+  // `merge`: the first page again for something new; the older pages on screen stay.
+  const loadConversations = useCallback(async (opts: { append?: boolean; merge?: boolean } = {}) => {
     const sel = selRef.current
-    const page = opts.append ? pageRef.current + 1 : 1
     const seq = ++listSeqRef.current
-    const params: Record<string, string> = { status: sel.status, page: String(page) }
+    const params: Record<string, string> = { status: sel.status }
+    // The next page starts after the loaded rows the server still lists: one that was
+    // answered, closed or assigned since then may have left this list.
+    const listed = !opts.append ? 0 : conversationsRef.current.filter(c =>
+      fitsList(c, listFilter())
+      && (!appliedAiRef.current.includes('ai') || isAiMessage(c.last_message))
+      && (!appliedAiRef.current.includes('awaiting') || c.last_message?.direction === 'inbound')).length
+    const offset = opts.append ? Math.max(listed, skipRef.current) : 0
+    if (offset) params.offset = String(offset)
     if (sel.inbox) params.instance_id = sel.inbox
     else if (sel.canSeeAll) params.instance_id = 'all'
     if (sel.search) params.search = sel.search
     if (sel.channel) params.channel = sel.channel
     if (sel.assign === 'mine') params.assigned_to = 'me'
     else if (sel.assign === 'unassigned') params.assigned_to = 'none'
+    const aiFilter = [sel.assign === 'ai' && 'ai', sel.assign === 'waiting' && 'awaiting', sel.mood].filter(Boolean).join(',')
+    if (aiFilter) params.ai = aiFilter
     if (opts.append) setLoadingMore(true)
     try {
       const { data } = await axios.get('/api/inbox', { params })
       if (seq !== listSeqRef.current) return // a newer request (other inbox / filter) owns the list
       const rows: any[] = data.conversations || []
-      pageRef.current = page
+      // Only known rows on this page (others moved up meanwhile): the next one starts after it.
+      const known = new Set(conversationsRef.current.map(c => c.id))
+      skipRef.current = opts.append && rows.every(c => known.has(c.id)) ? offset + rows.length : 0
+      const more: boolean = data.has_more ?? rows.length >= 30
       setConversations(prev => {
-        if (!opts.append) return rows
+        if (!opts.append) return opts.merge ? mergeFirstPage(prev, rows, more) : rows
         const seen = new Set(prev.map(c => c.id))
         return [...prev, ...rows.filter(c => !seen.has(c.id))]
       })
-      setTotal(typeof data.total === 'number' ? data.total : rows.length)
-      setHasMore(data.has_more ?? rows.length >= 30)
+      if (typeof data.total === 'number') setTotal(data.total)
+      setHasMore(opts.merge && typeof data.total === 'number' ? data.total > mergeFirstPage(conversationsRef.current, rows, more).length : more)
+      setAppliedAi(data.ai || [])
       setUnreadCounts(prev => {
-        const next = opts.append ? { ...prev } : {}
+        const next = opts.append || opts.merge ? { ...prev } : {}
         for (const c of rows) next[c.id] = typeof c.unread === 'number' ? c.unread : (prev[c.id] || 0)
         return next
       })
@@ -180,14 +241,17 @@ export default function ChatPage() {
   const loadInboxes = async () => {
     try {
       const { data } = await axios.get('/api/inbox/inboxes')
-      const list = data.inboxes || []
+      const list: InboxNumber[] = data.inboxes || []
       setInboxes(list)
       setCanSeeAll(data.can_see_all ?? true)
+      setUnreadTotal(data.total_unread || 0)
       return { list, canSeeAll: data.can_see_all ?? true, lastId: data.last_inbox_id as string | null }
     } catch {
       return null
     }
   }
+
+  const loadQuickReplies = () => axios.get('/api/quick-replies').then(r => setQuickReplies(r.data.replies || [])).catch(() => setQuickReplies(null))
 
   // Initial data: inboxes first (the list depends on the selected inbox).
   useEffect(() => {
@@ -199,9 +263,7 @@ export default function ChatPage() {
       if (r) {
         let stored: string | null = null
         try { stored = localStorage.getItem('last_inbox_id') } catch {}
-        const lastId = r.lastId || stored
-        if (lastId && r.list.find((i: any) => i.id === lastId)) resolved = lastId
-        else if (!r.canSeeAll && r.list.length > 0) resolved = r.list[0].id
+        resolved = pickInbox(r.list, r.canSeeAll, r.lastId || stored)
         selRef.current = { ...selRef.current, inbox: resolved, canSeeAll: r.canSeeAll }
       }
       setSelectedInbox(resolved)
@@ -210,7 +272,7 @@ export default function ChatPage() {
       setInboxesReady(true)
       setLoading(false)
     })()
-    axios.get('/api/quick-replies').then(r => setQuickReplies(r.data.replies || [])).catch(() => {})
+    loadQuickReplies()
     axios.get('/api/team').then(r => { setTeamMembers(r.data.members || []); setOwner(r.data.owner || null) }).catch(() => {})
     return () => { cancelled = true }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -221,8 +283,13 @@ export default function ChatPage() {
     return () => clearTimeout(timer)
   }, [searchQ])
 
+  // The number the list is filtered by may disconnect, or be the last one left: then nothing on the page could take the filter off.
+  useEffect(() => {
+    if (inboxesReady && inboxes) setSelectedInbox(prev => pickInbox(inboxes, canSeeAll, prev))
+  }, [inboxesReady, inboxes, canSeeAll])
+
   // Filters changed → first page again (selRef already holds the new values).
-  const filtersKey = `${statusFilter}|${assignFilter === 'mine' || assignFilter === 'unassigned' ? assignFilter : ''}|${debouncedSearch.trim()}|${channelFilter || ''}`
+  const filtersKey = `${listInbox || ''}|${statusFilter}|${assignFilter}|${mood}|${debouncedSearch.trim()}|${channelFilter || ''}`
   const firstFilters = useRef(true)
   useEffect(() => {
     if (firstFilters.current) { firstFilters.current = false; return }
@@ -230,17 +297,30 @@ export default function ChatPage() {
     loadConversations()
   }, [filtersKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const switchInbox = (inboxId: string | null) => {
+  /** Filters the list by a number (null = all) and remembers it for the next visit. */
+  const chooseInbox = (inboxId: string | null) => {
     setSelectedInbox(inboxId)
-    selRef.current = { ...selRef.current, inbox: inboxId }
-    setActiveConv(null)
-    setMessages([])
+    if (inboxId && isExtraChannel(channelFilter)) setChannelFilter(null)
     try {
       if (inboxId) localStorage.setItem('last_inbox_id', inboxId)
       else localStorage.removeItem('last_inbox_id')
     } catch {}
     axios.post('/api/inbox/set-last-inbox', { inbox_id: inboxId }).catch(() => {})
-    loadConversations()
+  }
+
+  const switchInbox = (inboxId: string | null) => {
+    chooseInbox(inboxId)
+    setActiveConv(null)
+    setMessages([])
+  }
+
+  const clearFilters = () => {
+    setSearchQ('')
+    setDebouncedSearch('')
+    setAssignFilter('all')
+    setMood('')
+    setChannelFilter(null)
+    if (canSeeAll && selectedInbox) chooseInbox(null)
   }
 
   // ── Opening a conversation ──────────────────────────────────
@@ -253,8 +333,9 @@ export default function ChatPage() {
     if (!conv?.id) return
     const had = unreadCountsRef.current[conv.id] || 0
     setUnreadCounts(prev => ({ ...prev, [conv.id]: 0 }))
+    if (had) setUnreadTotal(n => Math.max(0, n - had))
     if (had && conv.instance_id) {
-      setInboxes(prev => prev.map(i => i.id === conv.instance_id ? { ...i, unread: Math.max(0, (i.unread || 0) - had) } : i))
+      setInboxes(prev => prev && prev.map(i => i.id === conv.instance_id ? { ...i, unread: Math.max(0, (i.unread || 0) - had) } : i))
     }
     axios.post('/api/inbox/read', { conversation_id: conv.id }).then(refreshShellBadge).catch(() => {})
   }
@@ -264,18 +345,14 @@ export default function ChatPage() {
     setActiveConv(conv)
     activeConvRef.current = conv
     if (!isWide) setShowDetails(false)
-    setWindowWarning(null)
-    setAiSuggestion(null)
-    setMode('reply')
+    setShowEmoji(false)
+    setShowQuickReplies(false)
     markRead(conv)
     setMessages([])
     setHasOlder(false)
     setLoadingMessages(true)
     try {
-      const params: Record<string, string | number> = { contact_id: conv.contact_id, limit: 50, _t: Date.now() }
-      if (conv.channel_account_id) params.channel_account_id = conv.channel_account_id
-      else if (conv.instance_id) params.instance_id = conv.instance_id
-      const { data } = await axios.get('/api/whatsapp/messages', { params })
+      const { data } = await axios.get('/api/whatsapp/messages', { params: { ...threadParams(conv), _t: Date.now() } })
       if (seq !== openSeqRef.current) return // another conversation was opened meanwhile
       setMessages(data.messages || [])
       setHasOlder(!!data.has_more)
@@ -295,10 +372,7 @@ export default function ChatPage() {
     const prevHeight = el?.scrollHeight || 0
     setLoadingOlder(true)
     try {
-      const params: Record<string, string | number> = { contact_id: conv.contact_id, limit: 50, before: first.created_at }
-      if (conv.channel_account_id) params.channel_account_id = conv.channel_account_id
-      else if (conv.instance_id) params.instance_id = conv.instance_id
-      const { data } = await axios.get('/api/whatsapp/messages', { params })
+      const { data } = await axios.get('/api/whatsapp/messages', { params: { ...threadParams(conv), before: first.created_at } })
       if (seq !== openSeqRef.current) return
       const older: any[] = data.messages || []
       preserveScrollRef.current = prevHeight
@@ -328,41 +402,55 @@ export default function ChatPage() {
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
   }, [lastMsgKey, loadingMessages])
 
-  // Deep link: /dashboard/chat?contact=<id> (e.g. "open chat" on a contact page)
-  // opens that contact's conversation, or starts one when none exists yet.
+  // Links: /dashboard/chat?contact=<id> opens that contact's conversation, or starts one when
+  // none exists yet; ?conversation=<id> opens exactly that one. Every new link counts, also
+  // one that is clicked while this page is open.
   const router = useRouter()
-  const deepLinkDone = useRef(false)
+  const queryId = (v: unknown) => (typeof v === 'string' && UUID_RE.test(v) ? v : '')
+  const linkConversation = queryId(router.query.conversation), linkContact = queryId(router.query.contact)
+  const link = linkConversation || linkContact
+  const linkDone = useRef('')
+  const linkOpen = useRef('') // the linked conversation or contact, once it is on screen
   useEffect(() => {
-    if (loading || deepLinkDone.current || !router.isReady) return
-    const raw = router.query.contact
-    const contactId = typeof raw === 'string' && UUID_RE.test(raw) ? raw : null
-    if (!contactId) return
-    deepLinkDone.current = true
+    if (!link) { linkDone.current = ''; return }
+    if (loading || linkDone.current === link) return
+    linkDone.current = link
+    const open = (conv: any) => { linkOpen.current = conv.contact_id; openConversation(conv) }
     ;(async () => {
       try {
-        const known = conversations.find(cv => cv.contact_id === contactId)
-        if (known) { openConversation(known); return }
-        const { data } = await axios.get('/api/inbox', { params: { status: 'all', contact_id: contactId, ...(canSeeAll ? { instance_id: 'all' } : {}) } })
+        const known = conversationsRef.current.find(c => (linkConversation ? c.id === linkConversation : c.contact_id === linkContact))
+        if (known) { open(known); return }
+        const { data } = await axios.get('/api/inbox', { params: { status: 'all', ...(linkConversation ? { conversation_id: linkConversation } : { contact_id: linkContact }), ...(canSeeAll ? { instance_id: 'all' } : {}) } })
+        if (linkDone.current !== link) return
         const found = (data?.conversations || [])[0]
         if (found) {
-          setConversations(prev => (prev.some(cv => cv.id === found.id) ? prev : [found, ...prev]))
+          if (fitsList(found, listFilter())) setConversations(prev => (prev.some(c => c.id === found.id) ? prev : [found, ...prev]))
           if (typeof found.unread === 'number') setUnreadCounts(prev => ({ ...prev, [found.id]: found.unread }))
-          openConversation(found)
+          open(found)
           return
         }
+        if (linkConversation) { toast.error(t('conv_missing')); return }
         // No conversation yet: open an empty thread; the conversation row is
         // created on the first change (status, note …) — see ensureConversation.
-        const { data: cd } = await axios.get(`/api/contacts/${contactId}`)
+        const { data: cd } = await axios.get(`/api/contacts/${linkContact}`)
         const contact = cd?.contact
         // A channel-only contact (Instagram/Messenger/Telegram/email) has no WhatsApp number to start a thread with.
         if (!contact || isPlaceholderPhone(contact.phone)) return
-        openConversation({
-          id: null, contact_id: contact.id, instance_id: selectedInbox || inboxes[0]?.id || null, status: 'open',
+        const inbox = inboxes?.find(i => i.id === selectedInbox) || inboxes?.[0]
+        open({
+          id: null, contact_id: contact.id, instance_id: inbox?.id || null, whatsapp_instances: inbox && asInstance(inbox), status: 'open',
           contacts: { id: contact.id, name: contact.name, phone: contact.phone, tags: contact.tags },
         })
-      } catch { /* invalid or inaccessible contact: stay on the list */ }
+      } catch { toast.error(t('conv_missing')) }
     })()
-  }, [loading, router.isReady, router.query.contact]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [loading, link]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Another conversation was opened, or this one closed: the address no longer names it, so the same link works again.
+  useEffect(() => {
+    if (!linkOpen.current || activeConv?.contact_id === linkOpen.current) return
+    linkOpen.current = ''
+    const { contact: _c, conversation: _v, ...query } = router.query // eslint-disable-line @typescript-eslint/no-unused-vars
+    router.replace({ pathname: router.pathname, query }, undefined, { shallow: true })
+  }, [activeConv?.contact_id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Live updates ────────────────────────────────────────────
   // Authenticated polling of /api/inbox/updates (server-scoped to this
@@ -373,7 +461,7 @@ export default function ChatPage() {
   const reloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const scheduleListReload = () => {
     if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current)
-    reloadTimerRef.current = setTimeout(() => { reloadTimerRef.current = null; loadConversations() }, 400)
+    reloadTimerRef.current = setTimeout(() => { reloadTimerRef.current = null; loadConversations({ merge: true }) }, 400)
   }
   const readTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -386,9 +474,13 @@ export default function ChatPage() {
     let timer: ReturnType<typeof setTimeout> | null = null
     const seen = seenMsgIdsRef.current
 
+    /** `x` as it is stored now: another status, an edited text, files that came after the message. */
+    const refreshed = (x: any, m: any) => (x.status !== m.status || x.content !== m.content || x.media_url !== m.media_url || x.meta?.updated_at !== m.meta?.updated_at
+      ? { ...x, status: m.status, content: m.content, type: m.type, media_url: m.media_url, media_mime_type: m.media_mime_type, media_filename: m.media_filename, meta: m.meta } : x)
+
     const mergeIntoThread = (newMsg: any) => {
       setMessages(prev => {
-        if (prev.find(m => m.id === newMsg.id)) return prev
+        if (prev.find(m => m.id === newMsg.id)) return prev.map(m => (m.id === newMsg.id ? refreshed(m, newMsg) : m))
         if (newMsg.wa_message_id) {
           const same = prev.find(m => m.wa_message_id === newMsg.wa_message_id)
           if (same) return String(same.id || '').startsWith('temp-') ? prev.map(m => m === same ? newMsg : m) : prev
@@ -397,8 +489,15 @@ export default function ChatPage() {
           const tempOut = prev.find(m => String(m.id || '').startsWith('temp-') && m.content === newMsg.content)
           if (tempOut) return prev.map(m => m === tempOut ? newMsg : m)
         }
-        return [...prev, newMsg]
+        return withMessage(prev, newMsg, hasOlderRef.current)
       })
+    }
+
+    const refreshMessage = (m: any) => {
+      setMessages(prev => prev.some(x => x.id === m.id && refreshed(x, m) !== x) ? prev.map(x => (x.id === m.id ? refreshed(x, m) : x)) : prev)
+      setConversations(prev => prev.some(c => c.last_message?.id === m.id && (c.last_message.content !== m.content || c.last_message.type !== m.type))
+        ? prev.map(c => c.last_message?.id === m.id ? { ...c, last_message: m } : c)
+        : prev)
     }
 
     const handleNewMessage = (newMsg: any) => {
@@ -413,13 +512,16 @@ export default function ChatPage() {
         const hit = prev.find(c => convMatches(c, newMsg))
         if (!hit) return prev
         return prev
-          .map(c => c === hit ? { ...c, last_message: newMsg, last_message_at: newMsg.created_at } : c)
+          .map(c => c === hit ? { ...c, last_message: Date.parse(c.last_message?.created_at) > Date.parse(newMsg.created_at) ? c.last_message : newMsg, last_message_at: arrivedAt(newMsg) } : c)
           .sort(byLastMessage)
       })
       const knownConv = conversationsRef.current.find(c => convMatches(c, newMsg))
+      // The customer's message opened it again: it may leave the list of resolved ones.
+      if (knownConv) applyChange(knownConv.id, reopenedBy(knownConv, newMsg))
+      if (inThread && conv?.id) setActiveConv((prev: any) => (prev?.id === conv.id ? { ...prev, ...reopenedBy(prev, newMsg) } : prev))
       // A conversation that is not in the list yet: reload the list for the
       // CURRENT selection (never replace it with another inbox).
-      if (!knownConv && inSelection && newMsg.direction === 'inbound') scheduleListReload()
+      if (!knownConv && inSelection && (newMsg.direction === 'inbound' || (sel.assign === 'ai' && isAiMessage(newMsg)))) scheduleListReload()
 
       if (newMsg.direction !== 'inbound') return
       const visible = typeof document === 'undefined' || document.visibilityState === 'visible'
@@ -431,17 +533,18 @@ export default function ChatPage() {
         }
         return
       }
+      setUnreadTotal(n => n + 1)
       if (knownConv) setUnreadCounts(prev => ({ ...prev, [knownConv.id]: (prev[knownConv.id] || 0) + 1 }))
       if (newMsg.instance_id) {
-        setInboxes(prev => prev.map((inbox: any) => inbox.id === newMsg.instance_id ? { ...inbox, unread: (inbox.unread || 0) + 1 } : inbox))
+        setInboxes(prev => prev && prev.map(inbox => inbox.id === newMsg.instance_id ? { ...inbox, unread: (inbox.unread || 0) + 1 } : inbox))
       }
     }
 
-    const applyStatuses = (statuses: { id: string; status: string }[]) => {
+    const applyStatuses = (statuses: { id: string; status: string; meta?: any }[]) => {
       if (!statuses?.length) return
-      const map = new Map(statuses.map(s => [s.id, s.status]))
-      setMessages(prev => prev.some(m => map.has(m.id) && map.get(m.id) !== m.status)
-        ? prev.map(m => (map.has(m.id) && map.get(m.id) !== m.status ? { ...m, status: map.get(m.id) } : m))
+      const map = new Map(statuses.map(s => [s.id, s]))
+      setMessages(prev => prev.some(m => map.has(m.id) && map.get(m.id)!.status !== m.status)
+        ? prev.map(m => (map.has(m.id) && map.get(m.id)!.status !== m.status ? { ...m, status: map.get(m.id)!.status, meta: map.get(m.id)!.meta || m.meta } : m))
         : prev)
     }
 
@@ -472,14 +575,14 @@ export default function ChatPage() {
           if (seen.size > 5000) seen.clear()
           for (const m of data?.messages || []) {
             if (seen.has(m.id)) {
-              // Re-delivered (overlap window) — just refresh its status
-              setMessages(prev => prev.map(x => (x.id === m.id && x.status !== m.status) ? { ...x, status: m.status } : x))
+              refreshMessage(m) // re-delivered (overlap window) or edited
               continue
             }
             seen.add(m.id)
             // Rows from before the first cursor were loaded with the page:
             // fill a gap in the open thread, but never count them as new.
-            if (Date.parse(m.created_at) <= baseline) {
+            if (Date.parse(arrivedAt(m)) <= baseline) {
+              refreshMessage(m)
               if (sameThread(activeConvRef.current, m)) mergeIntoThread(m)
               continue
             }
@@ -508,238 +611,249 @@ export default function ChatPage() {
   }, [user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Sending ─────────────────────────────────────────────────
-  // The reply goes out from the conversation's own number when it is
-  // available to this person (the 24-hour window belongs to that number).
-  const sendingInstance = () =>
-    inboxes.find(i => i.id === activeConv?.instance_id) || inboxes.find(i => i.id === selectedInbox) || inboxes[0]
+  // Channel conversations: their own reply rules (Meta 24 h / 7 days, text limits); no WhatsApp window.
+  const onChannel = isChannelConv(activeConv)
+  const channelState = channelThreadState(activeConv, messages, draft.text, channelInbox.limits)
 
-  const sendMessage = async () => {
-    if (!text.trim() || !activeConv || sending || !canEdit) return
-    if (isChannelConv(activeConv)) { await sendChannelMessage(); return }
-    const instance = sendingInstance()
-    // No number to reply from: keep the text, no bubble.
-    if (!instance) { toast.error(t('no_instance')); return }
-    setSending(true)
-    const typed = text.trim()
-    const conv = activeConv
-    // CRM AI live translation: the reply goes out in the customer's language (original kept).
-    const prepared = await ai.prepareOutgoing(typed)
-    if (!prepared) { setSending(false); return }
-    const msgText = prepared.text
-    setText('')
-    setAiSuggestion(null)
-    if (textareaRef.current) textareaRef.current.style.height = 'auto'
+  // WhatsApp: the number the reply goes out from (components/inbox/senders.ts).
+  const sender = activeConv && !onChannel ? replySender(activeConv, inboxes, draft.fromId) : null
+  const pickSender = (id: string | null) => {
+    const inbox = inboxes?.find(i => i.id === id)
+    if (activeConv.id || !inbox) drafts.patch(draftKey, { fromId: id })
+    else openConversation({ ...activeConv, instance_id: inbox.id, whatsapp_instances: asInstance(inbox) }) // not started yet: it is about this number from now on
+  }
+  // The conversation's own number may be back, or one was connected in another tab.
+  const numberMissing = !!sender && (!inboxes || sender.state !== 'own')
+  useEffect(() => {
+    if (!numberMissing) return
+    const check = () => { if (document.visibilityState === 'visible') loadInboxes() }
+    check()
+    const timer = setInterval(check, 20_000)
+    document.addEventListener('visibilitychange', check)
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', check) }
+  }, [numberMissing, draftKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Optimistic update
-    const tempMsg = { id: 'temp-' + Date.now(), direction: 'outbound', content: msgText, status: 'sending', created_at: new Date().toISOString(), type: 'text', contact_id: conv.contact_id, instance_id: instance.id }
-    setMessages(prev => [...prev, tempMsg])
+  // 24-hour window of that number: a picked one has its own, opened by the customer's messages to it.
+  const pickedCloud = sender?.state === 'picked' && sender.inbox?.type !== 'wa_web' ? sender.id : null
+  const { data: pickedMessages } = useQuery<any[]>(['inbox-picked-number', activeConv?.contact_id, pickedCloud],
+    () => axios.get('/api/whatsapp/messages', { params: threadParams({ contact_id: activeConv.contact_id, instance_id: pickedCloud }) }).then(r => r.data.messages || []),
+    { enabled: !!pickedCloud, retry: false })
+  const win: WindowState = !sender?.id || (pickedCloud && !pickedMessages) ? { kind: 'na' }
+    : windowState(pickedCloud ? pickedMessages! : messages, sender.inbox ? asInstance(sender.inbox) : activeConv.whatsapp_instances || { id: sender.id })
+  // The server refused a reply as too late: closed until the customer writes again.
+  const windowId = sender && win.kind !== 'na' ? `${sender.id}:${win.lastInbound || ''}` : ''
+  const effectiveWin: WindowState = win.kind !== 'na' && draft.refused === windowId ? { kind: 'closed', lastInbound: win.lastInbound } : win
 
-    try {
-      const sendResp = await axios.post('/api/whatsapp/chat-send', {
-        instance_id: instance.id,
-        to: conv.contacts?.phone,
-        text: msgText,
-        contact_id: conv.contacts?.id || conv.contact_id,
-      })
+  /** The sent message on screen gets its real id, unless the live updates already brought the stored one. */
+  const confirmBubble = (tempId: string, sent: { id?: string; wa_message_id?: string }) => setMessages(prev =>
+    prev.some(m => m.id !== tempId && (sent.id ? m.id === sent.id : !!sent.wa_message_id && m.wa_message_id === sent.wa_message_id))
+      ? prev.filter(m => m.id !== tempId)
+      : prev.map(m => m.id === tempId ? { ...m, ...sent, status: 'sent' } : m))
 
-      // Replace temp message with sent status + real wa_message_id
-      const waId = sendResp.data?.wa_message_id
-      setMessages(prev => prev.map(m => m.id === tempMsg.id ? { ...m, status: 'sent', wa_message_id: waId } : m))
-      ai.recordOriginal(waId, prepared)
-      if (conv.id) {
-        setUnreadCounts(prev => ({ ...prev, [conv.id]: 0 }))
-        setConversations(prev => prev.map(c =>
-          c.id === conv.id ? { ...c, last_message: { content: msgText, direction: 'outbound', created_at: new Date().toISOString() } } : c
-        ))
-      }
-    } catch (e: any) {
-      const data = e?.response?.data
-      if (data?.outside_window) {
-        // Keep the optimistic message and show the inline warning
-        setMessages(prev => prev.map(m => m.id === tempMsg.id ? { ...m, status: 'failed', _windowWarning: true } : m))
-        setWindowWarning('outside')
-      } else {
-        setMessages(prev => prev.map(m => m.id === tempMsg.id ? { ...m, status: 'failed' } : m))
-        toast.error(apiErrorText(e, t, lang, 'send_failed'))
-        setText(prev => prev || typed)
-      }
-    } finally { setSending(false) }
+  /** Why something was not sent. With another conversation open, it says whose message it was. */
+  const notSent = (key: string, conv: any, reason: string) =>
+    toast.error(isOpen(key) ? reason : t('not_sent_to', { name: isolate(convTitle(conv)), reason }))
+
+  /** A thread that had no conversation got one: its draft, and whatever still runs for it, go on there. */
+  const adoptConversation = (key: string, row: any) => {
+    const open = isOpen(key)
+    drafts.move(key, row.id)
+    setConversations(prev => (prev.some(c => c.id === row.id) ? prev : [row, ...prev]))
+    if (open) { setActiveConv(row); activeConvRef.current = row }
   }
 
-  // ── Channel conversations (Instagram / Messenger / Telegram / SMS / email) ──
-  const sendChannelMessage = async (media?: { url: string; type: string; mime?: string; filename?: string; caption?: string }) => {
-    const conv = activeConvRef.current
-    if (!conv?.id) return
-    const msgText = media ? (media.caption || '') : text.trim()
-    if (!media && channelState.blocked) return
-    setSending(true)
-    if (!media) {
-      setText('')
-      setAiSuggestion(null)
-      if (textareaRef.current) textareaRef.current.style.height = 'auto'
+  /** Shows a sent message where the server filed it: this conversation, the one it started, or the one on the number it went out from. */
+  const messageFiled = async (conv: any, key: string, from: ReplySender | null, conversationId: string | null | undefined, last?: any) => {
+    if (!conversationId) return
+    setUnreadCounts(prev => ({ ...prev, [conversationId]: 0 }))
+    if (last) setConversations(prev => prev.map(c => c.id === conversationId ? { ...c, last_message: last } : c))
+    if (conversationId === conv.id) return
+    const row = await fetchConversation(conversationId).catch(() => null)
+    if (!conv.id) { adoptConversation(key, row || { ...conv, id: conversationId }); return }
+    if (from?.state === 'picked') toast.success(t('sent_from', { name: isolate(from.inbox!.name) }))
+    if (!row) return
+    setConversations(prev => (prev.some(c => c.id === row.id) ? prev : [row, ...prev]))
+    if (isOpen(key)) openConversation(row)
+  }
+
+  /** The text as it goes out: translated when live translation is on. Null (a toast says why) when it cannot go out like that. */
+  const prepareText = async (conv: any, key: string, typed: string): Promise<Outgoing | null> => {
+    const max = onChannel ? channelState.maxText : sender?.inbox?.type === 'wa_web' ? Infinity : CHANNEL_LIMITS.whatsapp.maxText
+    const out = await ai.prepareOutgoing(typed, conv.contact_id, reason => notSent(key, conv, reason))
+    if (!out) return out
+    const fits = onChannel ? fitText(conv.channel, out.text, max).length : Math.min(out.text.length, max)
+    if (fits === out.text.length) return out
+    notSent(key, conv, t(out.original ? 'too_long_translated' : 'too_long', { n: out.text.length - fits }))
+    return null
+  }
+
+  /**
+   * Sends one reply (text or file) and shows it in its thread. The answer can come when another
+   * conversation is open: `conv`, `key` and `from` are those of the moment the agent pressed Send.
+   * Throws when it was not sent; the caller gives the text or the file back to that conversation.
+   */
+  const deliver = async (conv: any, key: string, from: ReplySender | null, msg: Outgoing): Promise<{ textRefused: boolean }> => {
+    const { text, media } = msg
+    const bubble = {
+      id: 'temp-' + Date.now(), direction: 'outbound', content: text, status: 'sending', created_at: new Date().toISOString(),
+      type: media?.type || 'text', media_url: media?.url, media_mime_type: media?.mime, media_filename: media?.filename,
+      contact_id: conv.contact_id, instance_id: from?.id || null, channel: conv.channel, channel_account_id: conv.channel_account_id,
     }
-    const tempMsg = {
-      id: 'temp-' + Date.now(), direction: 'outbound', content: msgText, status: 'sending', created_at: new Date().toISOString(),
-      type: media ? media.type : 'text', media_url: media?.url, media_mime_type: media?.mime, media_filename: media?.filename,
-      contact_id: conv.contact_id, instance_id: null, channel: conv.channel, channel_account_id: conv.channel_account_id,
-    }
-    setMessages(prev => [...prev, tempMsg])
+    if (isOpen(key)) setMessages(prev => [...prev, bubble])
+    const subject = drafts.get(key).subject.trim()
+    const file = media ? { media_url: media.url, media_type: media.type, media_mime_type: media.mime, media_filename: media.filename } : {}
+    let data: any
     try {
-      const { data } = await axios.post('/api/channels/send', {
-        conversation_id: conv.id, text: msgText,
-        ...(media ? { media_url: media.url, media_type: media.type, media_mime_type: media.mime, media_filename: media.filename } : {}),
-      })
-      setMessages(prev => prev.map(m => m.id === tempMsg.id ? { ...m, id: data?.id || m.id, status: 'sent' } : m))
-      setUnreadCounts(prev => ({ ...prev, [conv.id]: 0 }))
-      setConversations(prev => prev.map(c => c.id === conv.id
-        ? { ...c, last_message: { content: msgText || `[${tempMsg.type}]`, direction: 'outbound', created_at: new Date().toISOString(), type: tempMsg.type } } : c))
+      data = (from
+        ? await axios.post('/api/whatsapp/chat-send', { instance_id: from.id, to: conv.contacts?.phone, contact_id: conv.contacts?.id || conv.contact_id, text: text || undefined, ...file })
+        : await axios.post('/api/channels/send', { conversation_id: conv.id, text, ...file, ...(subject ? { subject } : {}) })).data
     } catch (e: any) {
-      setMessages(prev => prev.map(m => m.id === tempMsg.id ? { ...m, status: 'failed' } : m))
-      toast.error(channelInbox.sendError(e))
-      if (!media) setText(prev => prev || msgText)
-    } finally { setSending(false) }
+      const tooLate = !!from && !!e?.response?.data?.outside_window
+      const reason = tooLate ? t('not_delivered_window') : from ? apiErrorText(e, t, lang, media ? 'attachment_failed' : 'send_failed') : channelInbox.sendError(e)
+      setMessages(prev => prev.map(m => m.id === bubble.id ? { ...m, status: 'failed', _windowWarning: tooLate, _error: reason } : m))
+      if (tooLate) drafts.patch(key, { refused: windowId })
+      // In the open thread the bubble and the notice above the composer say it.
+      if (!tooLate || !isOpen(key)) notSent(key, conv, reason)
+      if (from) loadInboxes() // it may have disconnected
+      throw e
+    }
+    const sent = from ? { wa_message_id: data?.wa_message_id } : data?.id ? { id: data.id } : {}
+    const refused = data?.text_error || null
+    if (data?.file_id) {
+      // Two messages: the file, then its text.
+      const reason = refused ? channelInbox.sendError(refused) : ''
+      const words = { ...bubble, id: refused ? refused.id || `${bubble.id}-text` : data.id, type: 'text', status: refused ? 'failed' : 'sent', media_url: undefined, media_mime_type: undefined, media_filename: undefined, _error: reason || undefined }
+      setMessages(prev => {
+        const next = prev.flatMap(m => (m.id !== bubble.id ? [m] : prev.some(x => x.id === data.file_id) ? [] : [{ ...m, id: data.file_id, content: `[${bubble.type}]`, status: 'sent' }]))
+        if (next.some(m => m.id === words.id)) return next
+        return isOpen(key) ? [...next, words] : next
+      })
+      if (refused) notSent(key, conv, tci('err_text_apart', { reason }))
+    } else confirmBubble(bubble.id, sent)
+    if (subject) drafts.patch(key, { subject: '' })
+    if (!refused) ai.recordOriginal(sent, msg)
+    await messageFiled(conv, key, from, data?.conversation_id || conv.id, { content: (!refused && text) || `[${bubble.type}]`, direction: 'outbound', created_at: bubble.created_at, type: data?.file_id && !refused ? 'text' : bubble.type })
+    return { textRefused: !!refused }
+  }
+
+  /** A mail that starts a thread needs a subject (the last one is used again). */
+  const subjectMissing = (key: string) => {
+    if (!channelState.newThread || channelState.newThread.last || drafts.get(key).subject.trim()) return false
+    toast.error(tci('email_subject_missing'))
+    return true
+  }
+
+  const sendMessage = async () => {
+    const conv = activeConv, key = draftKey
+    const typed = drafts.get(key).text.trim()
+    if (!typed || !conv || drafts.get(key).sending || !canEdit || (onChannel ? !conv.id || channelState.blocked : !sender?.id)) return
+    if (subjectMissing(key)) return
+    drafts.patch(key, { sending: true })
+    const msg = await prepareText(conv, key, typed)
+    if (msg) {
+      // What was typed while the text was translated stays.
+      drafts.patch(key, d => ({ suggestion: null, text: d.text.trim() === typed ? '' : d.text }))
+      try { await deliver(conv, key, sender, msg) } catch {
+        drafts.patch(key, d => !d.text.trim() ? { text: typed, mode: 'reply' } : isOpen(key) ? {} : { text: `${typed}\n${d.text}` })
+      }
+    }
+    drafts.patch(key, { sending: false })
   }
 
   // ── Approved template (Cloud API; reopens a conversation outside the 24h window) ──
   const sendTemplate = async (tpl: InboxTemplate, params: TemplateParams) => {
-    if (!activeConv) return
-    const instance = sendingInstance()
-    if (!instance) { toast.error(t('no_instance')); throw new Error('no_instance') }
-    const conv = activeConv
+    const conv = activeConv, key = draftKey, from = sender
+    if (!conv) return
+    if (!from?.id) { toast.error(t('no_instance')); throw new Error('no_instance') }
+    let data: any
     try {
-      const { data } = await axios.post('/api/whatsapp/chat-send', {
-        instance_id: instance.id,
+      data = (await axios.post('/api/whatsapp/chat-send', {
+        instance_id: from.id,
         to: conv.contacts?.phone,
         contact_id: conv.contacts?.id || conv.contact_id,
-        template: { name: tpl.name, language: tpl.language, params },
-      })
-      const content = data?.content || `[${tpl.name}]`
-      const now = new Date().toISOString()
-      setMessages(prev => [...prev, {
-        id: 'temp-' + Date.now(), direction: 'outbound', content, status: 'sent', created_at: now, type: 'text',
-        wa_message_id: data?.wa_message_id, meta: { method: 'template', template: tpl.name, source: 'live_chat' },
-      }])
-      setConversations(prev => prev.map(cv =>
-        cv.id && cv.id === conv.id ? { ...cv, last_message: { content, direction: 'outbound', created_at: now } } : cv
-      ))
-      toast.success(t('tpl_sent'))
+        template: { name: tpl.name, language: tpl.language, ...params },
+      })).data
     } catch (e: any) {
       toast.error(apiErrorText(e, t, lang, 'tpl_send_failed'))
       throw e
     }
+    const content = data?.content || `[${tpl.name}]`
+    const file = params.header_media
+    const now = new Date().toISOString()
+    const bubble = {
+      id: 'temp-' + Date.now(), direction: 'outbound', content, status: 'sent', created_at: now, type: file?.type || 'text',
+      media_url: file?.url, media_mime_type: file?.mime_type, media_filename: file?.filename,
+      wa_message_id: data?.wa_message_id, meta: { method: 'template', template: tpl.name, source: 'live_chat' },
+    }
+    // The live updates may have brought it already.
+    if (isOpen(key)) setMessages(prev => (prev.some(m => m.wa_message_id && m.wa_message_id === bubble.wa_message_id) ? prev : [...prev, bubble]))
+    toast.success(t('tpl_sent'))
+    await messageFiled(conv, key, from, data?.conversation_id || conv.id, { content, direction: 'outbound', created_at: now })
   }
 
-  // ── Attachments (isolated from the text sendMessage flow above) ──────────
-  function mimeToWaType(mime: string) {
-    if (!mime) return 'document'
-    if (mime.startsWith('image/')) return 'image'
-    if (mime.startsWith('video/')) return 'video'
-    if (mime.startsWith('audio/')) return mime.includes('ogg') ? 'ptt' : 'audio'
-    return 'document'
+  // ── Attachments ─────────────────────────────────────────────
+  const mimeToWaType = (mime: string) => (mime === 'audio/ogg' ? 'ptt' : mediaKind(mime))
+
+  const setAttachment = (next: Attachment | null) => {
+    const { attachment: old, uploading } = drafts.get(draftKey)
+    const onItsWay = !!old && uploading === old.file
+    if (old?.previewUrl && !onItsWay) URL.revokeObjectURL(old.previewUrl)
+    // Removing the file that is uploading stops it; choosing the next one does not.
+    drafts.patch(draftKey, { attachment: next, ...(onItsWay && !next ? { uploading: null } : {}) })
   }
 
   const pickAttachment = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
-    if (!file) return
-    if (file.size > 16 * 1024 * 1024) { toast.error(t('file_too_large')); return }
-    const previewUrl = file.type.startsWith('image/') || file.type.startsWith('video/')
-      ? URL.createObjectURL(file) : null
-    setAttachment({ file, previewUrl, type: mimeToWaType(file.type), caption: '' })
     e.target.value = '' // allow picking the same file again later
-  }
-
-  const cancelAttachment = () => {
-    if (attachment?.previewUrl) URL.revokeObjectURL(attachment.previewUrl)
-    setAttachment(null)
+    if (!file) return
+    const refusal = fileRefusal(file, lang)
+    if (refusal) { toast.error(refusal, { duration: 8000 }); return }
+    if (onChannel && channelState.maxBytes && file.size > channelState.maxBytes) {
+      toast.error(channelInbox.sendError({ code: 'file_too_large', detail: Math.floor(channelState.maxBytes / 1024 / 1024) }), { duration: 8000 })
+      return
+    }
+    const type = mimeToWaType(mimeOfFile(file.name, file.type) || '')
+    setAttachment({ file, previewUrl: type === 'image' || type === 'video' ? URL.createObjectURL(file) : null, type, caption: '' })
   }
 
   const sendAttachment = async () => {
-    if (!attachment || !activeConv || uploadingAttachment || !canEdit) return
-    if (isChannelConv(activeConv)) {
-      const att = attachment
-      setUploadingAttachment(true)
+    const conv = activeConv, key = draftKey
+    const { attachment: att, uploading } = drafts.get(key)
+    if (!att || !conv || uploading || !canEdit || (onChannel ? !conv.id || channelState.closed : !sender?.id)) return
+    if (subjectMissing(key)) return
+    drafts.patch(key, { uploading: att.file, progress: 0 })
+    const caption = att.caption.trim()
+    const msg = caption ? await prepareText(conv, key, caption) : { text: '', original: null, lang: null }
+    const stopped = () => drafts.get(key).uploading !== att.file // its card was removed
+    let up: UploadedMedia | null = null
+    if (msg) {
       try {
-        const formData = new FormData()
-        formData.append('file', att.file)
-        const { data: up } = await axios.post('/api/whatsapp/chat-upload', formData, { headers: { 'Content-Type': 'multipart/form-data' } })
-        cancelAttachment()
-        const type = att.type === 'ptt' || att.type === 'audio' ? 'audio' : att.type === 'image' || att.type === 'video' ? att.type : 'document'
-        await sendChannelMessage({ url: up.url, type, mime: up.mimeType, filename: up.filename, caption: att.caption })
-      } catch (e: any) {
-        toast.error(apiErrorText(e, t, lang, 'attachment_failed'))
-      } finally { setUploadingAttachment(false) }
-      return
+        up = await uploadMedia(att.file, pct => {
+          if (stopped()) return false
+          if (drafts.get(key).progress !== pct) drafts.patch(key, { progress: pct })
+        })
+      } catch (e: any) { if (!stopped()) notSent(key, conv, uploadErrorText(e, lang)) }
     }
-    const instance = sendingInstance()
-    if (!instance) { toast.error(t('no_instance')); return }
-    const conv = activeConv
-    const att = attachment
-    setUploadingAttachment(true)
-    let tempId: string | null = null
-
-    try {
-      // 1. Upload to our storage
-      const formData = new FormData()
-      formData.append('file', att.file)
-      const uploadResp = await axios.post('/api/whatsapp/chat-upload', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      })
-      const { url, mimeType, filename } = uploadResp.data
-
-      // Optimistic bubble (only this one is marked failed if sending fails)
-      tempId = 'temp-' + Date.now()
-      const tempMsg = {
-        id: tempId, direction: 'outbound', content: att.caption,
-        status: 'sending', created_at: new Date().toISOString(),
-        type: att.type, media_url: url, media_mime_type: mimeType, media_filename: filename,
-        contact_id: conv.contact_id, instance_id: instance.id,
-      }
-      setMessages(prev => [...prev, tempMsg])
-      const sentCaption = att.caption
-      cancelAttachment()
-
-      // 2. Send via existing chat-send endpoint (media branch)
-      const sendResp = await axios.post('/api/whatsapp/chat-send', {
-        instance_id: instance.id,
-        to: conv.contacts?.phone,
-        text: sentCaption || undefined,
-        media_url: url,
-        media_type: att.type,
-        media_mime_type: mimeType,
-        media_filename: filename,
-        contact_id: conv.contacts?.id || conv.contact_id,
-      })
-
-      const waId = sendResp.data?.wa_message_id
-      setMessages(prev => prev.map(m => m.id === tempId ? { ...m, status: 'sent', wa_message_id: waId } : m))
-      setConversations(prev => prev.map(c =>
-        c.id && c.id === conv.id ? { ...c, last_message: { content: sentCaption || `[${att.type}]`, direction: 'outbound', created_at: new Date().toISOString(), type: att.type } } : c
-      ))
-    } catch (e: any) {
-      const data = e?.response?.data
-      const failId = tempId
-      if (data?.outside_window) {
-        if (failId) setMessages(prev => prev.map(m => m.id === failId ? { ...m, status: 'failed', _windowWarning: true } : m))
-        setWindowWarning('outside')
-      } else {
-        if (failId) setMessages(prev => prev.map(m => m.id === failId ? { ...m, status: 'failed' } : m))
-        toast.error(apiErrorText(e, t, lang, 'attachment_failed'))
-      }
-    } finally { setUploadingAttachment(false) }
+    if (msg && up && !stopped()) {
+      drafts.patch(key, d => (d.attachment?.file === att.file ? { attachment: null } : {})) // the next file may be chosen already
+      const type = onChannel && att.type === 'ptt' ? 'audio' : att.type
+      try {
+        const { textRefused } = await deliver(conv, key, sender, { ...msg, media: { url: up.url, type, mime: up.mimeType, filename: up.filename } })
+        if (textRefused) drafts.patch(key, d => ({ mode: 'reply', text: d.text.trim() && d.mode === 'reply' ? `${caption}\n${d.text}` : d.text.trim() ? d.text : caption }))
+        if (att.previewUrl) URL.revokeObjectURL(att.previewUrl)
+      } catch { drafts.patch(key, d => (d.attachment ? {} : { attachment: att })) }
+    }
+    drafts.patch(key, d => (d.uploading === att.file ? { uploading: null } : {}))
   }
 
   // ── Conversation changes ────────────────────────────────────
   /** A thread opened from a contact without a conversation row gets one on its first change. */
-  const ensureConversation = async (): Promise<any | null> => {
-    const conv = activeConvRef.current
-    if (!conv) return null
+  const ensureConversation = async (conv: any): Promise<any | null> => {
     if (conv.id) return conv
     try {
       const { data } = await axios.post('/api/inbox', { contact_id: conv.contact_id, ...(conv.instance_id ? { instance_id: conv.instance_id } : {}) })
       const created = { ...conv, ...data.conversation, contacts: conv.contacts, whatsapp_instances: conv.whatsapp_instances }
-      setActiveConv(created)
-      activeConvRef.current = created
-      setConversations(prev => (prev.some(c => c.id === created.id) ? prev : [created, ...prev]))
+      adoptConversation(convKey(conv), created)
       return created
     } catch {
       toast.error(t('update_failed'))
@@ -747,93 +861,104 @@ export default function ChatPage() {
     }
   }
 
+  const fetchConversation = async (conversationId: string): Promise<any | null> => {
+    const { data } = await axios.get('/api/inbox', { params: { status: 'all', conversation_id: conversationId, ...(canSeeAll ? { instance_id: 'all' } : {}) } })
+    return (data?.conversations || [])[0] || null
+  }
+
   /** Opens a listed conversation, or loads it (e.g. one just started on SMS / email from the customer panel). */
-  const openConversationById = async (conversationId: string, contactId: string) => {
+  const openConversationById = async (conversationId: string) => {
     const known = conversationsRef.current.find(c => c.id === conversationId)
     if (known) { openConversation(known); return }
     try {
-      const { data } = await axios.get('/api/inbox', { params: { status: 'all', contact_id: contactId, ...(canSeeAll ? { instance_id: 'all' } : {}) } })
-      const found = (data?.conversations || []).find((c: any) => c.id === conversationId)
-      if (!found) return
-      setConversations(prev => (prev.some(cv => cv.id === found.id) ? prev : [found, ...prev]))
+      const found = await fetchConversation(conversationId)
+      if (!found) { toast.error(t('conv_missing')); return }
+      if (typeof found.unread === 'number') setUnreadCounts(prev => ({ ...prev, [found.id]: found.unread }))
+      if (fitsList(found, listFilter())) setConversations(prev => (prev.some(cv => cv.id === found.id) ? prev : [found, ...prev]))
       openConversation(found)
     } catch { toast.error(t('load_failed')) }
   }
 
-  const updateConversation = async (updates: Record<string, unknown>, successMsg?: string) => {
+  /** `{ notes }`: somebody else changed the notes meanwhile, nothing was saved. */
+  const updateConversation = async (updates: Record<string, unknown>, successMsg?: string): Promise<boolean | { notes: string }> => {
     if (!activeConv || !canEdit) return false
-    const conv = await ensureConversation()
+    const conv = await ensureConversation(activeConv)
     if (!conv?.id) return false
     try {
       const { data } = await axios.put(`/api/inbox/${conv.id}`, updates)
-      setActiveConv((prev: any) => (prev && prev.contact_id === conv.contact_id ? { ...prev, ...data.conversation } : prev))
-      setConversations(prev => prev.map(c => c.id === conv.id ? { ...c, ...data.conversation } : c))
+      setActiveConv((prev: any) => (prev?.id === conv.id ? { ...prev, ...data.conversation } : prev))
+      applyChange(conv.id, data.conversation)
       toast.success(successMsg || t('updated'))
       return true
-    } catch { toast.error(t('update_failed')); return false }
+    } catch (e: any) {
+      const changed = e?.response?.data
+      if (changed?.code === 'notes_changed') {
+        setActiveConv((prev: any) => (prev?.id === conv.id ? { ...prev, notes: changed.notes } : prev))
+        toast.error(t('notes_changed'))
+        return { notes: changed.notes }
+      }
+      toast.error(t('update_failed'))
+      return false
+    }
   }
 
   // ── Internal notes (appended server-side to the conversation's notes) ──
   const addNote = async () => {
-    const note = text.trim()
-    if (!note || !activeConv || savingNote || !canEdit) return
-    setSavingNote(true)
+    const key = draftKey
+    const note = drafts.get(key).text.trim()
+    if (!note || !activeConv || drafts.get(key).savingNote || !canEdit) return
+    drafts.patch(key, { savingNote: true })
     const stamp = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date())
     const entry = `[${stamp}${user?.name ? ` · ${user.name}` : ''}] ${note}`
-    const ok = await updateConversation({ append_note: entry }, t('note_added'))
-    if (ok) setText('')
-    setSavingNote(false)
+    const ok = await updateConversation({ append_note: entry }, t('note_added')) === true
+    drafts.patch(key, d => ({ savingNote: false, text: ok && d.text.trim() === note ? '' : d.text }))
   }
 
   // ── CRM AI: transcripts, live translation, sentiment / intent badges and filters ─
   const ai = useInboxAi({ contactId: activeConv?.contact_id, messages, conversations, canEdit })
-  const aiFilters = useAiInboxFilters(ai)
+  const aiFilters = useAiInboxFilters(ai, mood, setMood)
 
   // ── AI reply suggestion (on demand; server builds it from the conversation) ─
   const lastInbound = useMemo(() => [...messages].reverse().find(m => m.direction === 'inbound' && m.content), [messages])
   const suggestReply = async () => {
-    if (!activeConv || aiLoading) return
-    setAiLoading(true)
-    setAiSuggestion(null)
+    const key = draftKey
+    if (!activeConv || drafts.get(key).suggesting) return
+    drafts.patch(key, { suggesting: true, suggestion: null })
+    let suggestion: string | null = null
     try {
       const { data } = await axios.post('/api/ai/suggest', activeConv.id
         ? { conversation_id: activeConv.id }
         : { contact_id: activeConv.contact_id, instance_id: activeConv.instance_id || undefined })
-      if (data?.suggestion) setAiSuggestion(String(data.suggestion).trim())
-      else toast.error(t('ai_failed'))
+      if (data?.suggestion) suggestion = String(data.suggestion).trim()
+      else if (isOpen(key)) toast.error(t('ai_failed'))
     } catch (e: any) {
       if (e?.response?.data?.upgrade_required) { setAiBlocked(true); toast.error(t('ai_upgrade')) }
-      else toast.error(apiErrorText(e, t, lang, 'ai_failed'))
-    } finally { setAiLoading(false) }
+      else if (isOpen(key)) toast.error(apiErrorText(e, t, lang, 'ai_failed'))
+    }
+    drafts.patch(key, { suggesting: false, suggestion })
   }
 
   // ── Contact details for the side panel ─────────────────────────────────
   const panelOpen = !!activeConv && showDetails
-  useEffect(() => {
-    const id = activeConv?.contact_id
-    if (!panelOpen || !id || contactDetails[id]) return
+  // Read again whenever the panel opens (the profile may have changed); the known values show meanwhile.
+  const loadContact = useCallback((id: string) => {
     setContactLoading(true)
-    axios.get(`/api/contacts/${id}`)
+    return axios.get(`/api/contacts/${id}`)
       .then(r => setContactDetails(prev => ({ ...prev, [id]: r.data.contact })))
       .catch(() => {})
       .finally(() => setContactLoading(false))
-  }, [panelOpen, activeConv?.contact_id]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [])
+  useEffect(() => { if (panelOpen && activeConv?.contact_id) loadContact(activeConv.contact_id) }, [panelOpen, activeConv?.contact_id, loadContact])
 
-  // Search, status, "mine" and "unassigned" are applied by the server;
-  // "AI" and "awaiting reply" depend on the last message (loaded pages only).
+  // The server applies every filter. "AI" and "awaiting reply" depend on the last message:
+  // a conversation leaves the list as soon as it is answered. Mood is only checked here
+  // when the server could not (it says which AI filters it applied).
   const filteredConvs = conversations.filter(c => {
     if (assignFilter === 'ai' && !isAiMessage(c.last_message)) return false
     if (assignFilter === 'waiting' && c.last_message?.direction !== 'inbound') return false
-    if (!aiFilters.matches(c.contact_id)) return false
+    if (!appliedAi.includes(mood) && !aiFilters.matches(c.contact_id)) return false
     return true
   })
-
-  // Channel conversations: their own reply rules (Meta 24 h / 7 days, text limits); no WhatsApp window.
-  const channelState = channelThreadState(activeConv, messages, text, channelInbox.limits)
-
-  // 24-hour window of the conversation's number
-  const win = activeConv && !isChannelConv(activeConv) ? windowState(messages, activeConv.whatsapp_instances || (activeConv.instance_id ? { id: activeConv.instance_id } : null)) : { kind: 'na' as const }
-  const effectiveWin = windowWarning === 'outside' && win.kind !== 'na' ? { kind: 'closed' as const, lastInbound: null } : win
 
   // Thread with day separators
   const thread = useMemo(() => {
@@ -856,10 +981,12 @@ export default function ChatPage() {
   }, [messages, lang, t])
 
   const contact = activeConv ? (contactDetails[activeConv.contact_id] || null) : null
-  const aiAvailable = canEdit && !aiBlocked && !!lastInbound && messages[messages.length - 1]?.direction === 'inbound'
+  const aiAvailable = canEdit && !aiBlocked && !channelState.disconnected && !!lastInbound && messages[messages.length - 1]?.direction === 'inbound'
 
   const panel = activeConv && showDetails ? (
     <CustomerPanel
+      // Nothing half done in the panel (products picked, a note) may end up on another customer.
+      key={`${activeConv.contact_id}:${activeConv.channel || 'whatsapp'}:${activeConv.channel_account_id || activeConv.instance_id}`}
       conv={activeConv}
       contact={contact}
       contactLoading={contactLoading && !contact}
@@ -869,7 +996,10 @@ export default function ChatPage() {
       owner={owner}
       readOnly={!canEdit}
       onUpdate={updates => updateConversation(updates)}
+      onContactChanged={() => loadContact(activeConv.contact_id)}
       onClose={() => setShowDetails(false)}
+      sendFrom={onChannel ? undefined : sender?.id || null}
+      onProductsSent={sender ? r => messageFiled(activeConv, draftKey, sender, r.conversation_id) : undefined}
       onOpenConversation={openConversationById}
       className={isWide ? 'w-[320px] shrink-0 border-s border-line-soft' : 'h-full w-full'}
     />
@@ -877,19 +1007,22 @@ export default function ChatPage() {
 
   return (
     <DashboardLayout title={t('title')}>
-      <div className="flex min-h-[460px] flex-1 overflow-hidden rounded-panel border border-line bg-surface shadow-card">
+      {/* As high as the window leaves room for: a long list scrolls inside instead of pushing the text field down the page. */}
+      <div className="relative min-h-[460px] flex-1">
+      <div className="absolute inset-0 flex overflow-hidden rounded-panel border border-line bg-surface shadow-card">
 
         {/* Conversations */}
         <ConversationList
           className={cn('w-full shrink-0 md:flex md:w-[340px] md:border-e md:border-line-soft lg:w-[360px]', activeConv ? 'hidden' : 'flex')}
           conversations={filteredConvs}
-          totalCount={total}
+          totalCount={Math.max(0, total - (conversations.length - filteredConvs.length))}
           loading={loading}
           activeId={activeConv?.id}
           unreadCounts={unreadCounts}
-          inboxes={inboxes}
+          totalUnread={unreadTotal}
+          inboxes={inboxes || []}
           canSeeAll={canSeeAll}
-          selectedInbox={selectedInbox}
+          selectedInbox={listInbox}
           onSwitchInbox={switchInbox}
           searchQ={searchQ}
           onSearch={setSearchQ}
@@ -898,13 +1031,14 @@ export default function ChatPage() {
           assignFilter={assignFilter}
           onAssignFilter={setAssignFilter}
           onRefresh={() => { loadConversations(); loadInboxes(); refreshShellBadge() }}
+          onClearFilters={clearFilters}
           onOpen={openConversation}
           hasMore={hasMore}
           loadingMore={loadingMore}
           onLoadMore={() => loadConversations({ append: true })}
           channels={channelInbox.channels}
           channelFilter={channelFilter}
-          onChannelFilter={c => { setChannelFilter(c); selRef.current = { ...selRef.current, channel: c } }}
+          onChannelFilter={setChannelFilter}
           extraFilters={aiFilters.chips}
           itemExtra={c => <ConversationAiBadges ai={ai} contactId={c.contact_id} />}
         />
@@ -937,6 +1071,7 @@ export default function ChatPage() {
                     {activeConv.whatsapp_instances && (
                       <span className="hidden truncate lg:inline">· {activeConv.whatsapp_instances.display_name || <bdi dir="ltr">{activeConv.whatsapp_instances.phone_number}</bdi>}</span>
                     )}
+                    {activeConv.former_number && <span className="truncate text-warning">· {t('former_number', { name: formerNumberName(activeConv.former_number) })}</span>}
                   </p>
                 </div>
                 <div className={cn('hidden shrink-0', !(isWide && showDetails) && 'sm:block')}>
@@ -961,6 +1096,7 @@ export default function ChatPage() {
                   <Button size="icon-sm" variant={showDetails ? 'secondary' : 'ghost'} icon={isWide ? InformationCircleIcon : UserCircleIcon} aria-label={t('details')} aria-pressed={showDetails} onClick={() => setShowDetails(v => !v)} />
                 </Tooltip>
               </div>
+              <AiPausedBar ai={ai} />
 
               {/* Messages */}
               <div
@@ -1002,40 +1138,45 @@ export default function ChatPage() {
 
               {canEdit ? (
                 <Composer
-                  mode={mode}
-                  onMode={m => { setMode(m); setShowQuickReplies(false); setShowEmoji(false); textareaRef.current?.focus() }}
-                  text={text}
+                  mode={draft.mode}
+                  onMode={m => { drafts.patch(draftKey, { mode: m }); setShowQuickReplies(false); setShowEmoji(false); textareaRef.current?.focus() }}
+                  text={draft.text}
                   onText={setText}
                   onSend={sendMessage}
                   onAddNote={addNote}
-                  sending={sending}
-                  savingNote={savingNote}
+                  sending={draft.sending}
+                  savingNote={draft.savingNote}
                   textareaRef={textareaRef}
                   quickReplies={quickReplies}
+                  onReloadQuickReplies={loadQuickReplies}
                   showQuickReplies={showQuickReplies}
                   onShowQuickReplies={setShowQuickReplies}
                   showEmoji={showEmoji}
                   onShowEmoji={setShowEmoji}
-                  attachment={attachment}
-                  onAttachmentCaption={v => setAttachment((a: any) => ({ ...a, caption: v }))}
+                  attachment={draft.attachment}
+                  onAttachmentCaption={v => drafts.patch(draftKey, d => (d.attachment ? { attachment: { ...d.attachment, caption: v } } : {}))}
                   fileInputRef={fileInputRef}
                   onPickAttachment={pickAttachment}
-                  onCancelAttachment={cancelAttachment}
+                  onCancelAttachment={() => setAttachment(null)}
                   onSendAttachment={sendAttachment}
-                  uploadingAttachment={uploadingAttachment}
+                  uploadingAttachment={!!draft.uploading}
+                  uploadProgress={draft.progress}
                   windowState={loadingMessages ? { kind: 'na' } : effectiveWin}
                   onOpenTemplates={() => setTemplatesOpen(true)}
                   aiAvailable={aiAvailable}
-                  aiSuggestion={aiSuggestion}
-                  aiLoading={aiLoading}
+                  aiSuggestion={draft.suggestion}
+                  aiLoading={draft.suggesting}
                   onSuggest={suggestReply}
-                  onUseSuggestion={() => { if (aiSuggestion) setText(aiSuggestion); setAiSuggestion(null); textareaRef.current?.focus() }}
-                  onDismissSuggestion={() => setAiSuggestion(null)}
+                  onUseSuggestion={() => { drafts.patch(draftKey, d => ({ text: d.suggestion || d.text, suggestion: null })); textareaRef.current?.focus() }}
+                  onDismissSuggestion={() => drafts.patch(draftKey, { suggestion: null })}
                   kbSuggestions={<KbSuggestions thread={messages} onInsert={v => { setText(v); textareaRef.current?.focus() }} />}
-                  channelNote={isChannelConv(activeConv) && !loadingMessages ? <ChannelComposerNote state={channelState} conv={activeConv} /> : undefined}
-                  channelCounter={isChannelConv(activeConv) ? <ChannelCounter state={channelState} /> : undefined}
-                  sendBlocked={channelState.blocked}
-                  noAttachments={channelState.noAttachments}
+                  channelNote={sender ? inboxes && <SenderNotice conv={activeConv} sender={sender} numbers={inboxes} onPick={pickSender} />
+                    : !loadingMessages && <><ChannelComposerNote state={channelState} conv={activeConv} /><EmailSubject state={channelState} value={draft.subject} onChange={v => drafts.patch(draftKey, { subject: v })} /></>}
+                  captionNote={onChannel && draft.attachment && channelState.captionApart(draft.attachment.caption) ? tci('caption_apart') : null}
+                  channelCounter={onChannel ? <ChannelCounter state={channelState} /> : undefined}
+                  sendBlocked={sender ? !sender.id : channelState.blocked}
+                  attachBlocked={sender ? !sender.id : channelState.closed}
+                  noAttachments={channelState.noAttachments || channelState.disconnected}
                 />
               ) : (
                 <div className="flex items-center gap-2.5 border-t border-line-soft bg-surface px-4 py-3 text-[13px] text-muted" role="status">
@@ -1058,6 +1199,7 @@ export default function ChatPage() {
           </div>
         )}
       </div>
+      </div>
 
       {!isWide && panel && (
         <div className="fixed inset-0 z-overlay flex justify-end" role="dialog" aria-modal="true" aria-label={t('details')}
@@ -1071,7 +1213,7 @@ export default function ChatPage() {
         <TemplatesModal
           open={templatesOpen}
           onClose={() => setTemplatesOpen(false)}
-          instanceId={sendingInstance()?.id || activeConv?.instance_id}
+          instanceId={sender?.id}
           onSend={activeConv ? sendTemplate : undefined}
           defaults={{ first: activeConv?.contacts?.name || undefined }}
         />

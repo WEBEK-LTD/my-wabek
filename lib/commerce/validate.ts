@@ -1,10 +1,11 @@
 // Validation of zone / price list / subscription bodies (pure).
 import { isCurrency, ZONE_KINDS, INTERVAL_UNITS } from './constants'
-import { isLatLng, parsePolygon } from './geo'
+import { parsePolygon, readLatLng } from './geo'
 import { parseDay } from './schedule'
 
 type Result = { ok: true; values: Record<string, unknown> } | { ok: false; error: string; field: string }
 const n = (v: unknown) => (v === '' || v === null || v === undefined ? null : Number(v))
+const UUID = /^[0-9a-f-]{36}$/i
 
 export function validateZone(b: Record<string, any>, baseCurrency: string): Result {
   const name = String(b.name || '').trim().slice(0, 120)
@@ -28,11 +29,9 @@ export function validateZone(b: Record<string, any>, baseCurrency: string): Resu
     const r = n(b.radius_km)
     if (r === null || !(r > 0 && r <= 1000)) return { ok: false, error: 'Radius must be between 0 and 1000 km', field: 'radius_km' }
     v.radius_km = r
-    if (b.center_lat !== '' && b.center_lat !== null && b.center_lat !== undefined) {
-      const lat = Number(b.center_lat); const lng = Number(b.center_lng)
-      if (!isLatLng(lat, lng)) return { ok: false, error: 'Invalid centre', field: 'center_lat' }
-      v.center_lat = lat; v.center_lng = lng
-    }
+    const at = readLatLng(b.center_lat, b.center_lng)
+    if (at.wrong) return { ok: false, error: 'Enter both the latitude and the longitude', field: `center_${at.wrong}` }
+    v.center_lat = at.lat; v.center_lng = at.lng
   } else if (kind === 'polygon') {
     const poly = parsePolygon(typeof b.polygon === 'string' ? safeJson(b.polygon) : b.polygon)
     if (!poly || poly.length > 500) return { ok: false, error: 'Draw at least 3 points (up to 500)', field: 'polygon' }
@@ -59,11 +58,27 @@ export function validatePriceList(b: Record<string, any>): Result {
   return { ok: true, values: { name, discount_pct: pct, min_quantity: minQ, customer_type: type, is_active: b.is_active !== false } }
 }
 
+export interface FixedPrices { items: { product_id: string; price: number }[]; removed: string[] }
+
+/** Fixed prices of a price list: `items` are set, `removed_items` (product ids) are deleted, the others stay. */
+export function validateFixedPrices(b: Record<string, any>): ({ ok: true } & FixedPrices) | { ok: false; error: string; field: string } {
+  const raw = Array.isArray(b.items) ? b.items : []
+  const gone = Array.isArray(b.removed_items) ? b.removed_items : []
+  if (raw.length > 2000 || gone.length > 2000) return { ok: false, error: 'Save at most 2,000 fixed prices at a time', field: 'items' }
+  const items = new Map<string, number>()
+  for (const i of raw) {
+    const price = n(i?.price)
+    if (!UUID.test(String(i?.product_id)) || price === null || !(price >= 0 && price < 1e11)) return { ok: false, error: 'Enter a price for every product', field: 'items' }
+    items.set(i.product_id, price)
+  }
+  return { ok: true, items: [...items].map(([product_id, price]) => ({ product_id, price })), removed: gone.filter((id: unknown) => UUID.test(String(id)) && !items.has(String(id))) }
+}
+
 export function validateSubscription(b: Record<string, any>, today: string): Result {
   const phone = String(b.customer_phone || '').replace(/\D/g, '')
   if (phone.length < 7 || phone.length > 15) return { ok: false, error: 'Enter the customer phone number with the country code', field: 'customer_phone' }
   const items = (Array.isArray(b.items) ? b.items : []).map((i: any) => ({ product_id: String(i?.product_id || ''), quantity: Math.floor(Number(i?.quantity) || 0) }))
-    .filter((i: { product_id: string; quantity: number }) => /^[0-9a-f-]{36}$/i.test(i.product_id) && i.quantity >= 1 && i.quantity <= 10000)
+    .filter((i: { product_id: string; quantity: number }) => UUID.test(i.product_id) && i.quantity >= 1 && i.quantity <= 10000)
   if (!items.length || items.length > 50) return { ok: false, error: 'Add at least one product', field: 'items' }
   const unit = String(b.interval_unit || 'month')
   if (!(INTERVAL_UNITS as readonly string[]).includes(unit)) return { ok: false, error: 'Invalid interval', field: 'interval_unit' }

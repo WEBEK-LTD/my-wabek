@@ -149,9 +149,19 @@ export async function issuePersonalCoupon(p: {
   return null
 }
 
-export async function activeRewards(userId: string): Promise<RewardRow[]> {
-  const { data } = await db().from('loyalty_rewards').select('*').eq('user_id', userId).eq('is_active', true).order('points_cost', { ascending: true }).limit(20)
+/** The account's rewards in the order customers count them in ("redeem 2" = the second active one). */
+export async function listRewards(userId: string): Promise<RewardRow[]> {
+  const { data, error } = await db().from('loyalty_rewards').select('*').eq('user_id', userId).order('points_cost', { ascending: true }).order('id')
+  if (error) throw error
   return (data || []) as RewardRow[]
+}
+export const activeRewards = async (userId: string): Promise<RewardRow[]> => (await listRewards(userId)).filter(r => r.is_active)
+
+/** Whether an order number was used for points before: the same order never earns twice. */
+export async function orderIsUsed(userId: string, orderRef: string): Promise<boolean> {
+  const { data, error } = await db().from('loyalty_transactions').select('id').eq('user_id', userId).eq('kind', 'earn').eq('order_ref', orderRef).limit(1)
+  if (error) throw error
+  return !!data?.length
 }
 
 /** Spend points on a reward: deduct, then issue a one-time personal coupon. */

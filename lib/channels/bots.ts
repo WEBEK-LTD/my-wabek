@@ -16,6 +16,7 @@
 // WhatsApp automation flows (automation-engine: templates, WhatsApp-only
 // steps) do not run on these channels.
 import { supabaseAdmin } from '@/lib/supabase'
+import { isAccountSuspended } from '@/lib/account-state'
 import { matchOptKeyword } from '@/lib/opt-out-keywords'
 import { CHANNEL_LIMITS, isPlaceholderPhone } from './types'
 import { anyReplyBot, normalizeBotSettings, routeChannelInbound, splitForChannel, CHANNEL_BOT_KEYS } from './bot-routing'
@@ -23,6 +24,7 @@ import { channelInstance, type ChannelBotTarget } from './bot-target'
 import { keywordLang, pickSmsLang, smsOptConfirmation } from './sms-compliance'
 import type { ChannelAccount } from './server'
 import type { InboundMessage } from './core'
+import { endWatchOf } from '@/lib/crm-automation/noreply'
 
 export interface BotSendResult { ok: boolean; messageId: string | null; error?: string }
 
@@ -36,7 +38,7 @@ export async function sendBotTextOnChannel(p: {
   source: 'chatbot' | 'ai_assistant' | 'notification'; extraMeta?: Record<string, unknown>
 }): Promise<BotSendResult> {
   const { sendOnChannel } = await import('./server')
-  const parts = splitForChannel(p.text, CHANNEL_LIMITS[p.target.channel].maxText, p.target.channel === 'email' ? 1 : 3)
+  const parts = splitForChannel(p.text, CHANNEL_LIMITS[p.target.channel].maxText, p.target.channel === 'email' ? 1 : 3, p.target.channel)
   if (!parts.length) return { ok: false, messageId: null, error: 'empty' }
   let first: string | null = null
   for (let i = 0; i < parts.length; i++) {
@@ -74,7 +76,7 @@ export async function runChannelBots(p: {
   msg: InboundMessage
   messageRowId: string
   conversationId: string
-  /** Stored text ('' for a file without caption). */
+  /** Stored text (a placeholder like "[image]" for a file without caption: nothing a bot answers). */
   content: string
   mediaType: string | null
   mediaUrl: string | null
@@ -106,8 +108,9 @@ export async function runChannelBots(p: {
     }
     if (decision.automation) {
       const { crmAutomationInbound } = await import('@/lib/crm-automation/inbound')
-      await crmAutomationInbound({ ownerId, instanceId: null, channelAccountId: acc.id, contactId: contact.id, text: msg.text })
+      await crmAutomationInbound({ ownerId, instanceId: null, channelAccountId: acc.id, contactId: contact.id, messageId: p.messageRowId, text: msg.text })
     }
+    if (decision.optKeyword) await endWatchOf(p.messageRowId) // recorded and confirmed: nothing to answer
     if (decision.skipped) {
       if (decision.skipped !== 'off' && decision.skipped !== 'echo') console.log(`[channels/bots] ${acc.channel} no reply: ${decision.skipped}`)
       return
@@ -115,15 +118,15 @@ export async function runChannelBots(p: {
     // A reply a running journey waits for goes to that journey only.
     if (decision.automation) {
       const { handleJourneyReply } = await import('@/lib/journeys/inbound')
-      if (await handleJourneyReply({ userId: ownerId, from: isPlaceholderPhone(contact.phone) ? '0' : contact.phone, text: msg.text, contactId: contact.id })) return
+      if (await handleJourneyReply({ userId: ownerId, from: isPlaceholderPhone(contact.phone) ? '0' : contact.phone, text: msg.text, contactId: contact.id })) return endWatchOf(p.messageRowId)
     }
-    if (!anyReplyBot(settings)) return
+    if (!anyReplyBot(settings) || await isAccountSuspended(ownerId)) return
 
     target.configInstanceId = decision.ai !== 'off' ? await ownInstance(ownerId, settings.config_instance_id) : null
     const instance = channelInstance(ownerId, target)
     const { createPlanCheck } = await import('@/lib/bot-guard')
     const planCheck = createPlanCheck()
-    const message = p.content || `[${p.mediaType || msg.type}]`
+    const message = p.content
     const contactName = contact.name || undefined
 
     // 3. Chatbot flows.

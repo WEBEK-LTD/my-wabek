@@ -1,8 +1,9 @@
 // Own delivery — gate (plan / setup / access), section tabs, status badge,
 // money and error helpers, shared types.
-import React from 'react'
+import { symbolOrder } from '@/lib/symbol-order'
+import React, { useEffect, useRef } from 'react'
 import { useRouter } from 'next/router'
-import { useQuery } from 'react-query'
+import { useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import {
   BanknotesIcon, Cog6ToothIcon, LockClosedIcon, MapIcon, NoSymbolIcon, SparklesIcon, UserGroupIcon, WrenchScrewdriverIcon,
@@ -11,6 +12,7 @@ import { Badge, Button, Card, Skeleton, Tabs } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
 import { apiError } from '@/components/analytics/format'
 import { useT } from '@/lib/i18n-local'
+import { sendErrorText } from '@/lib/send-error-text'
 import common from '@/locales/dashboard/delivery/common'
 
 export type JobStatus = 'unassigned' | 'assigned' | 'picked_up' | 'on_the_way' | 'delivered' | 'failed' | 'cancelled'
@@ -38,7 +40,7 @@ export interface Courier {
 }
 
 export interface DeliverySettings {
-  timezone: string; instance_id: string | null; require_photo: boolean; require_signature: boolean; require_otp: boolean
+  timezone: string; timezone_chosen: boolean; instance_id: string | null; require_photo: boolean; require_signature: boolean; require_otp: boolean
   notify_on_the_way: boolean; notify_failed: boolean; minutes_per_stop: number; avg_speed_kmh: number
   auto_assign_by_zone: boolean; sync_commerce_status: boolean; messages: Record<string, Record<string, string>>
 }
@@ -62,11 +64,14 @@ export const statusLabel = (t: (k: never) => string, s: JobStatus) => (t as (k: 
 
 /** Message for an API error: delivery codes first, then the app-wide mapping. */
 export function useDeliveryError() {
-  const { t } = useT(common)
+  const { t, lang } = useT(common)
   return (e: unknown, fallback?: string) => {
-    const code = (e as { response?: { data?: { code?: string } } })?.response?.data?.code
+    const { code, reason, missing } = (e as { response?: { data?: { code?: string; reason?: string; missing?: string[] } } })?.response?.data || {}
+    if (code === 'proof_missing' && missing?.length) {
+      return t('err_proof_needs', { list: missing.map(m => t(`proof_${m}` as 'proof_photo')).join(t('list_sep')) })
+    }
     const key = code ? (`err_${code}` as keyof typeof common.en) : null
-    if (key && key in common.en) return t(key)
+    if (key && key in common.en) return code === 'otp_send_failed' && reason ? `${t(key)} ${sendErrorText(reason, lang)}` : t(key)
     return apiError(e, fallback || t('error_generic'))
   }
 }
@@ -75,7 +80,7 @@ export function useMoney() {
   const { locale } = useT(common)
   return (amount: number | null | undefined, currency?: string | null) => {
     const n = Number(amount || 0)
-    try { return new Intl.NumberFormat(locale, { style: 'currency', currency: currency || 'USD', maximumFractionDigits: 2 }).format(n) } catch { return `${n} ${currency || ''}`.trim() }
+    try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency: currency || 'USD', maximumFractionDigits: 2 }).format(n)) } catch { return `${n} ${currency || ''}`.trim() }
   }
 }
 
@@ -101,10 +106,24 @@ function GateCard({ icon: Icon, title, desc, action }: { icon: React.ElementType
   )
 }
 
+/** Nobody chose a time zone and the account has none either: the one of the office that opens deliveries first. */
+function useTimezoneOfBrowser(s?: SettingsResponse) {
+  const qc = useQueryClient()
+  const asked = useRef(false)
+  const missing = !!s?.can_manage && !s.settings.timezone_chosen && s.settings.timezone === 'UTC'
+  useEffect(() => {
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
+    if (!missing || asked.current || !timezone || timezone === 'UTC') return
+    asked.current = true
+    axios.put('/api/delivery/settings', { timezone }).then(r => { qc.setQueryData('delivery-settings', r.data); qc.invalidateQueries('delivery-board') }).catch(() => undefined)
+  }, [missing, qc])
+}
+
 /** Renders children only with the plan, the migration and section access. */
 export function DeliveryGate({ children }: { children: (s: SettingsResponse) => React.ReactNode }) {
   const { t } = useT(common)
   const q = useDeliverySettings()
+  useTimezoneOfBrowser(q.data)
   if (q.isLoading) {
     return (
       <div className="flex flex-col gap-6" aria-busy="true">

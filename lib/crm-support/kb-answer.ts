@@ -1,5 +1,5 @@
 // Knowledge base — pure decisions on top of kb-search (browser/test safe).
-import { tokenize, plainText, type KbDoc, type KbHit } from './kb-search'
+import { rankArticles, tokenize, plainText, readableText, type KbDoc, type KbHit } from './kb-search'
 
 /** Share of the question's terms an article contains (0–1). */
 export function termCoverage(query: string, doc: KbDoc): number {
@@ -22,6 +22,10 @@ export function termCoverage(query: string, doc: KbDoc): number {
 /** Minimum score for an article to be given to the AI as context. */
 export const KB_CONTEXT_MIN_SCORE = 0.4
 
+/** The articles the AI reads for a message: at most three, no weak matches. */
+export const contextHits = <D extends KbDoc>(docs: D[], message: string, limit = 3): KbHit<D>[] =>
+  rankArticles(docs, message, { limit, minScore: KB_CONTEXT_MIN_SCORE })
+
 /**
  * The article to send as-is (no AI) when it clearly answers the question:
  * high score, covers most of the question and clearly ahead of the next one.
@@ -38,7 +42,7 @@ export function strongHit<D extends KbDoc>(query: string, hits: KbHit<D>[]): KbH
 
 /** WhatsApp text of a direct knowledge-base answer. */
 export function directAnswerText(hit: KbHit, url: string | null, maxBody = 700): string {
-  const body = plainText(hit.doc.body)
+  const body = readableText(hit.doc.body)
   const clipped = body.length > maxBody ? `${body.slice(0, maxBody).replace(/\s+\S*$/, '')} …` : body
   return `*${hit.doc.title}*\n\n${clipped}${url ? `\n\n📄 ${url}` : ''}`
 }

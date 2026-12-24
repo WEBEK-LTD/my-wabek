@@ -3,7 +3,7 @@
 // DELETE /api/field/kiosks/:id
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { DEVICE_COLUMNS, deviceStats, newPairCode, pinDigest, publicDevice, type DeviceRow } from '@/lib/field-team/kiosk'
-import { isExitPin, sanitizeKioskSettings, sanitizeModes } from '@/lib/field-team/core/kiosk'
+import { isExitPin, kioskSettingsProblem, sanitizeKioskSettings, sanitizeModes } from '@/lib/field-team/core/kiosk'
 import { HttpError, badRequest, body, check, isUuid, requireField, sendError, str } from '@/lib/field-team/server'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -36,6 +36,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (instanceId) { const { data } = await db.from('whatsapp_instances').select('id').eq('id', instanceId).eq('user_id', ownerId).maybeSingle(); if (!data) throw badRequest('invalid_number', 'Choose a WhatsApp number', 'instance_id') }
       patch.instance_id = instanceId
     }
+    const wrong = kioskSettingsProblem(b.settings)
+    if (wrong) throw badRequest(wrong.code, 'Check this setting', `settings.${wrong.field}`)
     if (b.settings !== undefined) patch.settings = sanitizeKioskSettings(b.settings, sanitizeKioskSettings(d.settings))
     if (b.exit_pin !== undefined) {
       if (b.exit_pin === null || b.exit_pin === '') patch.exit_pin_hash = null

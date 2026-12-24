@@ -1,27 +1,31 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActionSheetIOS, Alert, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native'
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient'
 import { Image } from 'expo-image'
-import * as ImagePicker from 'expo-image-picker'
-import * as DocumentPicker from 'expo-document-picker'
 import * as WebBrowser from 'expo-web-browser'
 import { useI18n } from '@/i18n'
 import { useAuth } from '@/lib/auth'
+import { usePhone } from '@/lib/usePhone'
+import { dialDigits } from '@/lib/digits'
 import { api, ApiError } from '@/lib/api'
 import { useErrorText } from '@/lib/useApi'
 import { cachedConversation, noteConversationRead, rememberConversation } from '@/lib/convCache'
 import { useInboxT } from '@/i18n/inbox'
 import { useInboxAi, useAnnotations, useTranslatePref, type Annotation } from '@/lib/inbox/ai'
-import { channelOf, composerState, isAudio, threadSubject } from '@/lib/inbox/logic'
+import { channelOf, composerState, extraFiles, isAudio, threadSubject } from '@/lib/inbox/logic'
+import { pickDocument, pickMedia, uploadFile } from '@/lib/inbox/files'
+import { TemplateSheet } from '@/components/inbox/TemplateSheet'
 import { ChannelBadge, ChannelCounter, ChannelNote, MessageAiExtra, SummarySheet, useAiErrorText, useChannelErrorText } from '@/components/inbox/Bits'
 import { C, F, shadow } from '@/lib/theme'
-import { type Conversation, type Instance, type Message, type Template, fmtPhone, isCloud, isConnected } from '@/lib/types'
-import { Avatar, Btn, Empty, Field, IconBtn, Loader, Ltr, T, useToast } from '@/components/ui'
-import { useRemindMe } from '@/components/Crm'
+import { type Conversation, type Instance, type Message, isCloud, isConnected } from '@/lib/types'
+import { Avatar, Btn, Empty, IconBtn, Loader, Ltr, T, useToast } from '@/components/ui'
+import { showOptions, useRemindMe, type SheetItem } from '@/components/Crm'
+import { ThreadList } from '@/components/ThreadList'
+import { useThread } from '@/lib/inbox/useThread'
 import { Icon, Ticks } from '@/components/Icon'
-import { mediaLabel } from '@/components/ConversationRow'
+import { mediaLabel, messageText } from '@/components/ConversationRow'
 
 const DAY = 24 * 60 * 60 * 1000
 
@@ -33,28 +37,27 @@ export default function Chat() {
   const aiErr = useAiErrorText()
   const channelErr = useChannelErrorText()
   const { me } = useAuth()
+  const { phoneText } = usePhone()
   const toast = useToast()
   const errText = useErrorText()
   const [conv, setConv] = useState<Conversation | null>(() => cachedConversation(String(id)))
   const remindMe = useRemindMe()
   const [instance, setInstance] = useState<Instance | null>(null)
-  const [messages, setMessages] = useState<Message[] | null>(null)
-  const [loadError, setLoadError] = useState<unknown>(null)
-  const [limit, setLimit] = useState(50)
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [suggesting, setSuggesting] = useState(false)
   const [suggestion, setSuggestion] = useState<string | null>(null)
   const [tplOpen, setTplOpen] = useState(false)
   const [blocked, setBlocked] = useState(false)
-  const listRef = useRef<FlatList<Message>>(null)
 
   // Channel conversations (Instagram / Messenger / Telegram / SMS / email) have no WhatsApp number;
   // contacts first met there carry a placeholder phone ("x-…") that is never shown or dialled.
-  const channelConv = !!conv?.channel_account_id
+  const channel = conv ? channelOf(conv) : 'whatsapp'
+  const channelConv = channel !== 'whatsapp'
   const rawPhone = conv?.contacts?.phone || ''
   const phone = /^x-[a-z]{2,3}-/.test(rawPhone) ? '' : rawPhone
-  const contactName = conv?.contacts?.name || conv?.channel_identity?.display_name || (conv?.channel_identity?.username ? `@${conv.channel_identity.username}` : '') || phone || ''
+  const shownPhone = phoneText(phone)
+  const contactName = conv?.contacts?.name || conv?.channel_identity?.display_name || (conv?.channel_identity?.username ? `@${conv.channel_identity.username}` : '') || shownPhone
 
   // Blocked contacts: their messages are dropped by the server and sending is refused.
   useEffect(() => {
@@ -108,25 +111,14 @@ export default function Chat() {
     api<{ instance: Instance }>(`/api/whatsapp/instances/${conv.instance_id}`).then(r => setInstance(r.instance)).catch(() => setInstance(null))
   }, [conv?.instance_id])
 
-  const load = useCallback(async () => {
-    if (!conv) return
-    try {
-      const r = await api<{ messages: Message[] }>('/api/whatsapp/messages', { query: { contact_id: conv.contact_id, ...(conv.channel_account_id ? { channel_account_id: conv.channel_account_id } : { instance_id: conv.instance_id || undefined }), limit } })
-      setMessages(prev => {
-        const pending = (prev || []).filter(m => m.local)
-        return [...(r.messages || []), ...pending.filter(p => !(r.messages || []).some(m => m.content === p.content && m.direction === 'outbound' && Math.abs(new Date(m.created_at).getTime() - new Date(p.created_at).getTime()) < 120000))]
-      })
-      setLoadError(null)
-    } catch (e) {
-      setLoadError(e)
-    }
-  }, [conv, limit])
-
-  useEffect(() => { void load() }, [load])
-  useFocusEffect(useCallback(() => {
-    const iv = setInterval(() => void load(), 4000)
-    return () => clearInterval(iv)
-  }, [load]))
+  // The conversation's own thread: its channel, and there its account / number (also of a deleted number).
+  const threadQuery = conv ? {
+    contact_id: conv.contact_id, channel: conv.channel || undefined,
+    ...(conv.channel_account_id ? { channel_account_id: conv.channel_account_id } : conv.instance_id ? { instance_id: conv.instance_id } : { former_instance_id: conv.former_instance_id || undefined }),
+  } : null
+  const thread = useThread<Message>(JSON.stringify(threadQuery), threadQuery && (before => api('/api/whatsapp/messages', { query: { ...threadQuery, limit: 50, before } })),
+    (server, mine) => server.direction === 'outbound' && server.content === mine.content, 4000)
+  const { rows: messages, error: loadError, reload: load } = thread
 
   const lastInbound = useMemo(() => [...(messages || [])].reverse().find(m => m.direction === 'inbound'), [messages])
 
@@ -152,12 +144,13 @@ export default function Chat() {
     seenInbound.current = lastInboundId
     if (!first && focused.current) markRead()
   }, [lastInboundId, markRead])
-  const cloud = isCloud(instance)
+  // A member without the Numbers section gets no details of the number: its type is on the conversation.
+  const cloud = isCloud(instance || conv?.whatsapp_instances)
   const windowClosed = !channelConv && cloud && (!lastInbound || Date.now() - new Date(lastInbound.created_at).getTime() > DAY)
-  const numberDown = !channelConv && !!instance && !isConnected(instance.status)
+  // Nothing can be sent: the chat's number is not connected, or the number / channel account was removed.
+  const numberDown = !!conv && (channelConv ? !conv.channel_account_id : !conv.instance_id || (!!instance && !isConnected(instance.status)))
   // Instagram / Messenger / Telegram / SMS / email: per-channel limits and Meta's reply window.
-  const channel = conv ? channelOf(conv) : 'whatsapp'
-  const chState = channelConv ? composerState(channel, text, lastInbound?.created_at) : null
+  const chState = channelConv && !numberDown ? composerState(channel, text, lastInbound?.created_at) : null
   const chBlocked = !!chState?.blocked
   const subject = channel === 'email' ? threadSubject(messages || []) : null
 
@@ -191,14 +184,18 @@ export default function Chat() {
       && !(annotations[m.id]?.translation && annotations[m.id]?.translation_lang === lang) && !asked.current.has(m.id)).slice(-20).map(m => m.id)
     if (!ids.length) return
     ids.forEach(i => asked.current.add(i))
-    api('/api/ai-crm/translate', { method: 'POST', body: { mode: 'inbound', message_ids: ids, target: lang } })
-      .then(() => setAnnNonce(n => n + 1))
-      .catch(e => toast(aiErr(e), 'error'))
+    api<{ failed?: string[] }>('/api/ai-crm/translate', { method: 'POST', body: { mode: 'inbound', message_ids: ids, target: lang } })
+      .then(r => {
+        setAnnNonce(n => n + 1)
+        if (r.failed?.length) toast(ti('ib_translate_failed'), 'error')
+      })
+      .catch(e => toast(e instanceof ApiError && e.code === 'ai_bad_output' ? ti('ib_translate_failed') : aiErr(e), 'error'))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [translating, messages, annotations, lang])
 
   const toggleTranslate = async () => {
     try {
+      asked.current.clear()
       const r = await setTrPref(!translating)
       toast(ti(r?.enabled ? 'ib_translate_on' : 'ib_translate_off'))
       if (r?.enabled && !r.customer_lang) toast(ti('ib_translate_unknown'))
@@ -214,22 +211,22 @@ export default function Chat() {
     return r.text && r.lang !== lang ? { text: r.text, original: body, lang: r.lang } : { text: body }
   }
 
-  const send = async (payload: Record<string, unknown>, optimistic?: string) => {
-    if (channelConv && conv) return sendOnChannel(payload, optimistic)
+  const send = async (payload: Record<string, unknown>, optimistic?: string, typed?: { original: string; lang?: string }) => {
+    if (channelConv && conv) return sendOnChannel(payload, optimistic, typed)
     if (!conv?.instance_id || !phone) return
     const temp: Message | null = optimistic
       ? { id: `local-${Date.now()}`, contact_id: conv.contact_id, instance_id: conv.instance_id, direction: 'outbound', type: 'text', content: optimistic, status: 'pending', created_at: new Date().toISOString(), local: 'sending' }
       : null
-    if (temp) setMessages(m => [...(m || []), temp])
+    if (temp && typed) originals.current[temp.id] = typed
+    if (temp) thread.add(temp)
     setSending(true)
     try {
       const r = await api<{ wa_message_id?: string }>('/api/whatsapp/chat-send', { method: 'POST', body: { instance_id: conv.instance_id, to: phone, contact_id: conv.contact_id, ...payload } })
-      if (temp) setMessages(m => (m || []).filter(x => x.id !== temp.id))
-      await load()
+      await (temp ? thread.sent(temp.id) : load())
       return r.wa_message_id || true
     } catch (e) {
-      if (temp) setMessages(m => (m || []).map(x => (x.id === temp.id ? { ...x, local: 'failed', status: 'failed' } : x)))
-      toast(e instanceof ApiError && e.code === 'templates_cloud_only' ? t('error_generic') : errText(e), 'error')
+      if (temp) thread.patch(temp.id, { local: 'failed', status: 'failed' })
+      toast(errText(e), 'error')
       return false
     } finally {
       setSending(false)
@@ -237,20 +234,23 @@ export default function Chat() {
   }
 
   /** Channel conversations reply through /api/channels/send (text and media URLs). */
-  const sendOnChannel = async (payload: Record<string, unknown>, optimistic?: string) => {
+  const sendOnChannel = async (payload: Record<string, unknown>, optimistic?: string, typed?: { original: string; lang?: string }) => {
     if (!conv) return false
     const temp: Message | null = optimistic
       ? { id: `local-${Date.now()}`, contact_id: conv.contact_id, instance_id: null, direction: 'outbound', type: 'text', content: optimistic, status: 'pending', created_at: new Date().toISOString(), local: 'sending' }
       : null
-    if (temp) setMessages(m => [...(m || []), temp])
+    if (temp && typed) originals.current[temp.id] = typed
+    if (temp) thread.add(temp)
     setSending(true)
     try {
-      await api('/api/channels/send', { method: 'POST', body: { conversation_id: conv.id, text: payload.text, ...(payload.media_url ? { media_url: payload.media_url, media_type: payload.media_type, media_mime_type: payload.media_mime_type, media_filename: payload.media_filename } : {}) } })
-      if (temp) setMessages(m => (m || []).filter(x => x.id !== temp.id))
-      await load()
-      return true
+      const r = await api<{ text_error?: { code: string } }>('/api/channels/send', { method: 'POST', body: { conversation_id: conv.id, text: payload.text, ...(payload.media_url ? { media_url: payload.media_url, media_type: payload.media_type, media_mime_type: payload.media_mime_type, media_filename: payload.media_filename } : {}) } })
+      await (temp ? thread.sent(temp.id) : load())
+      if (!r.text_error) return true
+      // The file went out, its text did not: the text stays in the box.
+      toast(ti('ib_err_text_apart', { reason: channelErr(r.text_error.code) }), 'error')
+      return false
     } catch (e) {
-      if (temp) setMessages(m => (m || []).map(x => (x.id === temp.id ? { ...x, local: 'failed', status: 'failed' } : x)))
+      if (temp) thread.patch(temp.id, { local: 'failed', status: 'failed' })
       toast(channelErr(e), 'error')
       return false
     } finally {
@@ -258,6 +258,16 @@ export default function Chat() {
     }
   }
 
+  /** The text as it was typed, for "Try again" of a translated reply. */
+  const originals = useRef<Record<string, { original: string; lang?: string }>>({})
+  const deliver = async (out: { text: string; original?: string; lang?: string }) => {
+    // Refused: the bubble stays with "Try again" and "Delete"; the box is free for the next message.
+    const ok = await send({ text: out.text }, out.text, out.original ? { original: out.original, lang: out.lang } : undefined)
+    if (out.original && typeof ok === 'string') {
+      api('/api/ai-crm/annotations', { method: 'POST', body: { wa_message_id: ok, original: out.original, original_lang: lang, translation_lang: out.lang } })
+        .then(() => setAnnNonce(n => n + 1)).catch(() => {})
+    }
+  }
   const sendText = async () => {
     const body = text.trim()
     if (!body) return
@@ -271,62 +281,30 @@ export default function Chat() {
       setText(body)
       return
     }
-    const ok = await send({ text: out.text }, out.text)
-    if (!ok) { setText(body); return }
-    if (out.original && typeof ok === 'string') {
-      api('/api/ai-crm/annotations', { method: 'POST', body: { wa_message_id: ok, original: out.original, original_lang: lang, translation_lang: out.lang } })
-        .then(() => setAnnNonce(n => n + 1)).catch(() => {})
-    }
+    await deliver(out)
+  }
+  const resend = (m: Message) => {
+    thread.remove(m.id)
+    void deliver({ text: m.content || '', ...originals.current[m.id] })
   }
 
   const attach = async (kind: 'image' | 'document') => {
     try {
-      let file: { uri: string; name: string; mime: string } | null = null
-      if (kind === 'image') {
-        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync()
-        if (!perm.granted) return
-        const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], quality: 0.85 })
-        if (r.canceled || !r.assets?.[0]) return
-        const a = r.assets[0]
-        file = { uri: a.uri, name: a.fileName || `photo-${Date.now()}.jpg`, mime: a.mimeType || (a.type === 'video' ? 'video/mp4' : 'image/jpeg') }
-      } else {
-        const r = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, multiple: false })
-        if (r.canceled || !r.assets?.[0]) return
-        const a = r.assets[0]
-        file = { uri: a.uri, name: a.name, mime: a.mimeType || 'application/octet-stream' }
-      }
+      const file = kind === 'image' ? await pickMedia(['images', 'videos']) : await pickDocument()
+      if (!file) return
       toast(t('uploading'))
-      const form = new FormData()
-      if (Platform.OS === 'web') {
-        const blob = await (await fetch(file.uri)).blob()
-        form.append('file', blob, file.name)
-      } else {
-        form.append('file', { uri: file.uri, name: file.name, type: file.mime } as unknown as Blob)
-      }
-      const up = await api<{ url: string; mimeType: string; filename: string }>('/api/whatsapp/chat-upload', { method: 'POST', form })
+      const up = await uploadFile(file)
       const mt = up.mimeType.startsWith('image/') ? 'image' : up.mimeType.startsWith('video/') ? 'video' : up.mimeType.startsWith('audio/') ? 'audio' : 'document'
-      await send({ media_url: up.url, media_type: mt, media_mime_type: up.mimeType, media_filename: up.filename, text: text.trim() || undefined })
-      setText('')
+      if (await send({ media_url: up.url, media_type: mt, media_mime_type: up.mimeType, media_filename: up.filename, text: text.trim() || undefined })) setText('')
     } catch (e) {
       toast(errText(e), 'error')
     }
   }
 
-  const openAttach = () => {
-    const options = [t('photo_library'), t('document'), t('cancel')]
-    if (Platform.OS === 'ios') {
-      ActionSheetIOS.showActionSheetWithOptions({ options, cancelButtonIndex: 2 }, i => {
-        if (i === 0) void attach('image')
-        if (i === 1) void attach('document')
-      })
-    } else {
-      Alert.alert(t('attach'), undefined, [
-        { text: t('photo_library'), onPress: () => void attach('image') },
-        { text: t('document'), onPress: () => void attach('document') },
-        { text: t('cancel'), style: 'cancel' },
-      ])
-    }
-  }
+  const openAttach = () => showOptions(t('attach'), [
+    { label: t('photo_library'), run: () => void attach('image') },
+    { label: t('document'), run: () => void attach('document') },
+  ], t('cancel'))
 
   const suggest = async () => {
     if (!conv) return
@@ -357,7 +335,7 @@ export default function Chat() {
   const options = () => {
     if (!conv) return
     const mine = conv.assigned_to === me?.id
-    const items: { label: string; run: () => void; destructive?: boolean }[] = [
+    const items: SheetItem[] = [
       ...(ai.summary ? [{ label: ti('ib_summary_title'), run: () => setSummaryOpen(true) }] : []),
       ...(ai.translation && trPref ? [{ label: ti(translating ? 'ib_translate_off' : 'ib_translate_on'), run: () => void toggleTranslate() }] : []),
       { label: t('remind_me'), run: () => remindMe({ contactId: conv.contact_id, contactName, conversationId: conv.id }) },
@@ -372,12 +350,7 @@ export default function Chat() {
             { label: t('block_contact'), run: () => confirmBlock(false), destructive: true },
           ]),
     ]
-    if (Platform.OS === 'ios') {
-      const destructive = items.map((x, i) => (x.destructive ? i : -1)).filter(i => i >= 0)
-      ActionSheetIOS.showActionSheetWithOptions({ options: [...items.map(i => i.label), t('cancel')], cancelButtonIndex: items.length, destructiveButtonIndex: destructive, title: t('chat_options') }, i => items[i]?.run())
-    } else {
-      Alert.alert(t('chat_options'), undefined, [...items.map(i => ({ text: i.label, onPress: i.run, style: i.destructive ? ('destructive' as const) : undefined })), { text: t('cancel'), style: 'cancel' as const }])
-    }
+    showOptions(t('chat_options'), items, t('cancel'))
   }
 
   if (!conv) return looking ? <SafeAreaView style={{ flex: 1, backgroundColor: C.lineSoft }}><Loader /></SafeAreaView> : null
@@ -391,12 +364,12 @@ export default function Chat() {
         <View style={{ flex: 1, minWidth: 0 }}>
           <T w="semibold" size={15.5} numberOfLines={1}>{contactName}</T>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            {channelConv ? <ChannelBadge channel={channel} label={conv.channel_account?.name} small /> : instance ? (
+            {channelConv ? <ChannelBadge channel={channel} label={conv.channel_account?.name} small /> : instance || conv.whatsapp_instances ? (
               <View style={{ height: 16, paddingHorizontal: 5, borderRadius: 5, backgroundColor: cloud ? C.blueBg : C.chip, justifyContent: 'center' }}>
                 <T w="bold" size={9.5} color={cloud ? C.blue : C.chipInk} style={{ lineHeight: 13 }}>{cloud ? t('type_cloud') : t('type_web')}</T>
               </View>
             ) : null}
-            <Ltr size={12} color={C.muted} numberOfLines={1} style={{ flexShrink: 1 }}>{channelConv ? (conv.channel_identity?.username ? `@${conv.channel_identity.username}` : '') : fmtPhone(phone)}</Ltr>
+            <Ltr size={12} color={C.muted} numberOfLines={1} style={{ flexShrink: 1 }}>{channelConv ? (conv.channel_identity?.username ? `@${conv.channel_identity.username}` : '') : shownPhone}</Ltr>
             {translating ? <Icon name="globe" size={13} color={C.chipInk} /> : null}
           </View>
         </View>
@@ -414,17 +387,12 @@ export default function Chat() {
         {messages === null ? (
           loadError ? <Empty icon="alert" title={errText(loadError)} action={{ label: t('retry'), onPress: () => void load() }} /> : <Loader />
         ) : (
-          <FlatList
-            ref={listRef}
+          <ThreadList
             data={data}
-            keyExtractor={m => m.id}
+            hasMore={thread.hasMore}
+            loadingOlder={thread.loadingOlder}
+            onOlder={() => { thread.older().catch(e => toast(errText(e), 'error')) }}
             contentContainerStyle={{ padding: 12, gap: 8 }}
-            onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
-            ListHeaderComponent={data.length >= limit ? (
-              <Pressable accessibilityRole="button" onPress={() => setLimit(l => l + 50)} style={{ alignSelf: 'center', padding: 8 }}>
-                <T w="semibold" size={12.5} color={C.chipInk}>{t('load_earlier')}</T>
-              </Pressable>
-            ) : undefined}
             renderItem={({ item, index }) => {
               const prev = data[index - 1]
               const newDay = !prev || new Date(prev.created_at).toDateString() !== new Date(item.created_at).toDateString()
@@ -435,7 +403,7 @@ export default function Chat() {
                       <T size={11.5} color={C.muted}>{new Date(item.created_at).toDateString() === new Date().toDateString() ? t('today') : fmtDate(item.created_at)}</T>
                     </View>
                   ) : null}
-                  <Bubble m={item} time={fmtTime(item.created_at)} ann={annotations[item.id]} canTranscribe={ai.transcription} translating={translating} transcribing={transcribing === item.id} onTranscribe={() => void transcribe(item.id)} onRetry={item.local === 'failed' ? () => { setMessages(ms => (ms || []).filter(x => x.id !== item.id)); void send({ text: item.content }, item.content || '') } : undefined} />
+                  <Bubble m={item} time={fmtTime(item.created_at)} ann={annotations[item.id]} canTranscribe={ai.transcription} translating={translating} transcribing={transcribing === item.id} onTranscribe={() => void transcribe(item.id)} onRetry={item.local === 'failed' ? () => resend(item) : undefined} onDelete={item.local === 'failed' ? () => thread.remove(item.id) : undefined} />
                 </>
               )
             }}
@@ -455,7 +423,12 @@ export default function Chat() {
         {numberDown ? (
           <View style={{ marginHorizontal: 12, marginBottom: 6, padding: 10, borderRadius: 14, backgroundColor: C.dangerBg, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Icon name="unlink" size={16} color={C.danger} />
-            <T size={12.5} color={C.danger} style={{ flex: 1 }}>{t('no_number_for_chat')}</T>
+            <T size={12.5} color={C.danger} style={{ flex: 1 }}>{channelConv ? ti('ib_err_account_disabled') : t('no_number_for_chat')}</T>
+            {!channelConv && dialDigits(phone) ? (
+              <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/new-message', params: { phone: dialDigits(phone), name: conv.contacts?.name || '' } })} hitSlop={8}>
+                <T w="semibold" size={12.5} color={C.danger}>{t('chat_other_number')}</T>
+              </Pressable>
+            ) : null}
           </View>
         ) : null}
 
@@ -486,8 +459,8 @@ export default function Chat() {
             <Btn title={t('send_template')} icon="template" size="sm" variant="dark" onPress={() => setTplOpen(true)} style={{ alignSelf: 'flex-start' }} />
           </View>
         ) : (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 12, paddingBottom: 6 }}>
-            {ai.suggest && !chBlocked ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 12, paddingBottom: 6 }}>
+            {ai.suggest && !chBlocked && !numberDown ? (
               <Pressable accessibilityRole="button" onPress={suggest} disabled={suggesting} style={{ height: 34, paddingHorizontal: 10, borderRadius: 17, backgroundColor: C.surface, borderWidth: 1, borderColor: '#BFE6DF', flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Icon name="sparkle" size={13} color={C.chipInk} stroke={2.2} />
                 <T w="semibold" size={12} color={C.chipInk}>{suggesting ? t('ai_thinking') : t('suggest_reply')}</T>
@@ -550,8 +523,8 @@ export default function Chat() {
         <TemplateSheet
           instanceId={conv.instance_id}
           onClose={() => setTplOpen(false)}
-          onSend={async (tpl, params) => {
-            const ok = await send({ template: { name: tpl.name, language: tpl.language, params } })
+          onSend={async template => {
+            const ok = await send({ template })
             if (ok) setTplOpen(false)
           }}
         />
@@ -560,11 +533,13 @@ export default function Chat() {
   )
 }
 
-function Bubble({ m, time, onRetry, ann, canTranscribe, translating, transcribing, onTranscribe }: { m: Message; time: string; onRetry?: () => void; ann?: Annotation; canTranscribe: boolean; translating: boolean; transcribing: boolean; onTranscribe: () => void }) {
+function Bubble({ m, time, onRetry, onDelete, ann, canTranscribe, translating, transcribing, onTranscribe }: { m: Message; time: string; onRetry?: () => void; onDelete?: () => void; ann?: Annotation; canTranscribe: boolean; translating: boolean; transcribing: boolean; onTranscribe: () => void }) {
   const { t } = useI18n()
   const out = m.direction === 'outbound'
   const ml = mediaLabel(m.type)
   const isImage = m.type === 'image' && !!m.media_url
+  // Without its file (still on the way, or it could not be loaded) the bubble says what it was.
+  const text = messageText(m, t) || (ml && !m.media_url && !extraFiles(m).length ? t(ml) : '')
   const body = (
     <>
       {isImage ? (
@@ -575,11 +550,20 @@ function Bubble({ m, time, onRetry, ann, canTranscribe, translating, transcribin
           <T w="semibold" size={13.5} color={out ? '#FFFFFF' : C.chipInk} numberOfLines={1}>{m.media_filename || t(ml)}</T>
         </Pressable>
       ) : null}
-      {m.content ? <T size={14.5} color={out ? '#FFFFFF' : C.ink} selectable>{m.content}</T> : null}
+      {extraFiles(m).map(f => f.mime.startsWith('image/') ? (
+        <Image key={f.url} source={{ uri: f.url }} style={{ width: 220, height: 220, borderRadius: 12, marginBottom: 6 }} contentFit="cover" accessibilityLabel={t('media_photo')} />
+      ) : (
+        <Pressable key={f.url} accessibilityRole="link" onPress={() => void WebBrowser.openBrowserAsync(f.url)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+          <Icon name="doc" size={18} color={out ? '#FFFFFF' : C.chipInk} />
+          <T w="semibold" size={13.5} color={out ? '#FFFFFF' : C.chipInk} numberOfLines={1}>{f.filename || t('media_document')}</T>
+        </Pressable>
+      ))}
+      {text ? <T size={14.5} color={out ? '#FFFFFF' : C.ink} selectable>{text}</T> : null}
       <MessageAiExtra out={out} audio={isAudio(m)} ann={ann} canTranscribe={canTranscribe && !m.local} busy={transcribing} onTranscribe={onTranscribe} translating={translating} />
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4, marginTop: 2 }}>
+        {m.meta?.edited ? <T size={10.5} color={out ? 'rgba(255,255,255,0.8)' : C.muted}>{t('message_edited')}</T> : null}
         <Ltr size={10.5} color={out ? 'rgba(255,255,255,0.8)' : C.muted}>{time}</Ltr>
-        {out ? <Ticks status={m.local === 'sending' ? 'sent' : m.status || 'sent'} color="rgba(255,255,255,0.85)" /> : null}
+        {out ? <Ticks status={m.local === 'sending' || m.local === 'sent' ? 'sent' : m.status || 'sent'} color="rgba(255,255,255,0.85)" /> : null}
       </View>
     </>
   )
@@ -595,74 +579,19 @@ function Bubble({ m, time, onRetry, ann, canTranscribe, translating, transcribin
         <View style={[{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: 6, backgroundColor: C.surface }, radius]}>{body}</View>
       )}
       {onRetry ? (
-        <Pressable accessibilityRole="button" onPress={onRetry} style={{ alignSelf: 'flex-end', marginTop: 4, flexDirection: 'row', gap: 4, alignItems: 'center' }}>
-          <Icon name="refresh" size={13} color={C.danger} />
-          <T w="semibold" size={12} color={C.danger}>{t('send_failed')} {t('retry')}</T>
-        </Pressable>
+        <View style={{ alignSelf: 'flex-end', marginTop: 4, gap: 4, alignItems: 'flex-end' }}>
+          <T size={12} color={C.danger}>{t('send_failed')}</T>
+          <View style={{ flexDirection: 'row', gap: 18 }}>
+            <Pressable accessibilityRole="button" onPress={onRetry} hitSlop={8} style={{ flexDirection: 'row', gap: 4, alignItems: 'center' }}>
+              <Icon name="refresh" size={13} color={C.danger} />
+              <T w="semibold" size={12.5} color={C.danger}>{t('retry')}</T>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={onDelete} hitSlop={8}>
+              <T w="semibold" size={12.5} color={C.muted}>{t('delete')}</T>
+            </Pressable>
+          </View>
+        </View>
       ) : null}
     </View>
-  )
-}
-
-function TemplateSheet({ instanceId, onClose, onSend }: { instanceId: string; onClose: () => void; onSend: (tpl: Template, params: string[] | Record<string, string>) => Promise<void> }) {
-  const { t } = useI18n()
-  const errText = useErrorText()
-  const [list, setList] = useState<Template[] | null>(null)
-  const [error, setError] = useState<unknown>(null)
-  const [pick, setPick] = useState<Template | null>(null)
-  const [values, setValues] = useState<string[]>([])
-  const [busy, setBusy] = useState(false)
-
-  useEffect(() => {
-    api<{ templates: Template[] }>('/api/whatsapp/templates', { query: { instance_id: instanceId } })
-      .then(r => setList((r.templates || []).filter(x => x.status === 'APPROVED')))
-      .catch(e => setError(e))
-  }, [instanceId])
-
-  const names = pick ? (pick.parameterFormat === 'NAMED' ? pick.paramNames : Array.from({ length: pick.variableCount }, (_, i) => String(i + 1))) : []
-
-  return (
-    <Modal transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable accessibilityLabel={t('close')} onPress={onClose} style={{ flex: 1, backgroundColor: 'rgba(2,26,29,0.55)' }} />
-      <SafeAreaView edges={['bottom']} style={{ maxHeight: '80%', backgroundColor: C.surface, borderTopLeftRadius: 30, borderTopRightRadius: 30, padding: 20, gap: 12 }}>
-        <View style={{ alignSelf: 'center', width: 44, height: 5, borderRadius: 3, backgroundColor: C.line }} />
-        <T w="bold" size={18} accessibilityRole="header">{pick ? pick.name : t('choose_template')}</T>
-        <ScrollView contentContainerStyle={{ gap: 10 }}>
-          {error ? <T color={C.danger}>{errText(error)}</T> : list === null ? <Loader /> : pick ? (
-            <>
-              <View style={{ padding: 12, borderRadius: 14, backgroundColor: C.bg }}><T size={13.5}>{pick.body}</T></View>
-              {names.map((n, i) => (
-                <Field key={n} label={pick.parameterFormat === 'NAMED' ? n : t('template_value', { n })} value={values[i] || ''} onChangeText={v => setValues(vs => { const c = [...vs]; c[i] = v; return c })} />
-              ))}
-              <Btn
-                title={t('send')}
-                variant="teal"
-                loading={busy}
-                disabled={names.some((_, i) => !(values[i] || '').trim())}
-                onPress={async () => {
-                  setBusy(true)
-                  const params = pick.parameterFormat === 'NAMED' ? Object.fromEntries(names.map((n, i) => [n, values[i].trim()])) : names.map((_, i) => values[i].trim())
-                  await onSend(pick, params)
-                  setBusy(false)
-                }}
-              />
-              <Btn title={t('back')} variant="ghost" size="md" onPress={() => { setPick(null); setValues([]) }} />
-            </>
-          ) : list.length === 0 ? (
-            <T color={C.muted}>{t('no_templates')}</T>
-          ) : (
-            list.map(tpl => (
-              <Pressable key={`${tpl.name}-${tpl.language}`} accessibilityRole="button" onPress={() => { setPick(tpl); setValues([]) }} style={{ padding: 14, borderRadius: 16, borderWidth: 1, borderColor: C.line, gap: 4 }}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
-                  <Ltr w="semibold" size={14}>{tpl.name}</Ltr>
-                  <Ltr size={12} color={C.muted}>{tpl.language}</Ltr>
-                </View>
-                <T size={12.5} color={C.muted} numberOfLines={2}>{tpl.body}</T>
-              </Pressable>
-            ))
-          )}
-        </ScrollView>
-      </SafeAreaView>
-    </Modal>
   )
 }

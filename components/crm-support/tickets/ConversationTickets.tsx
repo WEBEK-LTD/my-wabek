@@ -18,12 +18,12 @@ export default function ConversationTickets({ conversationId, instanceId, contac
   const { can } = usePermissions()
   const [open, setOpen] = useState(false)
   const allowed = can('support', 'view')
-  const { data, isError } = useQuery<{ tickets: Ticket[]; people: Person[]; categories: Category[] }>(
+  const { data } = useQuery<{ tickets: Ticket[]; people: Person[]; categories: Category[] }>(
     ['crm-tickets', 'conversation', conversationId],
     () => axios.get('/api/crm/tickets', { params: { conversation_id: conversationId, status: 'all', limit: 5 } }).then(r => r.data),
     { enabled: allowed && !!conversationId, retry: false, staleTime: 30000 },
   )
-  if (!allowed || isError || !data) return null
+  if (!allowed || !data) return null
   const canEdit = can('support', 'edit')
   return (
     <section className="flex flex-col gap-3 border-b border-line-soft px-5 py-4">
@@ -38,12 +38,15 @@ export default function ConversationTickets({ conversationId, instanceId, contac
               <Link href={`/dashboard/tickets/${tk.id}`} className="flex items-center gap-2 rounded-[10px] px-2 py-1.5 text-sm hover:bg-surface-2">
                 <TicketIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
                 <span className="font-mono text-xs text-muted tabular">#{tk.number}</span>
-                <span className="min-w-0 flex-1 truncate text-ink">{tk.subject}</span>
+                <span className="min-w-0 flex-1 truncate text-ink" dir="auto">{tk.subject}</span>
                 <StatusBadge status={tk.status} />
               </Link>
             </li>
           ))}
         </ul>
+      )}
+      {contact && data.tickets.length > 0 && (
+        <Link href={`/dashboard/tickets?contact=${contact.id}`} className="self-start px-2 text-xs font-medium text-link hover:underline">{t('view_all_customer')}</Link>
       )}
       <CreateTicketModal open={open} onClose={() => setOpen(false)} people={data.people} categories={data.categories}
         prefill={{ contact: contact || null, conversation_id: conversationId, instance_id: instanceId || null }} />

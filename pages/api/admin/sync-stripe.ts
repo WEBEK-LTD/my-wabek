@@ -3,7 +3,7 @@ import { requireAdmin } from '@/lib/auth'
 import { logAction, getClientIp } from '@/lib/middleware'
 import { supabaseAdmin } from '@/lib/supabase'
 import Stripe from 'stripe'
-import { getSetting } from '@/lib/settings'
+import { platformBrand } from '@/lib/email'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
@@ -20,9 +20,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!plans?.length) return res.status(200).json({ message: 'No plans found', synced: 0 })
 
   // Product names use the platform brand (Settings → Brand), not a fixed name.
-  const brandSettings = await getSetting('brand_settings', null) as { brand_name?: string } | null
-  const brand = (typeof brandSettings?.brand_name === 'string' && brandSettings.brand_name.trim())
-    || process.env.NEXT_PUBLIC_APP_NAME || 'WABEK'
+  const brand = (await platformBrand()).name
 
   const results = []
 

@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  canMove, missingProof, newOtp, otpHash, checkOtp, OTP_MAX_ATTEMPTS, codForCommerce, codForCodOrder, cashSummary, settlementDifference,
+  canMove, missingProof, newOtp, otpHash, checkOtp, OTP_MAX_ATTEMPTS, codForCommerce, codForCodOrder, cashByCurrency, cashSummary, settlementDifference,
   orderStops, etaMinutes, pickCourier, dayKey, isDateKey, navigationUrl, telUrl, whatsappUrl, signatureSvg, routeProgress,
   newLinkToken, LINK_TOKEN_RE, sha256, isLatLng, cleanPhone, COURIER_STATUSES,
 } from '../../lib/delivery/core'
@@ -70,6 +70,10 @@ test('cash summary and settlement difference', () => {
   assert.equal(s.due, 180); assert.equal(s.collected, 170); assert.equal(s.short, 10); assert.equal(s.unsettled, 140)
   assert.equal(s.currency, 'EGP')
   assert.equal(settlementDifference(140, 130), -10)
+  // Two currencies are two amounts, never one.
+  const mixed = [{ status: 'delivered', cod_amount: 100, cash_collected: 100, currency: 'SAR' }, { status: 'delivered', cod_amount: 50, cash_collected: 45, currency: 'USD' }, { status: 'delivered', cod_amount: 0, currency: 'EUR' }]
+  assert.deepEqual([cashSummary(mixed).due, cashSummary(mixed).currency], [100, 'SAR'])
+  assert.deepEqual(cashByCurrency(mixed).map(c => [c.currency, c.due, c.collected, c.short]), [['SAR', 100, 100, 0], ['USD', 50, 45, 5]])
   assert.equal(settlementDifference(0.1 + 0.2, 0.3), 0)
 })
 

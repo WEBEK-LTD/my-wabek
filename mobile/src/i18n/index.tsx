@@ -103,8 +103,9 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
         if (!v) return ''
         const d = toDate(v)
         const diff = (Date.now() - d.getTime()) / 1000
-        if (diff < 60) return t('just_now')
-        if (diff < 3600) return t('minutes_ago', { n: Math.floor(diff / 60) })
+        // Up to a minute ahead is only a clock that differs; later times get their hour or date below.
+        if (diff < 60 && diff > -60) return t('just_now')
+        if (diff > 0 && diff < 3600) return t('minutes_ago', { n: Math.floor(diff / 60) })
         const sameDay = new Date().toDateString() === d.toDateString()
         if (sameDay) return df({ hour: '2-digit', minute: '2-digit' }).format(d)
         const y = new Date(Date.now() - 86400000)

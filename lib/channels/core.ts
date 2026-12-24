@@ -36,6 +36,8 @@ export interface InboundMessage {
   username?: string | null
   /** Telegram: a shared contact card (phone) of the sender. */
   sharedPhone?: string | null
+  /** Something the channel does not pass on (a poll, a story reaction …): stored as such, never answered by a bot. */
+  unsupported?: boolean
   /** Email threading. */
   subject?: string | null
   inReplyTo?: string | null
@@ -46,11 +48,14 @@ export interface InboundMessage {
   skippedAttachments?: { filename: string | null; reason: string }[]
 }
 
+/** Text of a message whose content the channel does not give us; the inbox shows a sentence instead (components/inbox/utils isUnsupported). */
+export const UNSUPPORTED = '[unsupported]'
+
 const firstType = (atts: InboundMessage['attachments']): InboundMessage['type'] => (atts[0]?.type || 'text')
 
 // ── Meta: Messenger + Instagram (Messenger Platform webhooks) ────────────────
 
-export interface MetaStatus { accountExternalId: string; kind: 'read' | 'delivery'; mids: string[]; watermark: number | null }
+export interface MetaStatus { accountExternalId: string; /** The customer whose thread it is about. */ customerId: string; kind: 'read' | 'delivery'; mids: string[]; watermark: number | null }
 
 const META_ATT: Record<string, InboundMessage['attachments'][number]['type']> = {
   image: 'image', video: 'video', audio: 'audio', file: 'document', sticker: 'sticker', ig_reel: 'video', reel: 'video',
@@ -74,11 +79,11 @@ export function parseMetaWebhook(body: unknown): { channel: 'messenger' | 'insta
       const e = (ev || {}) as Record<string, any>
       const sender = str(e.sender?.id)
       const recipient = str(e.recipient?.id)
-      if (e.read) { statuses.push({ accountExternalId: accountId, kind: 'read', mids: e.read.mid ? [str(e.read.mid)] : [], watermark: Number(e.read.watermark) || null }); continue }
-      if (e.delivery) { statuses.push({ accountExternalId: accountId, kind: 'delivery', mids: Array.isArray(e.delivery.mids) ? e.delivery.mids.map(str) : [], watermark: Number(e.delivery.watermark) || null }); continue }
+      if (e.read) { statuses.push({ accountExternalId: accountId, customerId: sender, kind: 'read', mids: e.read.mid ? [str(e.read.mid)] : [], watermark: Number(e.read.watermark) || null }); continue }
+      if (e.delivery) { statuses.push({ accountExternalId: accountId, customerId: sender, kind: 'delivery', mids: Array.isArray(e.delivery.mids) ? e.delivery.mids.map(str) : [], watermark: Number(e.delivery.watermark) || null }); continue }
       const m = e.message || (e.postback ? { mid: e.postback.mid || `postback-${e.timestamp}-${sender}`, text: e.postback.title || e.postback.payload } : null)
       if (!m || !m.mid) continue
-      if (m.is_deleted || m.is_unsupported) continue
+      if (m.is_deleted) continue
       const echo = !!m.is_echo
       const attachments: InboundMessage['attachments'] = []
       const links: string[] = []
@@ -88,6 +93,7 @@ export function parseMetaWebhook(body: unknown): { channel: 'messenger' | 'insta
         if (kind && url) attachments.push({ type: kind, url })
         else if (url) links.push(url)
       }
+      // A kind Meta does not pass on, or a file without its address: the team still sees that something came.
       const text = [str(m.text), ...links].filter(Boolean).join('\n')
       messages.push({
         accountExternalId: accountId,
@@ -99,6 +105,7 @@ export function parseMetaWebhook(body: unknown): { channel: 'messenger' | 'insta
         attachments,
         timestamp: Number(e.timestamp) || Date.now(),
         echo,
+        ...(!text && !attachments.length ? { unsupported: true } : {}),
       })
     }
   }
@@ -119,6 +126,13 @@ export function metaSendBody(recipientId: string, msg: { text?: string; attachme
 
 // ── Telegram (Bot API updates) ───────────────────────────────────────────────
 
+/** Updates about the chat itself: nothing the customer said. */
+const TELEGRAM_SERVICE = [
+  'pinned_message', 'message_auto_delete_timer_changed', 'migrate_to_chat_id', 'migrate_from_chat_id', 'connected_website', 'write_access_allowed',
+  'proximity_alert_triggered', 'boost_added', 'chat_background_set', 'users_shared', 'chat_shared', 'new_chat_title', 'new_chat_photo', 'delete_chat_photo',
+  'video_chat_scheduled', 'video_chat_started', 'video_chat_ended', 'video_chat_participants_invited', 'successful_payment', 'refunded_payment', 'giveaway_created', 'giveaway_completed',
+]
+
 /** Only private chats with a person (groups / channels / bots are ignored). */
 export function parseTelegramUpdate(update: unknown, botId: string): InboundMessage | null {
   const u = (update || {}) as Record<string, any>
@@ -128,20 +142,35 @@ export function parseTelegramUpdate(update: unknown, botId: string): InboundMess
   const attachments: InboundMessage['attachments'] = []
   if (Array.isArray(m.photo) && m.photo.length) {
     const biggest = [...m.photo].sort((a, b) => (Number(b.file_size) || 0) - (Number(a.file_size) || 0))[0]
-    attachments.push({ type: 'image', fileId: str(biggest.file_id), mime: 'image/jpeg' })
+    attachments.push({ type: 'image', fileId: str(biggest.file_id), mime: 'image/jpeg', size: Number(biggest.file_size) || undefined })
   }
-  if (m.document) attachments.push({ type: 'document', fileId: str(m.document.file_id), filename: str(m.document.file_name) || undefined, mime: str(m.document.mime_type) || undefined })
-  if (m.video) attachments.push({ type: 'video', fileId: str(m.video.file_id), mime: str(m.video.mime_type) || 'video/mp4' })
-  if (m.voice) attachments.push({ type: 'audio', fileId: str(m.voice.file_id), mime: str(m.voice.mime_type) || 'audio/ogg' })
-  if (m.audio) attachments.push({ type: 'audio', fileId: str(m.audio.file_id), mime: str(m.audio.mime_type) || 'audio/mpeg' })
+  const add = (type: InboundMessage['type'], f: Record<string, unknown> | undefined, mime: string) => {
+    if (f && type !== 'text') attachments.push({ type, fileId: str(f.file_id), filename: str(f.file_name) || undefined, mime: str(f.mime_type) || mime || undefined, size: Number(f.file_size) || undefined })
+  }
+  // A GIF comes with both fields, `animation` and `document`.
+  if (m.animation) add('video', m.animation, 'video/mp4')
+  else add('document', m.document, '')
+  add('video', m.video, 'video/mp4')
+  add('video', m.video_note, 'video/mp4')
+  add('audio', m.voice, 'audio/ogg')
+  add('audio', m.audio, 'audio/mpeg')
   if (m.sticker) attachments.push({ type: 'sticker', fileId: str(m.sticker.file_id), mime: 'image/webp' })
   const name = [str(m.from?.first_name), str(m.from?.last_name)].filter(Boolean).join(' ') || null
   // A contact card the person shared about THEMSELVES links the chat to their phone.
   const shared = m.contact && String(m.contact.user_id || '') === String(m.from?.id || '') ? str(m.contact.phone_number).replace(/\D/g, '') : ''
   let text = str(m.text) || str(m.caption)
-  if (!text && m.location) text = `https://maps.google.com/?q=${Number(m.location.latitude)},${Number(m.location.longitude)}`
+  let unsupported = false
+  const map = m.location ? `https://maps.google.com/?q=${Number(m.location.latitude)},${Number(m.location.longitude)}` : ''
+  if (!text && m.venue) text = [str(m.venue.title), str(m.venue.address), map].filter(Boolean).join('\n')
+  if (!text && map) text = map
   if (!text && shared) text = `+${shared}`
-  if (!text && !attachments.length) return null
+  // Someone else's card: text for the team, never the sender's own phone.
+  if (!text && m.contact) text = [[str(m.contact.first_name), str(m.contact.last_name)].filter(Boolean).join(' '), str(m.contact.phone_number) ? `+${str(m.contact.phone_number).replace(/\D/g, '')}` : ''].filter(Boolean).join(' ')
+  if (!text && m.dice) text = str(m.dice.emoji)
+  if (!text && !attachments.length) {
+    if (TELEGRAM_SERVICE.some(k => m[k] !== undefined)) return null
+    unsupported = true
+  }
   return {
     accountExternalId: botId,
     senderId: str(m.chat.id),
@@ -153,6 +182,7 @@ export function parseTelegramUpdate(update: unknown, botId: string): InboundMess
     name,
     username: str(m.from?.username) || null,
     sharedPhone: shared || null,
+    ...(unsupported ? { unsupported } : {}),
   }
 }
 
@@ -371,9 +401,12 @@ export function storedType(t: InboundMessage['type']): string {
   return t === 'sticker' ? 'sticker' : t
 }
 
+/** messages.content: the text, else a placeholder the inbox translates. */
+export const contentOf = (m: Pick<InboundMessage, 'text' | 'type'>): string => m.text || (m.type === 'text' ? UNSUPPORTED : `[${m.type}]`)
+
 /** Preview text used for notifications and the conversation list. */
 export function previewOf(m: Pick<InboundMessage, 'text' | 'type'>): string {
-  return m.text ? m.text.slice(0, 200) : `[${m.type}]`
+  return contentOf(m).slice(0, 200)
 }
 
 /** Which channel an inbound SMS/email/Telegram webhook belongs to. */

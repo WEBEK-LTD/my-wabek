@@ -1,6 +1,8 @@
 // Warranties & maintenance — calendar-date logic (pure, browser-safe).
 // Dates are plain "YYYY-MM-DD" strings (Postgres `date`), never instants.
 
+import { isFinalFailure } from '../message-logs/reasons'
+
 const ISO = /^(\d{4})-(\d{2})-(\d{2})$/
 
 export function isIsoDate(v: unknown): v is string {
@@ -84,6 +86,28 @@ export function maintenanceReminderDue(p: { is_active?: boolean | null; next_due
 /** Next due date after a visit on `doneOn`: one interval after the visit. */
 export function nextDueAfterDone(doneOn: string, intervalMonths: number): string {
   return addMonths(doneOn, intervalMonths)
+}
+
+/** Reminders reach customers between 9:00 and 20:00 on the account's clock. */
+export function reminderHours(tz?: string | null, now: Date = new Date()): boolean {
+  let hour = now.getUTCHours()
+  try { hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: tz || 'UTC', hour: 'numeric', hourCycle: 'h23' }).format(now)) } catch { /* unknown zone: UTC */ }
+  return hour >= 9 && hour < 20
+}
+
+const RETRY_EVERY = 3600_000
+const RETRY_FOR = 3 * 86_400_000
+
+export interface ReminderResult { reminder_error: string | null; reminder_failed_at: string | null; reminder_retry_at: string | null }
+/** Nothing went wrong (yet): sent, or a new date. */
+export const NO_FAILURE: ReminderResult = { reminder_error: null, reminder_failed_at: null, reminder_retry_at: null }
+
+/** What to store after a failed try: again every hour for three days, unless that cannot help. */
+export function reminderFailed(error: string | null | undefined, failedAt: string | null | undefined, now: Date): ReminderResult {
+  const reason = error || 'send_failed'
+  const first = failedAt || now.toISOString()
+  const again = !isFinalFailure(reason) && now.getTime() - Date.parse(first) < RETRY_FOR
+  return { reminder_error: reason.slice(0, 300), reminder_failed_at: first, reminder_retry_at: again ? new Date(now.getTime() + RETRY_EVERY).toISOString() : null }
 }
 
 /** Fill {{name}} {{product}} {{date}} placeholders of a reminder text. */

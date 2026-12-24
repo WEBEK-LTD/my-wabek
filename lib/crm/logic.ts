@@ -19,16 +19,26 @@ export type FieldError = { field: string; code: 'required' | 'invalid' | 'too_lo
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID_RE.test(v)
 
-/** Amount ≥ 0 with at most 2 decimals. Accepts numbers and numeric strings ("1,250.5" → 1250.5). */
+/**
+ * Amount ≥ 0 with at most 2 decimals. Accepts numbers and amounts as people type them: "1,250.5", "1.250,50",
+ * "1250,50", "1 250,5", "١٬٢٥٠٫٥". A single comma before exactly three digits separates thousands
+ * ("1,250" → 1250); a single dot there ("1.250") is refused, because it can mean both.
+ * The app follows the same rules (mobile/src/lib/deals.ts parseAmount).
+ */
 export function parseMoney(v: unknown): number | null {
   if (typeof v === 'number') {
     if (!Number.isFinite(v) || v < 0 || v > MAX_DEAL_VALUE) return null
     return Math.round(v * 100) / 100
   }
   if (typeof v !== 'string') return null
-  const s = v.trim().replace(/[\s,]/g, '')
-  if (!/^\d{1,12}(\.\d{1,2})?$/.test(s)) return null
-  const n = Number(s)
+  const s = v.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, d => String(d.charCodeAt(0) & 15)) // Arabic, Persian digits
+    .replace(/[\u066C\u060C]/g, ',').replace(/\u066B/g, '.').replace(/\s/g, '')
+  const at = Math.max(s.lastIndexOf(','), s.lastIndexOf('.'))
+  // The last separator starts the decimals, unless it is used twice or is the comma of "1,250".
+  const whole = at < 0 || s.indexOf(s[at]) < at || /^[1-9]\d{0,2},\d{3}$/.test(s)
+  const int = whole ? s : s.slice(0, at), dec = whole ? '' : s.slice(at + 1)
+  if (!/^(\d+|\d{1,3}(,\d{2,3})*,\d{3}|\d{1,3}(\.\d{3})+)$/.test(int) || !/^\d{0,2}$/.test(dec)) return null
+  const n = Number(`${int.replace(/[,.]/g, '')}.${dec}`)
   return n <= MAX_DEAL_VALUE ? n : null
 }
 
@@ -202,47 +212,37 @@ export function effectiveProbability(deal: Pick<CrmDeal, 'probability' | 'status
   return stage?.probability ?? 0
 }
 
-export interface StageTotal { count: number; value: number; weighted: number }
+/** Deals of one stage in one currency. Amounts of different currencies are never added together. */
+export interface DealSum { stage_id: string; currency: string; count: number; value: number; weighted: number }
 
-/**
- * Per stage: number of deals, total value and probability-weighted value.
- * Amounts are summed per currency first; `currency` picks which one is
- * reported (deals in other currencies are counted, not summed, so totals never
- * mix currencies). Returns totals keyed by stage id.
- */
-export function stageTotals(
-  deals: Pick<CrmDeal, 'stage_id' | 'value' | 'currency' | 'probability' | 'status'>[],
-  stages: Pick<CrmStage, 'id' | 'probability'>[],
-  currency: string,
-): Record<string, StageTotal & { otherCurrencies: number }> {
-  const byId = new Map(stages.map(s => [s.id, s]))
-  const out: Record<string, StageTotal & { otherCurrencies: number }> = {}
-  for (const s of stages) out[s.id] = { count: 0, value: 0, weighted: 0, otherCurrencies: 0 }
-  for (const d of deals) {
-    const t = out[d.stage_id]
-    if (!t) continue
-    t.count++
-    if (d.currency !== currency) { t.otherCurrencies++; continue }
-    const v = Number(d.value) || 0
-    t.value = round2(t.value + v)
-    t.weighted = round2(t.weighted + v * effectiveProbability(d, byId.get(d.stage_id)) / 100)
+type SumDeal = Pick<CrmDeal, 'stage_id' | 'value' | 'currency' | 'probability' | 'status'>
+
+/** `sums` with one deal more (`by` 1) or less (`by` -1). */
+export function countDeal(sums: DealSum[], d: SumDeal, stages: Pick<CrmStage, 'id' | 'probability'>[], by: 1 | -1 = 1): DealSum[] {
+  const v = (Number(d.value) || 0) * by
+  const w = v * effectiveProbability(d, stages.find(s => s.id === d.stage_id)) / 100
+  const at = sums.findIndex(s => s.stage_id === d.stage_id && s.currency === d.currency)
+  const was = sums[at] || { stage_id: d.stage_id, currency: d.currency, count: 0, value: 0, weighted: 0 }
+  const now = { ...was, count: was.count + by, value: round2(was.value + v), weighted: round2(was.weighted + w) }
+  const out = at < 0 ? [...sums, now] : sums.map((s, i) => (i === at ? now : s))
+  return out.filter(s => s.count > 0)
+}
+
+/** Number, value and probability-weighted value of deals, per stage and currency. */
+export function dealSums(deals: SumDeal[], stages: Pick<CrmStage, 'id' | 'probability'>[]): DealSum[] {
+  return deals.reduce<DealSum[]>((sums, d) => countDeal(sums, d, stages), [])
+}
+
+export interface CurrencyTotal { currency: string; count: number; value: number; weighted: number }
+
+/** One total per currency: `main` first when it is there, then the currency most deals use. */
+export function currencyTotals(sums: DealSum[], main: string): CurrencyTotal[] {
+  const by = new Map<string, CurrencyTotal>()
+  for (const s of sums) {
+    const t = by.get(s.currency) || { currency: s.currency, count: 0, value: 0, weighted: 0 }
+    by.set(s.currency, { ...t, count: t.count + s.count, value: round2(t.value + s.value), weighted: round2(t.weighted + s.weighted) })
   }
-  return out
-}
-
-/** Sum of a list of deals in one currency (others ignored). */
-export function sumDeals(deals: Pick<CrmDeal, 'value' | 'currency'>[], currency: string): number {
-  return round2(deals.reduce((s, d) => s + (d.currency === currency ? Number(d.value) || 0 : 0), 0))
-}
-
-/** The currency most deals use (ties → `fallback`). */
-export function dominantCurrency(deals: Pick<CrmDeal, 'currency'>[], fallback: string): string {
-  const counts = new Map<string, number>()
-  for (const d of deals) counts.set(d.currency, (counts.get(d.currency) || 0) + 1)
-  let best = fallback
-  let n = counts.get(fallback) || 0
-  counts.forEach((c, k) => { if (c > n) { best = k; n = c } })
-  return best
+  return Array.from(by.values()).sort((a, b) => Number(b.currency === main) - Number(a.currency === main) || b.count - a.count || a.currency.localeCompare(b.currency))
 }
 
 export const round2 = (n: number) => Math.round(n * 100) / 100

@@ -58,6 +58,8 @@ test('graph validation: errors', () => {
   assert.ok(loop.errors.some(e => e.code === 'loop_without_wait'))
   const loopWithWait = validateGraph({ nodes: [N('t', 'trigger.manual'), N('a', 'act.add_tag', { tag: 'x' }), N('w', 'wait.duration')], edges: [E('t', 'a'), E('a', 'w'), E('w', 'a')] })
   assert.ok(!loopWithWait.errors.some(e => e.code === 'loop_without_wait'))
+  const loopInWindow = validateGraph({ nodes: [N('t', 'trigger.manual'), N('a', 'act.add_tag', { tag: 'x' }), N('w', 'wait.window')], edges: [E('t', 'a'), E('a', 'w'), E('w', 'a')] })
+  assert.ok(loopInWindow.errors.some(e => e.code === 'loop_without_wait'))
   const bad = validateGraph({ nodes: [N('t', 'trigger.manual'), N('m', 'act.wa_text', { text: '' }), N('x', 'cond.field')], edges: [E('t', 'm'), E('m', 'x', 'yes')] })
   assert.ok(bad.errors.some(e => e.code === 'text_required' && e.nodeId === 'm'))
   assert.ok(bad.errors.some(e => e.code === 'bad_handle'))
@@ -159,7 +161,8 @@ test('field / reply comparisons', () => {
   assert.equal(compareField(null, 'gt', '1'), false)
   assert.equal(replyMatches('نعم أكيد', 'any_keyword', 'yes,نعم'), true)
   assert.equal(replyMatches('٣', 'is_number', ''), true)
-  assert.equal(replyMatches('', 'any_reply', ''), false)
+  assert.equal(replyMatches('', 'any_reply', ''), true) // a photo
+  assert.equal(replyMatches(undefined, 'any_reply', ''), false)
 })
 
 test('time window: next opening in the contact time zone', () => {
@@ -188,4 +191,72 @@ test('registry: other areas can register node types', () => {
   assert.deepEqual(r.errors, [])
   assert.ok(r.warnings.some(w => w.code === 'adapter'))
   assert.throws(() => registerNodeType({ type: 'Bad Type', kind: 'action', group: 'crm', outputs: () => [], defaults: () => ({}), validate: () => [] }))
+})
+
+const reminder: JGraph = {
+  nodes: [
+    N('t', 'trigger.manual'), N('w', 'wait.event', { event: 'order_paid', timeout_amount: 1, timeout_unit: 'hours' }),
+    N('thanks', 'act.wa_text', { text: 'Thanks' }), N('remind', 'act.wa_text', { text: 'Please pay' }),
+  ],
+  edges: [E('t', 'w'), E('w', 'thanks', 'event'), E('w', 'remind', 'timeout')],
+}
+
+test('an order paid just before the time is up takes the "happened" path', async () => {
+  for (const [paid, text] of [[true, 'Thanks'], [false, 'Please pay']] as const) {
+    const clock = { t: Date.UTC(2026, 0, 5, 9) }, sent: Array<{ type: string; text?: unknown }> = []
+    const e = env(reminder, clock, { eventSince: async () => paid }, sent)
+    const r = await advance(e, newEnrolmentState(reminder), { kind: 'start' })
+    clock.t += 3_600_000
+    await advance(e, r.state, { kind: 'tick' })
+    assert.deepEqual(sent.map(s => s.text), [text])
+  }
+})
+
+test('when it cannot be looked up whether the event happened, nobody is sent down "timed out"', async () => {
+  const clock = { t: Date.UTC(2026, 0, 5, 9) }, sent: Array<{ type: string; text?: unknown }> = []
+  const e = env(reminder, clock, { eventSince: async () => { throw new Error('db') } }, sent)
+  const r = await advance(e, newEnrolmentState(reminder), { kind: 'start' })
+  clock.t += 3_600_000
+  await assert.rejects(advance(e, r.state, { kind: 'tick' }))
+  assert.equal(sent.length, 0)
+})
+
+test('held up by a pause: messages wait for the journey\'s time window', async () => {
+  const g: JGraph = {
+    nodes: [N('t', 'trigger.manual'), N('win', 'wait.window', { days: [0, 1, 2, 3, 4, 5, 6], start: '10:00', end: '18:00' }), N('w', 'wait.duration', { amount: 1, unit: 'hours' }), N('m', 'act.wa_text', { text: 'Hello' })],
+    edges: [E('t', 'win'), E('win', 'w'), E('w', 'm')],
+  }
+  const clock = { t: Date.UTC(2026, 0, 5, 9) }, sent: Array<{ type: string; text?: unknown }> = [] // 12:00 in Riyadh
+  const e = env(g, clock, {}, sent)
+  const r = await advance(e, newEnrolmentState(g), { kind: 'start' })
+  clock.t = Date.UTC(2026, 0, 5, 23) // 02:00 in Riyadh
+  const night = await advance({ ...e, heldUp: true }, r.state, { kind: 'tick' })
+  assert.equal(sent.length, 0)
+  assert.equal(night.state.waitUntil, Date.UTC(2026, 0, 6, 7))
+  clock.t = night.state.waitUntil!
+  await advance(e, night.state, { kind: 'tick' })
+  assert.deepEqual(sent.map(s => s.text), ['Hello'])
+})
+
+test('a loop through a time window goes round once per opening', async () => {
+  const g: JGraph = {
+    nodes: [N('t', 'trigger.manual'), N('win', 'wait.window', { days: [0, 1, 2, 3, 4, 5, 6], start: '10:00', end: '18:00' }), N('m', 'act.wa_text', { text: 'Hello' })],
+    edges: [E('t', 'win'), E('win', 'm'), E('m', 'win')],
+  }
+  const clock = { t: Date.UTC(2026, 0, 5, 9) }, sent: Array<{ type: string; text?: unknown }> = [] // 12:00 in Riyadh
+  const e = env(g, clock, {}, sent)
+  const r = await advance(e, newEnrolmentState(g), { kind: 'start' })
+  assert.deepEqual([sent.length, r.endedAt, r.state.waitUntil], [1, null, Date.UTC(2026, 0, 6, 7)])
+  clock.t = r.state.waitUntil!
+  await advance(e, r.state, { kind: 'tick' })
+  assert.equal(sent.length, 2)
+})
+
+test('a step that is put off again for the same reason is in the history once', async () => {
+  const g: JGraph = { nodes: [N('t', 'trigger.manual'), N('m', 'act.wa_text', { text: 'Hello' })], edges: [E('t', 'm')] }
+  const clock = { t: Date.UTC(2026, 0, 5, 9) }
+  const e = env(g, clock, { action: async () => ({ status: 'deferred', until: clock.t + 600_000, reason: 'number_offline' }) })
+  let r = await advance(e, newEnrolmentState(g), { kind: 'start' })
+  assert.deepEqual(r.trace.filter(x => x.kind === 'deferred').length, 1)
+  for (let i = 0; i < 3; i++) { clock.t = r.state.waitUntil!; r = await advance(e, r.state, { kind: 'tick' }); assert.deepEqual(r.trace, []) }
 })

@@ -130,7 +130,7 @@ function CardModal({ open, onClose, card, data, onSaved }: { open: boolean; onCl
             <Input dir="ltr" className="font-mono" value={f.slug} placeholder="sara-sales" maxLength={60} startAdornment={<span className="text-xs text-muted">/card/</span>}
               onChange={e => set('slug', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))} />
           </Field>
-          <Field label={t('f_color')}>
+          <Field label={t('f_color')} error={err.theme_color}>
             <div className="flex items-center gap-2">
               <input type="color" aria-label={t('f_color')} value={f.theme_color} onChange={e => set('theme_color', e.target.value)} className="h-11 w-14 cursor-pointer rounded-lg border border-line bg-surface" />
               <Input dir="ltr" className="font-mono" value={f.theme_color} maxLength={7} onChange={e => set('theme_color', e.target.value)} />
@@ -185,8 +185,11 @@ function CardTile({ c, canEdit, canDelete, onEdit, onQr, onDelete }: { c: CardRo
         <h3 className="truncate text-base font-semibold text-ink"><bdi>{c.full_name}</bdi></h3>
         <p className="truncate text-sm text-muted"><bdi>{[c.job_title, c.branch_label].filter(Boolean).join(' · ') || '—'}</bdi></p>
       </div>
+      {!c.wa_code && !c.whatsapp && (
+        <p className="mx-5 mt-3 rounded-lg bg-warning-bg px-3 py-2 text-xs text-warning">{t('no_number')} <a href="/dashboard/numbers" className="font-medium underline">{t('connect_number')}</a></p>
+      )}
       <dl className="mt-4 grid grid-cols-4 gap-1 border-y border-line-soft bg-surface-2 px-3 py-3 text-center">
-        {([['views', s?.views], ['tile_saves', s?.saves], ['tile_wa', s?.whatsapp], ['tile_leads', s?.leads]] as const).map(([k, v]) => (
+        {([['views', s?.views], ['tile_saves', s?.saves], ['tile_wa', s?.whatsapp], ['tile_leads', s?.leads_period]] as const).map(([k, v]) => (
           <div key={k} className="min-w-0">
             <dt className="truncate text-[11px] text-muted" title={k === 'tile_leads' ? t('leads_hint') : undefined}>{t(k)}</dt>
             <dd className="text-base font-semibold tabular-nums text-ink">{fmtNumber(v ?? 0)}</dd>

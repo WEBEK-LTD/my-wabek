@@ -93,6 +93,7 @@ test('record scope is "all" for everyone while governance is not configured', as
 test('without governance tables: API keys, sign-in guard and 2FA mode are unchanged', async () => {
   const o = user()
   const m = user({ sub_account_of: o.id })
+  tables.team_members.push({ id: randomUUID(), owner_id: o.id, user_id: m.id, status: 'active', role: 'agent', permissions: null })
   const key = 'wbk_' + 'b'.repeat(64)
   tables.api_keys.push({ id: randomUUID(), user_id: o.id, key_hash: createHash('sha256').update(key).digest('hex'), is_active: true, permissions: null, created_by: o.id })
   const a = await apiKeys.authenticateApiKey(req(null, '192.0.2.1', { 'x-api-key': key }))

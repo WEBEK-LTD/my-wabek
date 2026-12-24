@@ -30,9 +30,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const ai = new Map(((aiRes.data || []) as { instance_id: string; is_enabled: boolean }[]).map(r => [r.instance_id, r.is_enabled === true]))
       const agent = new Map(((agentRes.data || []) as { instance_id: string; enabled: boolean }[]).map(r => [r.instance_id, r.enabled === true]))
       const has = (k: string) => !plan || (plan as Record<string, unknown>)[k] === true
+      const numbers = new Set((instRes.data || []).map(i => i.id as string))
+      // A number that was deleted since is no choice any more.
+      const settingsOf = (raw: unknown) => { const v = normalizeBotSettings(raw); return v.config_instance_id && !instRes.error && !numbers.has(v.config_instance_id) ? { ...v, config_instance_id: null } : v }
       return res.status(200).json({
         accounts: ((accRes.data || []) as { id: string; channel: string; name: string; status: string; bot_settings: unknown }[])
-          .map(a => ({ id: a.id, channel: a.channel, name: a.name, status: a.status, settings: normalizeBotSettings(a.bot_settings) })),
+          .map(a => ({ id: a.id, channel: a.channel, name: a.name, status: a.status, settings: settingsOf(a.bot_settings) })),
         numbers: ((instRes.data || []) as { id: string; display_name: string | null; phone_number: string | null }[])
           .map(i => ({ id: i.id, name: i.display_name || i.phone_number || i.id.slice(0, 8), ai_enabled: ai.get(i.id) === true, agent_enabled: agent.get(i.id) === true })),
         plan: { chatbot: has('allow_chatbot'), ai: has('allow_ai'), ai_agent: has('allow_ai_agent'), automation: has('allow_crm'), ai_insights: has('allow_ai') },
@@ -44,7 +47,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const settings = normalizeBotSettings(b.settings)
     if (settings.config_instance_id) {
       const { data: inst } = await db.from('whatsapp_instances').select('id').eq('id', settings.config_instance_id).eq('user_id', ownerId).maybeSingle()
-      if (!inst) return res.status(400).json({ error: 'Unknown WhatsApp number', code: 'invalid_number' })
+      // Without an AI option nobody uses the number: a deleted one is forgotten.
+      if (!inst && (settings.ai_reply || settings.ai_agent)) return res.status(400).json({ error: 'Unknown WhatsApp number', code: 'invalid_number' })
+      if (!inst) settings.config_instance_id = null
     }
     if ((settings.ai_reply || settings.ai_agent) && !settings.config_instance_id) return res.status(400).json({ error: 'Choose the WhatsApp number whose AI settings this channel uses', code: 'number_required' })
     const { data, error } = await db.from('channel_accounts').update({ bot_settings: settings, updated_at: new Date().toISOString() })

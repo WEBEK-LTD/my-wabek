@@ -16,10 +16,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const id = String(req.query.id || '')
     if (!/^[0-9a-f-]{36}$/i.test(id)) return res.status(404).json({ error: 'Not found', code: 'not_found' })
-    const { data: s } = await db.from('integration_shipments').select('*').eq('id', id).eq('user_id', user.userId).maybeSingle()
+    const { data: s, error: failed } = await db.from('integration_shipments').select('*').eq('id', id).eq('user_id', user.userId).maybeSingle()
+    if (failed) throw failed
     if (!s) return res.status(404).json({ error: 'Not found', code: 'not_found' })
     if (req.method === 'DELETE') {
-      await db.from('integration_shipments').delete().eq('id', s.id)
+      const { error } = await db.from('integration_shipments').delete().eq('id', s.id)
+      if (error) throw error
       return res.status(200).json({ ok: true })
     }
     if (req.method === 'PATCH') {

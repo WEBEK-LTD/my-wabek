@@ -7,7 +7,7 @@ import {
   ChevronUpIcon, ChevronDownIcon, DocumentDuplicateIcon, FaceSmileIcon, XMarkIcon, SparklesIcon,
   BookOpenIcon, VariableIcon,
 } from '@heroicons/react/24/outline'
-import { Badge, Button, Card, Field, Select, Textarea, cn } from '@/components/ui'
+import { Button, Card, Field, Select, Textarea, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/message-composer'
 import { friendlyError } from './shared'
@@ -34,7 +34,7 @@ export const BLOCK_TYPES: Array<{ type: string; labelKey: Key; icon: React.Eleme
 // Emoji are message content here (inserted into the text), not UI icons.
 const EMOJIS = ['😀','😊','👋','💪','🎯','⭐','💡','📢','🛒','📦','✨','🤝','💼','🔥','❤️','✅','⚡','💬','📱','🚀','💰','🙏','🎉','👍','💎','🌟','🎁','🛍️','📝','📊','⚠️','🔔','💯','🏆','🎊']
 
-export const VARIABLES = ['{{name}}', '{{phone}}', '{{email}}', '{{company}}', '{{amount}}', '{{date}}', '{{link}}']
+const VARIABLES = ['{{name}}', '{{phone}}']
 
 const uid = () => `${Date.now()}${Math.random().toString(36).slice(2, 7)}`
 
@@ -285,7 +285,7 @@ export function AIGenerator({ onGenerate }: { onGenerate: (blocks: Block[]) => v
           <SparklesIcon className="h-[18px] w-[18px]" aria-hidden="true" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-2 font-semibold text-ink">{t('ai_title')} <Badge tone="violet" size="sm">Claude</Badge></span>
+          <span className="flex items-center gap-2 font-semibold text-ink">{t('ai_title')}</span>
           <span className="block text-xs text-muted">{t('ai_sub')}</span>
         </span>
         <ChevronDownIcon className={cn('h-5 w-5 text-muted transition-transform', open && 'rotate-180')} aria-hidden="true" />

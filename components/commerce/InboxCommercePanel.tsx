@@ -9,6 +9,7 @@ import toast from 'react-hot-toast'
 import { PaperAirplaneIcon, PlusIcon, ShoppingBagIcon, TagIcon, ArrowPathRoundedSquareIcon, BellAlertIcon, TrashIcon } from '@heroicons/react/24/outline'
 import { Badge, Button, Modal, Skeleton } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
+import { canUseWhatsApp } from '@/lib/channels/phone-display'
 import { userCan } from '@/lib/team-permissions'
 import { usePermissions } from '@/components/layout/usePermissions'
 import messages from '@/locales/dashboard/commerce/misc'
@@ -26,7 +27,13 @@ interface CustomerData {
   price_list?: { name: string } | null
 }
 
-export function InboxCommercePanel({ contactId, phone, name, instanceId, readOnly }: { contactId?: string | null; phone?: string | null; name?: string | null; instanceId?: string | null; readOnly?: boolean }) {
+export function InboxCommercePanel({ contactId, phone, name, instanceId, sendFrom, onSent, readOnly }: {
+  contactId?: string | null; phone?: string | null; name?: string | null; instanceId?: string | null; readOnly?: boolean
+  /** Number the products go out from; null: this conversation has none that can send. */
+  sendFrom?: string | null
+  /** Where the products were filed (POST /api/commerce/send-product). */
+  onSent?: (r: { conversation_id?: string | null }) => void
+}) {
   const { t, fmtNumber, fmtDate } = useT(messages)
   const money = useMoney()
   const { me } = usePermissions()
@@ -34,7 +41,7 @@ export function InboxCommercePanel({ contactId, phone, name, instanceId, readOnl
   const canEdit = !readOnly && userCan(me, 'commerce', 'edit')
   const [newOpen, setNewOpen] = useState(false)
   const [sendOpen, setSendOpen] = useState(false)
-  const digits = String(phone || '').replace(/\D/g, '')
+  const digits = canUseWhatsApp(phone) ? String(phone).replace(/\D/g, '') : ''
   const { data, isLoading } = useQuery<CustomerData>(['commerce-customer', contactId, digits], () =>
     axios.get('/api/commerce/customer', { params: contactId ? { contact_id: contactId } : { phone: digits } }).then(r => r.data), { enabled: allowed && (!!contactId || digits.length >= 7), retry: false, staleTime: 30_000 })
   if (!allowed || (!isLoading && !data?.enabled)) return null
@@ -44,14 +51,15 @@ export function InboxCommercePanel({ contactId, phone, name, instanceId, readOnl
     <section className="flex flex-col gap-3 border-b border-line-soft px-5 py-4">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-[11.5px] font-semibold uppercase tracking-wide text-muted">{t('ip_title')}</h3>
-        {(data?.orders?.length || 0) > 0 && <Link href={`/dashboard/commerce/orders?q=${digits}`} className="text-xs text-link hover:text-link-hover">{t('ip_all')}</Link>}
+        {(data?.orders?.length || 0) > 0 && <Link href={`/dashboard/commerce/orders?${contactId ? `contact_id=${contactId}` : `q=${digits}`}`} className="text-xs text-link hover:text-link-hover">{t('ip_all')}</Link>}
       </div>
       {isLoading ? <Skeleton lines={2} /> : (
         <>
           {canEdit && (
             <div className="grid grid-cols-2 gap-2">
               <Button size="sm" icon={PlusIcon} onClick={() => setNewOpen(true)}>{t('ip_new')}</Button>
-              <Button size="sm" variant="secondary" icon={PaperAirplaneIcon} onClick={() => setSendOpen(true)}>{t('ip_send_products')}</Button>
+              <Button size="sm" variant="secondary" icon={PaperAirplaneIcon} disabled={sendFrom === null || (!isLoading && !digits)} onClick={() => setSendOpen(true)}>{t('ip_send_products')}</Button>
+              {!digits && <p className="col-span-2 text-xs text-muted">{t('ip_no_whatsapp')}</p>}
             </div>
           )}
           {(data?.orders || []).length === 0 ? <p className="text-sm text-muted">{t('ip_none')}</p> : (
@@ -75,12 +83,12 @@ export function InboxCommercePanel({ contactId, phone, name, instanceId, readOnl
         </>
       )}
       {canEdit && <OrderFormModal open={newOpen} onClose={() => setNewOpen(false)} initial={{ phone: digits, name: name || '', contactId: contactId || null, instanceId: instanceId || null }} />}
-      {canEdit && <SendProductsModal open={sendOpen} onClose={() => setSendOpen(false)} to={digits} contactId={contactId || null} instanceId={instanceId || null} />}
+      {canEdit && <SendProductsModal open={sendOpen} onClose={() => setSendOpen(false)} to={digits} contactId={contactId || null} instanceId={sendFrom || null} onSent={onSent} />}
     </section>
   )
 }
 
-export function SendProductsModal({ open, onClose, to, contactId, instanceId }: { open: boolean; onClose: () => void; to: string; contactId: string | null; instanceId: string | null }) {
+export function SendProductsModal({ open, onClose, to, contactId, instanceId, onSent }: { open: boolean; onClose: () => void; to: string; contactId: string | null; instanceId: string | null; onSent?: (r: { conversation_id?: string | null }) => void }) {
   const { t, fmtNumber } = useT(productsMsg)
   const { t: tc } = useT(common)
   const money = useMoney()
@@ -91,7 +99,7 @@ export function SendProductsModal({ open, onClose, to, contactId, instanceId }: 
   })
   return (
     <Modal open={open} onClose={onClose} icon={PaperAirplaneIcon} title={t('send_title')} description={t('send_desc')}
-      footer={<><span className="me-auto text-xs text-muted">{t('send_selected', { n: fmtNumber(picked.length) })}</span><Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button><Button icon={PaperAirplaneIcon} loading={send.isLoading} disabled={!picked.length} onClick={() => send.mutate()}>{t('send_btn')}</Button></>}>
+      footer={<><span className="me-auto text-xs text-muted">{t('send_selected', { n: fmtNumber(picked.length) })}</span><Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button><Button icon={PaperAirplaneIcon} loading={send.isLoading} disabled={!picked.length} onClick={() => send.mutate(undefined, { onSuccess: onSent })}>{t('send_btn')}</Button></>}>
       <div className="flex flex-col gap-3">
         <ProductPicker onPick={p => setPicked(xs => (xs.length >= 30 || xs.some(x => x.id === p.id) ? xs : [...xs, p]))} exclude={picked.map(p => p.id)} autoFocus />
         {picked.length === 0 ? <p className="rounded-card border border-dashed border-line px-4 py-6 text-center text-sm text-muted">{t('send_none')}</p> : (
@@ -99,7 +107,7 @@ export function SendProductsModal({ open, onClose, to, contactId, instanceId }: 
             {picked.map(p => (
               <li key={p.id} className="flex items-center gap-3 px-3 py-2">
                 <ProductThumb src={p.image_url} alt="" className="h-10 w-10" />
-                <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-ink">{p.name}</span><span className="tabular block text-xs text-muted">{money(p.price, p.currency)}</span></span>
+                <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-ink" dir="auto">{p.name}</span><span className="tabular block text-xs text-muted">{money(p.price, p.currency)}</span></span>
                 <Button size="icon-sm" variant="ghost" icon={TrashIcon} aria-label={tc('remove')} onClick={() => setPicked(xs => xs.filter(x => x.id !== p.id))} />
               </li>
             ))}

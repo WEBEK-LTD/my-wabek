@@ -152,10 +152,10 @@ A campaign's audience is your contacts with a valid email who did not opt out, a
 | Request | Body / query | Response |
 |---|---|---|
 | `GET /api/v1/email-marketing/suppressions` | `reason` (`unsubscribed`, `bounced`, `complained`, `manual`), `email`, `page`, `limit` | `{ suppressions: [{ email, reason, note, campaign_id, created_at }], pagination }` |
-| `POST /api/v1/email-marketing/suppressions` | `{ "emails": ["a@example.com"], "note": "CRM sync" }` (array or comma separated, up to 1,000) | `{ success, added, invalid }` |
+| `POST /api/v1/email-marketing/suppressions` | `{ "emails": ["a@example.com"], "note": "CRM sync" }` (array or comma separated, up to 1,000) | `{ success, added, already, invalid }` |
 | `DELETE /api/v1/email-marketing/suppressions?email=a@example.com` | | `{ success, removed }` — the address may receive campaigns again |
 
-An address that is already on the list keeps its first reason.
+An address that is already on the list keeps its first reason and is counted in `already`, not in `added`.
 
 ## Send one email
 

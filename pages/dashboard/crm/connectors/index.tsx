@@ -17,6 +17,7 @@ import { usePermissions } from '@/components/layout/usePermissions'
 import messages from '@/locales/dashboard/crm-integrations/connectors'
 import { CATEGORIES, CATEGORY_FEATURE, CATEGORY_MIN_PLAN, PROVIDERS, type ProviderDef } from '@/lib/integrations/registry'
 import type { ConnectorCategory } from '@/lib/integrations/types'
+import { TurnOnSync } from '@/components/crm-integrations/TurnOnSync'
 
 type Key = keyof typeof messages.en
 const TABS = ['all', 'store', 'shipping', 'accounting', 'crm', 'shipments'] as const
@@ -84,7 +85,7 @@ export default function ConnectorsPage() {
 
             {tab !== 'shipments' && CATEGORIES.filter(c => tab === 'all' || tab === c).map(cat => (
               <CategorySection key={cat} category={cat} gate={gate} loading={isLoading} byProvider={byProvider}
-                oauthReady={data?.oauth_ready || {}} canEdit={canEdit} onConnect={setConnecting} />
+                oauthReady={data?.oauth_ready || {}} canEdit={canEdit} onConnect={setConnecting} onChanged={() => refetch()} />
             ))}
 
             <TabPanel idPrefix="conn" id="shipments" active={tab}>
@@ -122,7 +123,7 @@ function UsageStrip({ gate, loading, t, fmtNumber }: { gate?: Gate; loading: boo
   )
 }
 
-function CategorySection({ category, gate, loading, byProvider, oauthReady, canEdit, onConnect }: {
+function CategorySection({ category, gate, loading, byProvider, oauthReady, canEdit, onConnect, onChanged }: {
   category: ConnectorCategory
   gate?: Gate
   loading: boolean
@@ -130,6 +131,7 @@ function CategorySection({ category, gate, loading, byProvider, oauthReady, canE
   oauthReady: Record<string, boolean>
   canEdit: boolean
   onConnect: (p: ProviderDef) => void
+  onChanged: () => void
 }) {
   const { t } = useT(messages)
   const Icon = CAT_ICON[category]
@@ -159,7 +161,7 @@ function CategorySection({ category, gate, loading, byProvider, oauthReady, canE
           <li key={p.id}>
             {loading ? <Skeleton className="h-[188px] w-full rounded-card" /> : (
               <ProviderCard provider={p} connections={byProvider.get(p.id) || []} allowed={allowed} full={full}
-                oauthReady={oauthReady[p.id] !== false} canEdit={canEdit} onConnect={() => onConnect(p)} />
+                oauthReady={oauthReady[p.id] !== false} canEdit={canEdit} onConnect={() => onConnect(p)} onChanged={onChanged} />
             )}
           </li>
         ))}
@@ -168,7 +170,7 @@ function CategorySection({ category, gate, loading, byProvider, oauthReady, canE
   )
 }
 
-function ProviderCard({ provider, connections, allowed, full, oauthReady, canEdit, onConnect }: {
+function ProviderCard({ provider, connections, allowed, full, oauthReady, canEdit, onConnect, onChanged }: {
   provider: ProviderDef
   connections: PublicConnection[]
   allowed: boolean
@@ -176,6 +178,7 @@ function ProviderCard({ provider, connections, allowed, full, oauthReady, canEdi
   oauthReady: boolean
   canEdit: boolean
   onConnect: () => void
+  onChanged: () => void
 }) {
   const { t } = useT(messages)
   const live = connections.filter(c => c.status !== 'disconnected')
@@ -190,6 +193,7 @@ function ProviderCard({ provider, connections, allowed, full, oauthReady, canEdi
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="font-semibold text-ink" dir="ltr">{provider.name}</h3>
             {main && <Badge size="sm" tone={statusTone} dot>{t(`status_${main.status}` as Key)}</Badge>}
+            {main?.import_only && <Badge size="sm" tone="neutral">{t('import_only_short')}</Badge>}
           </div>
           <p className="mt-0.5 text-xs text-muted">
             {main ? t('connected_as', { name: main.display_name || provider.name }) : provider.regions.length ? <span dir="ltr">{provider.regions.join(' · ')}</span> : t('global')}
@@ -208,6 +212,7 @@ function ProviderCard({ provider, connections, allowed, full, oauthReady, canEdi
         ) : (
           <Badge tone="neutral" icon={LockClosedIcon}>{t('locked_short')}</Badge>
         )}
+        {main?.import_only && allowed && canEdit && <TurnOnSync id={main.id} onDone={onChanged} />}
         {!main && allowed && full && <span className="text-xs text-muted">{t('limit_reached')}</span>}
         {!main && allowed && !full && provider.auth === 'oauth' && !oauthReady && <span className="text-xs text-muted">{t('coming_soon')}</span>}
         {main?.last_error && main.status === 'error' && <span className="flex items-center gap-1 text-xs text-danger"><ExclamationTriangleIcon className="h-4 w-4" aria-hidden="true" />{t('needs_attention_hint')}</span>}

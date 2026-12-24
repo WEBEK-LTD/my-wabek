@@ -2,11 +2,14 @@ import React, { useMemo, useState } from 'react'
 import { RefreshControl, ScrollView, Share, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient'
+import { router } from 'expo-router'
 import { useI18n } from '@/i18n'
 import { useApi, useErrorText } from '@/lib/useApi'
 import { C } from '@/lib/theme'
 import type { DashboardStats } from '@/lib/types'
-import { ErrorView, IconBtn, Loader, Ltr, Segmented, T } from '@/components/ui'
+import { Btn, ErrorView, IconBtn, Loader, Ltr, Segmented, T } from '@/components/ui'
+import { gateOf } from '@/lib/gate'
+import { Icon } from '@/components/Icon'
 import { PulseDot } from '@/components/Floating'
 import { AreaChart } from '@/components/AreaChart'
 import { TabBar, TAB_BAR_SPACE } from '@/components/TabBar'
@@ -17,7 +20,7 @@ export default function Analytics() {
   const { t, fmtNumber, fmtDate } = useI18n()
   const errText = useErrorText()
   const [period, setPeriod] = useState<Period>('7d')
-  const q = useApi<DashboardStats>('/api/dashboard/stats', { pollMs: 30000 })
+  const q = useApi<DashboardStats>('/api/dashboard/stats', { query: { range: period === '7d' ? 7 : 30, scope: 'analytics' }, pollMs: 30000 })
   const d = q.data
   const s = d?.stats
 
@@ -71,12 +74,14 @@ export default function Analytics() {
         <SafeAreaView edges={['top']} style={{ paddingHorizontal: 18, paddingTop: 10, gap: 14 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <T w="bold" size={26} color={C.onDeep} style={{ flex: 1 }} accessibilityRole="header">{t('analytics')}</T>
-            <IconBtn name="download" label={t('export')} tone="dark" size={42} onPress={exportReport} />
+            {d && !d.restricted ? <IconBtn name="download" label={t('export')} tone="dark" size={42} onPress={exportReport} /> : null}
           </View>
           <Segmented<Period> dark value={period} onChange={setPeriod} items={[{ key: '7d', label: t('period_7d') }, { key: '30d', label: t('period_30d') }]} />
         </SafeAreaView>
 
-        {q.loading && !d ? <Loader dark /> : q.error && !d ? <ErrorView dark message={errText(q.error)} onRetry={q.reload} /> : d && s ? (
+        {q.loading && !d ? <Loader dark /> : q.error && !d ? (
+          ['plan', 'forbidden'].includes(gateOf(q.error) || '') ? <Locked plan={gateOf(q.error) === 'plan'} /> : <ErrorView dark message={errText(q.error)} onRetry={q.reload} />
+        ) : d?.restricted ? <Locked /> : d && s ? (
           <View style={{ paddingHorizontal: 18, gap: 10, marginTop: 12 }}>
             <LinearGradient colors={['rgba(255,255,255,0.1)', 'rgba(255,255,255,0.03)']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ padding: 16, borderRadius: 24, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' }}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
@@ -158,6 +163,20 @@ export default function Analytics() {
         ) : null}
       </ScrollView>
       <TabBar active="analytics" dark />
+    </View>
+  )
+}
+
+/** No figures here: the plan or the member's role does not include them. */
+function Locked({ plan }: { plan?: boolean }) {
+  const { t } = useI18n()
+  const area = t('analytics')
+  return (
+    <View style={{ alignItems: 'center', gap: 12, paddingHorizontal: 30, paddingTop: 70 }}>
+      <View style={{ width: 64, height: 64, borderRadius: 22, backgroundColor: 'rgba(234,247,245,0.08)', alignItems: 'center', justifyContent: 'center' }}><Icon name="lock" size={28} color={C.green} /></View>
+      <T w="bold" size={18} color={C.onDeep} style={{ textAlign: 'center' }}>{t(plan ? 'gate_plan_title' : 'gate_forbidden_title')}</T>
+      <T size={14} color={C.onDeepMuted} style={{ textAlign: 'center' }}>{t(plan ? 'gate_plan_sub' : 'gate_forbidden_sub', { area })}</T>
+      {plan ? <Btn title={t('crm_see_plans')} variant="teal" size="md" onPress={() => router.push('/setup/plans')} /> : null}
     </View>
   )
 }

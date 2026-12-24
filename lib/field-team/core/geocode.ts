@@ -80,12 +80,14 @@ export function orderAddress(a: unknown): { lat: number | null; lng: number | nu
   return { lat: lat !== null && lng !== null ? lat : null, lng: lat !== null && lng !== null ? lng : null, address: text || null }
 }
 
-/** Address from a contact's custom fields (the configured key, else common names). */
+/** Contact fields that hold an address: the configured one, else common names. */
+export const addressKeys = (key: string | null): string[] => (key ? [key] : ['address', 'Address', 'adresse', 'adres', 'العنوان', 'street'])
+
+/** Address from a contact's custom fields. */
 export function addressFromFields(fields: unknown, key: string | null): string | null {
   if (!fields || typeof fields !== 'object') return null
   const f = fields as Record<string, unknown>
-  const keys = key ? [key] : ['address', 'Address', 'adresse', 'adres', 'العنوان', 'street']
-  for (const k of keys) {
+  for (const k of addressKeys(key)) {
     const v = f[k]
     const s = normalizeAddress(typeof v === 'string' ? v : (v && typeof v === 'object' ? Object.values(v as Record<string, unknown>).filter(x => typeof x === 'string').join(', ') : null))
     if (s) return s

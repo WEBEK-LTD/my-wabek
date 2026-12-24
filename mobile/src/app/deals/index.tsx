@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { FlatList, Pressable, RefreshControl, ScrollView, View } from 'react-native'
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
 import { useI18n, type Key } from '@/i18n'
 import { useApi } from '@/lib/useApi'
+import { usePaged } from '@/lib/paged'
 import { useMoney, sumByCurrency } from '@/lib/money'
 import { C } from '@/lib/theme'
 import { STATUS_TONE, bucketByStage, closeState, dateOnly, pickPipeline, weighted, type Deal, type DealStatus, type Pipeline, type Stage } from '@/lib/deals'
@@ -10,6 +11,7 @@ import { Avatar, Badge, Chips, Empty, Loader, Ltr, Screen, Segmented, T, TopBar 
 import { Icon } from '@/components/Icon'
 import { showOptions } from '@/components/Crm'
 import { GateView, PillButton, SearchBox, useDebounced } from '@/components/CrmKit'
+import { usePhone } from '@/lib/usePhone'
 
 type View_ = 'board' | 'list'
 type ListStatus = DealStatus | 'all'
@@ -27,14 +29,13 @@ export default function Deals() {
   const pipes = useApi<{ pipelines: Pipeline[] }>('/api/crm/pipelines')
   const pipeline = pickPipeline(pipes.data?.pipelines || [], pipelineId)
   const stages = useMemo(() => pipeline?.stages || [], [pipeline])
-  const deals = useApi<{ deals: Deal[]; total: number }>(pipeline ? '/api/crm/deals' : null, {
-    query: view === 'board'
-      ? { pipeline_id: pipeline?.id, status: 'open', limit: 500 }
-      : { pipeline_id: pipeline?.id, status, q, sort: 'updated_at', order: 'desc', limit: 200 },
-    pollMs: 60000,
-  })
+  // The board holds the first 500 open deals (as on the web), the list goes on page by page.
+  const board = useApi<{ deals: Deal[]; total: number }>(pipeline && view === 'board' ? '/api/crm/deals' : null, { query: { pipeline_id: pipeline?.id, status: 'open', limit: 500 }, pollMs: 60000 })
+  const paged = usePaged<{ deals: Deal[]; total: number }, Deal>(pipeline && view === 'list' ? '/api/crm/deals' : null, { pipeline_id: pipeline?.id, status, q, sort: 'updated_at', order: 'desc' },
+    { pick: r => r.deals, style: 'offset', size: 50, pollMs: 60000 })
+  const deals = view === 'board' ? board : paged
 
-  const columns = useMemo(() => bucketByStage(view === 'board' ? deals.data?.deals || [] : [], stages), [deals.data, stages, view])
+  const columns = useMemo(() => bucketByStage(board.data?.deals || [], stages), [board.data, stages])
   // Board opens on the first stage that has deals.
   useEffect(() => {
     if (view !== 'board' || !stages.length) return
@@ -75,7 +76,7 @@ export default function Deals() {
           </View>
 
           {view === 'board' ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, marginTop: 12 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 16 }}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0, marginTop: 12 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 16 }}>
               {stages.map(s => {
                 const on = s.id === stage?.id
                 const n = (columns[s.id] || []).length
@@ -97,7 +98,11 @@ export default function Deals() {
 
           {loading ? <Loader /> : (
             <FlatList
-              data={view === 'board' ? stageDeals : deals.data?.deals || []}
+              data={view === 'board' ? stageDeals : paged.items}
+              onEndReachedThreshold={0.4}
+              onEndReached={() => { if (view === 'list') void paged.loadMore() }}
+              ListFooterComponent={view === 'list' && paged.loadingMore ? <ActivityIndicator color={C.teal} style={{ marginTop: 12 }} />
+                : view === 'board' && (board.data?.total || 0) > 500 ? <T size={12} color={C.muted} style={{ textAlign: 'center' }}>{t('deals_first_n', { n: fmtNumber(500), total: fmtNumber(board.data!.total) })}</T> : undefined}
               keyExtractor={d => d.id}
               contentContainerStyle={{ padding: 16, paddingTop: 12, gap: 10, paddingBottom: 48, flexGrow: 1 }}
               refreshControl={<RefreshControl refreshing={pipes.refreshing || deals.refreshing} onRefresh={refresh} tintColor={C.teal} />}
@@ -133,7 +138,8 @@ function DealCard({ deal, stage, showStage }: { deal: Deal; stage: Stage | null;
   const money = useMoney()
   const close = deal.status === 'open' ? closeState(deal.expected_close_date) : null
   const closeColor = close === 'overdue' ? C.danger : close === 'soon' ? C.warning : C.muted
-  const contact = deal.contact ? deal.contact.name || (deal.contact.phone ? `+${deal.contact.phone}` : '') : ''
+  const { who } = usePhone()
+  const contact = deal.contact ? who(deal.contact.name, deal.contact.phone, '') : ''
   const owner = deal.owner_member?.name || deal.owner_member?.email || ''
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={deal.title} onPress={() => router.push(`/deals/${deal.id}`)}

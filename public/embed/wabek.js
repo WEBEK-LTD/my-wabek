@@ -20,6 +20,7 @@
     en: {
       wa: 'Chat on WhatsApp', open_chat: 'Open chat', close: 'Close', chat_title: 'Chat with us',
       greeting: 'Hi! How can we help you today?', placeholder: 'Type your question…', send: 'Send', thinking: 'Looking for an answer…',
+      to_wa: 'Thank you. Continue on WhatsApp and our team will reply.',
       no_answer: 'We could not find an answer here. Continue on WhatsApp and our team will reply.', related: 'These articles may help:',
       read_more: 'Read the full article', continue_wa: 'Continue on WhatsApp', name: 'Your name', phone: 'WhatsApp number',
       phone_hint: 'With country code, e.g. +44 7700 900123', email_opt: 'Email (optional)', open_wa: 'Open WhatsApp',
@@ -34,6 +35,7 @@
     ar: {
       wa: 'تواصل عبر واتساب', open_chat: 'افتح المحادثة', close: 'إغلاق', chat_title: 'تحدث معنا',
       greeting: 'مرحبًا! كيف يمكننا مساعدتك اليوم؟', placeholder: 'اكتب سؤالك…', send: 'إرسال', thinking: 'نبحث عن إجابة…',
+      to_wa: 'شكرًا لك. تابع على واتساب وسيرد عليك فريقنا.',
       no_answer: 'لم نجد إجابة هنا. تابع على واتساب وسيرد عليك فريقنا.', related: 'قد تفيدك هذه المقالات:',
       read_more: 'اقرأ المقال كاملًا', continue_wa: 'تابع على واتساب', name: 'اسمك', phone: 'رقم واتساب',
       phone_hint: 'مع رمز الدولة، مثل ‎+971 50 123 4567', email_opt: 'البريد الإلكتروني (اختياري)', open_wa: 'افتح واتساب',
@@ -48,6 +50,7 @@
     fr: {
       wa: 'Discuter sur WhatsApp', open_chat: 'Ouvrir le chat', close: 'Fermer', chat_title: 'Discutons',
       greeting: 'Bonjour ! Comment pouvons-nous vous aider ?', placeholder: 'Écrivez votre question…', send: 'Envoyer', thinking: 'Recherche d’une réponse…',
+      to_wa: 'Merci. Continuez sur WhatsApp et notre équipe vous répondra.',
       no_answer: 'Nous n’avons pas trouvé de réponse ici. Continuez sur WhatsApp et notre équipe vous répondra.', related: 'Ces articles peuvent vous aider :',
       read_more: 'Lire l’article complet', continue_wa: 'Continuer sur WhatsApp', name: 'Votre nom', phone: 'Numéro WhatsApp',
       phone_hint: 'Avec l’indicatif, ex. +33 6 12 34 56 78', email_opt: 'E-mail (facultatif)', open_wa: 'Ouvrir WhatsApp',
@@ -62,6 +65,7 @@
     tr: {
       wa: 'WhatsApp’tan yazın', open_chat: 'Sohbeti aç', close: 'Kapat', chat_title: 'Bize yazın',
       greeting: 'Merhaba! Size nasıl yardımcı olabiliriz?', placeholder: 'Sorunuzu yazın…', send: 'Gönder', thinking: 'Yanıt aranıyor…',
+      to_wa: 'Teşekkürler. WhatsApp’ta devam edin, ekibimiz yanıtlasın.',
       no_answer: 'Burada bir yanıt bulamadık. WhatsApp’ta devam edin, ekibimiz yanıtlasın.', related: 'Bu makaleler yardımcı olabilir:',
       read_more: 'Makalenin tamamını okuyun', continue_wa: 'WhatsApp’ta devam et', name: 'Adınız', phone: 'WhatsApp numarası',
       phone_hint: 'Ülke koduyla, ör. +90 532 123 45 67', email_opt: 'E-posta (isteğe bağlı)', open_wa: 'WhatsApp’ı aç',
@@ -277,11 +281,16 @@
       var q = input.value.trim()
       if (q.length < 2) return
       lastQuestion = q; input.value = ''; me(q)
-      if (!cfg.kb) { if (cfg.offline_text) bot([el('span', { text: cfg.offline_text })]); offer(); return }
+      var p = pageInfo()
+      var ask = { action: 'ask', key: KEY, token: token(), question: q, url: p.url, ref: p.ref, lang: lang }
+      if (!cfg.kb) {
+        // Nothing to look up: the question is kept for the team, the visitor goes on at once.
+        api('/api/public/site/chat', ask).catch(function () { /* the hand-off sends it again */ })
+        bot([el('span', { text: cfg.offline_text || t('to_wa') })]); offer(); return
+      }
       sendBtn.disabled = true
       var wait = bot([el('span', { class: 'muted', text: t('thinking') })])
-      var p = pageInfo()
-      api('/api/public/site/chat', { action: 'ask', key: KEY, token: token(), question: q, url: p.url, ref: p.ref, lang: lang }).then(function (r) {
+      api('/api/public/site/chat', ask).then(function (r) {
         wait.remove()
         if (!r.ok) { bot([el('span', { text: r.status === 429 ? t('err_rate') : t('err') })]); offer(); return }
         var d = r.data

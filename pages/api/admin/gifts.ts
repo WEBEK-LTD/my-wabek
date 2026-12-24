@@ -1,5 +1,5 @@
 import { NextApiRequest, NextApiResponse } from 'next'
-import { requireAuth } from '@/lib/auth'
+import { requireOwnerOrRole } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { randomCode } from '@/lib/security'
 import { logAction, getClientIp } from '@/lib/middleware'
@@ -14,7 +14,8 @@ function generateGiftCode(): string {
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  const user = await requireAuth(req, res)
+  // Codes give away the account's own credits: the owner's business, not a team member's.
+  const user = await requireOwnerOrRole(req, res)
   if (!user) return
   const db = supabaseAdmin()
   const isAdmin = user.role === 'admin'

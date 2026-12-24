@@ -1,6 +1,7 @@
 // Validation of event create / update bodies (server-side).
 import { slugify, SLUG_RE } from './core'
 import { str } from './server'
+import { isCurrencyCode } from '../currencies'
 
 export function parseEvent(b: Record<string, unknown>, create: boolean): { ok: true; value: Record<string, unknown> } | { ok: false; fields: string[] } {
   const v: Record<string, unknown> = {}
@@ -20,7 +21,7 @@ export function parseEvent(b: Record<string, unknown>, create: boolean): { ok: t
     else { const n = parseInt(String(b.capacity), 10); if (!Number.isInteger(n) || n < 1 || n > 1_000_000) bad.push('capacity'); else v.capacity = n }
   }
   if ('price' in b) { const n = Number(b.price || 0); if (!Number.isFinite(n) || n < 0 || n > 1_000_000) bad.push('price'); else v.price = Math.round(n * 100) / 100 }
-  if ('currency' in b) { const c = String(b.currency || '').toUpperCase(); if (!/^[A-Z]{3}$/.test(c)) bad.push('currency'); else v.currency = c }
+  if ('currency' in b) { const c = String(b.currency || '').toUpperCase(); if (!isCurrencyCode(c)) bad.push('currency'); else v.currency = c }
   if (typeof b.is_published === 'boolean') v.is_published = b.is_published
   if (typeof b.registration_open === 'boolean') v.registration_open = b.registration_open
   if ('slug' in b && b.slug) { const s = String(b.slug).toLowerCase().trim(); if (!SLUG_RE.test(s)) bad.push('slug'); else v.slug = s }

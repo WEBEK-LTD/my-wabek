@@ -57,7 +57,16 @@ export function translate<M extends Messages>(dict: LocaleDict<M>, lang: string,
 }
 
 export function useT<M extends Messages>(dict: LocaleDict<M>) {
-  const { lang, dir, isRTL } = useTranslation()
+  return useLangT(dict, useTranslation().lang)
+}
+
+/** A day without a time ('2026-12-22') is that day everywhere: read as UTC midnight it would be the day before in America. */
+export const toDate = (v: string | number | Date) => (v instanceof Date ? v : new Date(typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T12:00:00` : v))
+
+/** useT in a given language: pages that belong to a business, not to the visitor's account. */
+export function useLangT<M extends Messages>(dict: LocaleDict<M>, lang: string) {
+  const isRTL = lang === 'ar'
+  const dir: 'rtl' | 'ltr' = isRTL ? 'rtl' : 'ltr'
   const locale = localeFor(lang)
 
   const t = useCallback((key: keyof M, vars?: Vars) => translate(dict, lang, key, vars), [dict, lang])
@@ -70,15 +79,19 @@ export function useT<M extends Messages>(dict: LocaleDict<M>) {
     const dateTime = df({ year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
     const time = df({ hour: '2-digit', minute: '2-digit' })
     const rtf = safe(() => new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }), () => new Intl.RelativeTimeFormat('en', { numeric: 'auto' }))
-    const toDate = (v: string | number | Date) => (v instanceof Date ? v : new Date(v))
+    // A date that is missing or unreadable is a dash: format() would throw and take the page down.
+    const show = (f: Intl.DateTimeFormat, v: string | number | Date | null | undefined) => {
+      const d = v ? toDate(v) : null
+      return d && !Number.isNaN(d.getTime()) ? f.format(d) : '—'
+    }
     return {
       fmtNumber: (n: number | null | undefined) => (n === null || n === undefined || Number.isNaN(n) ? '—' : nf.format(n)),
-      fmtDate: (v: string | number | Date | null | undefined) => (v ? date.format(toDate(v)) : '—'),
-      fmtDateTime: (v: string | number | Date | null | undefined) => (v ? dateTime.format(toDate(v)) : '—'),
-      fmtTime: (v: string | number | Date | null | undefined) => (v ? time.format(toDate(v)) : '—'),
+      fmtDate: (v: string | number | Date | null | undefined) => show(date, v),
+      fmtDateTime: (v: string | number | Date | null | undefined) => show(dateTime, v),
+      fmtTime: (v: string | number | Date | null | undefined) => show(time, v),
       /** "3 minutes ago" / "منذ 3 دقائق" */
       fmtRelative: (v: string | number | Date | null | undefined) => {
-        if (!v) return '—'
+        if (!v || Number.isNaN(toDate(v).getTime())) return '—'
         const diff = (toDate(v).getTime() - Date.now()) / 1000
         const abs = Math.abs(diff)
         if (abs < 60) return rtf.format(Math.round(diff), 'second')

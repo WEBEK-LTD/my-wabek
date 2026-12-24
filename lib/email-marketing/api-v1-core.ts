@@ -102,7 +102,7 @@ export function parseSingleSend(b: Query): { ok: true; value: SingleSendRequest 
 /** HTTP status for each refusal of a single send. */
 export const SINGLE_SEND_STATUS: Record<string, number> = {
   invalid_target: 400, invalid_email: 400, empty: 400, too_long: 400,
-  contact_not_found: 404, no_email: 400, opted_out: 403, suppressed: 403, plan_feature: 403,
+  contact_not_found: 404, no_email: 400, opted_out: 403, suppressed: 403, plan_feature: 403, account_suspended: 403,
   not_configured: 409, limit: 429, provider_error: 502,
 }
 

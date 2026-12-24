@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/router'
 import axios from 'axios'
 import toast from 'react-hot-toast'
-import { useMutation, useQuery, useQueryClient } from 'react-query'
+import { useInfiniteQuery, useMutation, useQueryClient } from 'react-query'
 import {
   ArrowPathIcon, ChatBubbleLeftRightIcon, EllipsisHorizontalIcon, ExclamationTriangleIcon, MapPinIcon, StarIcon, SparklesIcon,
   ArrowTopRightOnSquareIcon, LinkSlashIcon, ArrowsRightLeftIcon,
@@ -16,8 +16,7 @@ import { LoadError } from '@/components/analytics/LoadError'
 import { isPlanError, SectionHeader, ViewOnlyNote } from '@/components/growth/shared'
 import {
   ConnectCard, Distribution, LocationPicker, QK, RequestsCard, ReviewItem, ReviewListSkeleton, SettingsCard, TemplatesCard,
-  type GConnection, type GReview, type GStats, type GSummary, type GTemplate,
-} from '@/components/google-reviews/parts'
+  type GConnection, type GReview, type GStats, type GSummary, type GTemplate, needsGoogle } from '@/components/google-reviews/parts'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/channels/reviews'
 
@@ -35,16 +34,19 @@ export default function GoogleReviewsPage() {
   const qc = useQueryClient()
   const canEdit = usePermissions().can('channels', 'edit')
   const [filter, setFilter] = useState<Filter>('all')
-  const [extra, setExtra] = useState<GReview[]>([])
-  const [page, setPage] = useState(1)
-  const [moreBusy, setMoreBusy] = useState(false)
-  const [hasMoreExtra, setHasMoreExtra] = useState<boolean | null>(null)
   const [picking, setPicking] = useState(false)
   const [confirmOff, setConfirmOff] = useState(false)
   const reviewParam = typeof router.query.review === 'string' ? router.query.review : null
 
-  const { data, isLoading, error, refetch } = useQuery<Data>([QK, filter, reviewParam], () =>
-    axios.get('/api/google-reviews', { params: { filter, ...(reviewParam ? { review: reviewParam } : {}) } }).then(r => r.data), { keepPreviousData: true })
+  const list = useInfiniteQuery<Data>([QK, filter, reviewParam], ({ pageParam = 1 }) =>
+    axios.get('/api/google-reviews', { params: { filter, page: pageParam, ...(reviewParam ? { review: reviewParam } : {}) } }).then(r => r.data), {
+    keepPreviousData: true, getNextPageParam: (last, all) => (last.has_more ? all.length + 1 : undefined),
+    // The import goes on in the background: show how far it is.
+    refetchInterval: d => (d?.pages[0]?.connection?.importing && !d.pages[0].connection.last_sync_error ? 5000 : false),
+  })
+  const { isLoading, refetch } = list
+  const data = list.data?.pages[0]
+  const error = data ? null : list.error
 
   // OAuth result (?google=…) → one toast, then a clean URL.
   useEffect(() => {
@@ -55,18 +57,16 @@ export default function GoogleReviewsPage() {
     router.replace('/dashboard/google-reviews', undefined, { shallow: true })
   }, [router.query.google]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { setExtra([]); setPage(1); setHasMoreExtra(null) }, [filter, reviewParam])
-
   const sync = useMutation(() => axios.post('/api/google-reviews/sync'), {
     onSuccess: () => { toast.success(t('synced')); qc.invalidateQueries(QK) },
     onError: (e: unknown) => {
       const code = (e as { response?: { data?: { code?: string } } })?.response?.data?.code
-      toast.error(code === 'too_soon' ? t('sync_too_soon') : code === 'google_auth' ? t('err_google_auth') : t('sync_failed'))
+      toast.error(code === 'too_soon' ? t('sync_too_soon') : needsGoogle(code) ? t('err_google_auth') : t('sync_failed'))
       qc.invalidateQueries(QK)
     },
   })
   const disconnect = useMutation(() => axios.post('/api/google-reviews/disconnect'), {
-    onSuccess: () => { toast.success(t('disconnected')); setConfirmOff(false); qc.invalidateQueries(QK) },
+    onSuccess: () => { toast.success(t('disconnected')); setConfirmOff(false); setPicking(false); qc.removeQueries('google-reviews-locations'); qc.invalidateQueries(QK) },
     onError: () => void toast.error(t('save_failed')),
   })
   const reconnect = async () => {
@@ -76,22 +76,11 @@ export default function GoogleReviewsPage() {
     } catch { toast.error(t('r_failed')) }
   }
 
-  const loadMore = async () => {
-    setMoreBusy(true)
-    try {
-      const next = page + 1
-      const { data: d } = await axios.get<Data>('/api/google-reviews', { params: { filter, page: next } })
-      setExtra(prev => [...prev, ...d.reviews.filter(r => !prev.some(p => p.id === r.id))])
-      setPage(next)
-      setHasMoreExtra(d.has_more)
-    } catch { toast.error(t('load_failed')) } finally { setMoreBusy(false) }
-  }
-
   const conn = data?.connection || null
   const located = !!conn?.location_name
   const stats = data?.stats
-  const reviews = [...(data?.reviews || []), ...extra.filter(e => !(data?.reviews || []).some(r => r.id === e.id))]
-  const hasMore = hasMoreExtra ?? data?.has_more ?? false
+  // A new review moves the others to the next page: listed once.
+  const reviews = Array.from(new Map((list.data?.pages || []).flatMap(p => p.reviews).map(r => [r.id, r])).values())
   const authError = conn?.last_sync_error === 'google_auth'
 
   const actions = located && !error ? (
@@ -135,7 +124,8 @@ export default function GoogleReviewsPage() {
         ) : !located || picking ? (
           <>
             <ViewOnlyNote show={!canEdit} />
-            <LocationPicker email={conn.google_email} current={conn.location_name} canEdit={canEdit} onCancel={located ? () => setPicking(false) : undefined} />
+            <LocationPicker email={conn.google_email} current={conn.location_name} canEdit={canEdit} onCancel={located ? () => setPicking(false) : undefined}
+              onReconnect={reconnect} onDisconnect={() => setConfirmOff(true)} />
           </>
         ) : (
           <>
@@ -152,6 +142,13 @@ export default function GoogleReviewsPage() {
               </div>
               <span className="text-xs text-muted">{conn.last_synced_at ? t('last_sync', { when: fmtRelative(conn.last_synced_at) }) : t('never_synced')}</span>
             </div>
+
+            {conn.importing && !conn.last_sync_error && (
+              <div role="status" className="flex items-start gap-2.5 rounded-card border border-line bg-chip px-4 py-3 text-sm text-chip-ink">
+                <ArrowPathIcon className="mt-0.5 h-5 w-5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                <span><span className="font-semibold">{conn.total_review_count ? t('importing_of', { n: fmtNumber(stats?.total || 0), total: fmtNumber(conn.total_review_count) }) : t('importing', { n: fmtNumber(stats?.total || 0) })}</span><br />{t('importing_hint')}</span>
+              </div>
+            )}
 
             {conn.last_sync_error && (
               <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-warning/30 bg-warning-bg px-4 py-3 text-sm text-warning">
@@ -185,15 +182,15 @@ export default function GoogleReviewsPage() {
                     ]} />
                 </div>
                 {reviews.length === 0 ? (
-                  <EmptyState icon={StarIcon} title={emptyFor[filter].title} description={emptyFor[filter].desc} className="py-12" />
+                  <EmptyState icon={StarIcon} title={reviewParam ? t('empty_one_title') : emptyFor[filter].title} description={reviewParam ? t('empty_one_desc') : emptyFor[filter].desc} className="py-12" />
                 ) : (
                   <ul className="divide-y divide-line-soft">
                     {reviews.map(r => <ReviewItem key={r.id} r={r} conn={conn} templates={data.templates} canEdit={canEdit} />)}
                   </ul>
                 )}
-                {hasMore && !reviewParam && (
+                {list.hasNextPage && !reviewParam && (
                   <div className="flex justify-center border-t border-line-soft p-4">
-                    <Button variant="secondary" size="sm" loading={moreBusy} onClick={loadMore}>{t('load_more')}</Button>
+                    <Button variant="secondary" size="sm" loading={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>{t('load_more')}</Button>
                   </div>
                 )}
               </Card>

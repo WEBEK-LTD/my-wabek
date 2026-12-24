@@ -9,6 +9,7 @@
 import type { NextApiRequest } from 'next'
 import { supabaseAdmin } from '../supabase'
 import { isMissingDbObject, warnMissingOnce } from '../db-compat'
+import { forgetPushTokens } from '../push-tokens'
 
 const STATE_TTL_MS = 15_000
 const TOUCH_EVERY_MS = 5 * 60_000
@@ -119,7 +120,15 @@ export async function listSessions(filter: { userId?: string; accountId?: string
   return (data || []) as SessionRow[]
 }
 
-/** Revokes sessions by id (scoped to a person or an account). Returns how many. Throws on DB errors. */
+/** The app swapped its token for a fresh one: the session lives on, and stays in the list. Best effort. */
+export async function extendSession(sid: string, userId: string): Promise<void> {
+  try {
+    await supabaseAdmin().from('auth_sessions').update({ expires_at: new Date(Date.now() + SESSION_DAYS * 86400_000).toISOString() })
+      .eq('id', sid).eq('user_id', userId)
+  } catch { /* the token itself decides */ }
+}
+
+/** Revokes sessions by id (scoped to a person or an account) and the notifications of the phones they belong to. Returns how many. Throws on DB errors. */
 export async function revokeSessions(p: { ids?: string[]; userId?: string; accountId?: string; exceptId?: string | null; by: string }): Promise<number> {
   if (!p.userId && !p.accountId) return 0
   let q = supabaseAdmin().from('auth_sessions').update({ revoked_at: new Date().toISOString(), revoked_by: p.by }).is('revoked_at', null)
@@ -129,8 +138,10 @@ export async function revokeSessions(p: { ids?: string[]; userId?: string; accou
   if (p.exceptId) q = q.neq('id', p.exceptId)
   const { data, error } = await q.select('id')
   if (error) throw error
-  for (const r of (data || []) as { id: string }[]) stateCache.delete(r.id)
-  return (data || []).length
+  const revoked = ((data || []) as { id: string }[]).map(r => r.id)
+  for (const id of revoked) stateCache.delete(id)
+  await forgetPushTokens({ sessionIds: revoked })
+  return revoked.length
 }
 
 /** Best effort: marks every session of a person revoked (e.g. "log out everywhere"). Never throws. */

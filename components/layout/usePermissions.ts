@@ -14,6 +14,8 @@ export function usePermissions() {
   return {
     me,
     isOwner: !me?.sub_account_of,
+    /** Runs the platform (Admin panel), not a customer. */
+    isPlatformAdmin: (me as { role?: string } | null | undefined)?.role === 'admin',
     can: (group: PermGroup, need: 'view' | 'edit' = 'edit') => userCan(me, group, need),
   }
 }

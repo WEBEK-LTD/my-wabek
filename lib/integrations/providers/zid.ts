@@ -83,6 +83,12 @@ function mapCustomer(c: Obj | null | undefined): NormalizedCustomer {
   }
 }
 
+/** One row of payment.invoice ("shipping", "taxes" …) when the order carries it. */
+function invoicePart(o: Obj, ...codes: string[]): number | undefined {
+  const row = (Array.isArray(o.payment?.invoice) ? o.payment.invoice : []).find((x: Obj) => codes.includes(str(x?.code).toLowerCase()))
+  return row ? num(row.value) : undefined
+}
+
 export function mapOrder(o: Obj): NormalizedOrder {
   const code = str(o.order_status?.code || o.status)
   const method = str(o.payment?.method?.code || o.payment?.method?.name || o.payment_method)
@@ -97,6 +103,9 @@ export function mapOrder(o: Obj): NormalizedOrder {
     isCod: /(^cod$|cash_on_delivery|zid_cod|cash)/i.test(method),
     paid: str(o.payment_status) === 'paid' || str(o.payment?.status) === 'paid',
     total: { amount: num(o.order_total ?? o.transaction_amount), currency },
+    // verify: Zid's order totals come as a list of { code, value } next to the total
+    taxTotal: invoicePart(o, 'taxes', 'tax', 'vat'),
+    shippingTotal: invoicePart(o, 'shipping'),
     customer: mapCustomer(o.customer),
     shippingAddress: { line1: str(addr.street || addr.formatted_address), city: str(addr.city?.name || addr.city), district: str(addr.district), country: str(addr.country?.code) || undefined },
     items: (o.products || []).map((p: Obj) => ({

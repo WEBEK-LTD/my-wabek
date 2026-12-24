@@ -22,17 +22,20 @@ export default function AdminAcademyPage() {
   const { t, lang } = useT(messages)
   const [tab, setTab] = useState<'courses' | 'certificates'>('courses')
   const [editing, setEditing] = useState<string | 'new' | null>(null)
+  // A new course keeps its editor (and the open lesson) when its first save gives it an id.
+  const [editorKey, setEditorKey] = useState('')
+  const open = (id: string | 'new') => { setEditorKey(id); setEditing(id) }
 
   return (
     <AdminLayout title={t('title')}>
       <div className="flex flex-col gap-6">
         <PageHeader eyebrow={t('eyebrow')} title={editing === 'new' ? t('new_course') : t('title')} description={editing ? undefined : t('description')}
-          actions={!editing && tab === 'courses' ? <Button icon={PlusIcon} onClick={() => setEditing('new')}>{t('new_course')}</Button> : undefined}>
+          actions={!editing && tab === 'courses' ? <Button icon={PlusIcon} onClick={() => open('new')}>{t('new_course')}</Button> : undefined}>
           {!editing && <Tabs value={tab} onChange={id => setTab(id as 'courses' | 'certificates')} tabs={[{ id: 'courses', label: t('tab_courses'), icon: AcademicCapIcon }, { id: 'certificates', label: t('tab_certificates'), icon: CheckBadgeIcon }]} />}
         </PageHeader>
         {editing ? (
-          <AdminCourseEditor key={editing} courseId={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onSaved={id => setEditing(id)} />
-        ) : tab === 'courses' ? <CoursesTable onEdit={setEditing} lang={lang} /> : <CertificatesTable />}
+          <AdminCourseEditor key={editorKey} courseId={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onSaved={id => setEditing(id)} />
+        ) : tab === 'courses' ? <CoursesTable onEdit={open} lang={lang} /> : <CertificatesTable />}
       </div>
     </AdminLayout>
   )

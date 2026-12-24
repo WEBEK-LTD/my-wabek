@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/router'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
@@ -11,7 +11,7 @@ import {
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { Badge, Button, Card, CardHeader, ConfirmDialog, Field, Input, Modal, PageHeader, Select, Skeleton, Switch, Tabs, Textarea, cn } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
-import { CommerceGate, apiErr } from '@/components/commerce/shared'
+import { CommerceGate, apiErr, fieldErr } from '@/components/commerce/shared'
 import { useT } from '@/lib/i18n-local'
 import { CURRENCY_CODES, LANGS, MANUAL_METHODS, PAYMENT_PROVIDERS } from '@/lib/commerce/constants'
 import { DEFAULT_STATUS_TEXTS } from '@/lib/commerce/status'
@@ -33,18 +33,41 @@ export default function CommerceSettingsPage() {
   useEffect(() => { const q = String(router.query.tab || ''); if ((TABS as readonly string[]).includes(q)) setTab(q) }, [router.query.tab])
   const { data, isLoading, isError, refetch } = useQuery<{ settings: S; template_kinds: string[] }>('commerce-settings', () => axios.get('/api/commerce/settings').then(r => r.data))
   const [draft, setDraft] = useState<S | null>(null)
-  useEffect(() => { if (data?.settings) setDraft(JSON.parse(JSON.stringify(data.settings))) }, [data?.settings])
+  const [wrong, setWrong] = useState<string>()
+  // A save or fetched rates bring the settings again: what is typed in the other cards stays.
+  const seen = useRef<S>({})
+  const settled = useRef<string[]>([])
+  useEffect(() => {
+    if (!data?.settings) return
+    const next: S = JSON.parse(JSON.stringify(data.settings))
+    const before = seen.current
+    const done = settled.current
+    seen.current = next
+    settled.current = []
+    setDraft(d => {
+      if (!d) return next
+      const typed = Object.keys(d).filter(k => !done.includes(k) && JSON.stringify(d[k] ?? null) !== JSON.stringify(before[k] ?? null))
+      return JSON.parse(JSON.stringify({ ...next, ...Object.fromEntries(typed.map(k => [k, d[k]])) }))
+    })
+  }, [data?.settings])
   const set = (k: string, v: unknown) => setDraft(d => ({ ...(d || {}), [k]: v }))
 
   const save = useMutation((body: S) => axios.put('/api/commerce/settings', body).then(r => r.data), {
-    onSuccess: (d) => { qc.setQueryData('commerce-settings', d); toast.success(tc('saved')) },
-    onError: (e) => { toast.error(apiErr(e, tc('error_generic'))) },
+    onSuccess: (d, body) => {
+      setWrong(undefined)
+      settled.current = [...Object.keys(body), ...(d.fx ? ['fx_rates'] : [])]
+      qc.setQueryData('commerce-settings', d)
+      toast.success(d.fx ? t(d.fx === 'converted' ? 'fx_converted' : 'fx_cleared', { base: d.settings.base_currency }) : tc('saved'), d.fx ? { duration: 8000 } : undefined)
+      if (d.fx === 'cleared') setTab('currency')
+    },
+    onError: (e) => { setWrong((e as { response?: { data?: { field?: string } } }).response?.data?.field); toast.error(apiErr(e, tc('error_generic'))) },
   })
   const fetchFx = useMutation(() => axios.post('/api/commerce/fx').then(r => r.data), {
-    onSuccess: (d) => { qc.setQueryData('commerce-settings', (old: any) => ({ ...(old || {}), settings: d.settings })); toast.success(t('fx_fetched')) },
+    onSuccess: (d) => { settled.current = ['fx_rates']; qc.setQueryData('commerce-settings', (old: any) => ({ ...(old || {}), settings: d.settings })); toast.success(t('fx_fetched')) },
     onError: (e) => { toast.error(apiErr(e, tc('error_generic'))) },
   })
 
+  const base = data?.settings.base_currency // the rates belong to the saved base, not to one that is only selected
   const pick = (keys: string[]) => Object.fromEntries(keys.map(k => [k, draft?.[k]]))
   const dirty = (keys: string[]) => !!data && !!draft && keys.some(k => JSON.stringify(draft[k] ?? null) !== JSON.stringify(data.settings[k] ?? null))
   const SaveBar = ({ keys }: { keys: string[] }) => (
@@ -85,7 +108,7 @@ export default function CommerceSettingsPage() {
                         <CardHeader title={t('tax_card')} icon={ReceiptPercentIcon} />
                         <div className="mt-4 grid gap-4">
                           <div className="grid gap-4 sm:grid-cols-2">
-                            <Field label={t('vat_rate')}><Input type="number" min={0} max={100} step="0.5" value={draft.vat_rate ?? 0} onChange={e => set('vat_rate', e.target.value === '' ? 0 : Number(e.target.value))} endAdornment="%" /></Field>
+                            <Field label={t('vat_rate')}><Input type="number" min={0} max={100} step="any" value={draft.vat_rate ?? 0} onChange={e => set('vat_rate', e.target.value === '' ? 0 : Number(e.target.value))} endAdornment="%" /></Field>
                             <Field label={t('vat_number')}><Input dir="ltr" value={draft.vat_number || ''} onChange={e => set('vat_number', e.target.value)} maxLength={40} /></Field>
                           </div>
                           <Switch checked={draft.prices_include_vat !== false} onChange={v => set('prices_include_vat', v)} label={t('prices_include_vat')} description={t('prices_include_vat_desc')} />
@@ -96,10 +119,10 @@ export default function CommerceSettingsPage() {
                         <div className="mt-4 grid gap-4">
                           <Field label={t('store_address')}><Input value={draft.store_address || ''} onChange={e => set('store_address', e.target.value)} maxLength={300} /></Field>
                           <div className="grid grid-cols-2 gap-4">
-                            <Field label={t('lat')}><Input dir="ltr" inputMode="decimal" value={draft.store_lat ?? ''} onChange={e => set('store_lat', e.target.value)} /></Field>
-                            <Field label={t('lng')}><Input dir="ltr" inputMode="decimal" value={draft.store_lng ?? ''} onChange={e => set('store_lng', e.target.value)} /></Field>
+                            <Field label={t('lat')} error={wrong === 'store_lat' ? fieldErr(wrong) : undefined}><Input dir="ltr" inputMode="decimal" value={draft.store_lat ?? ''} onChange={e => set('store_lat', e.target.value)} /></Field>
+                            <Field label={t('lng')} error={wrong === 'store_lng' ? fieldErr(wrong) : undefined}><Input dir="ltr" inputMode="decimal" value={draft.store_lng ?? ''} onChange={e => set('store_lng', e.target.value)} /></Field>
                           </div>
-                          <Button variant="ghost" size="sm" icon={MapPinIcon} className="self-start" onClick={() => navigator.geolocation?.getCurrentPosition(p => { set('store_lat', p.coords.latitude.toFixed(6)); set('store_lng', p.coords.longitude.toFixed(6)) })}>{t('use_my_location')}</Button>
+                          <Button variant="ghost" size="sm" icon={MapPinIcon} className="self-start" onClick={() => navigator.geolocation?.getCurrentPosition(p => { set('store_lat', p.coords.latitude.toFixed(6)); set('store_lng', p.coords.longitude.toFixed(6)) }, () => toast.error(t('geo_denied')), { enableHighAccuracy: true, timeout: 10000 })}>{t('use_my_location')}</Button>
                         </div>
                       </Card>
                       <Card>
@@ -119,18 +142,18 @@ export default function CommerceSettingsPage() {
                         </div>
                       </Card>
                     </div>
-                    <SaveBar keys={['store_name', 'base_currency', 'default_language', 'vat_rate', 'vat_number', 'prices_include_vat', 'store_address', 'store_lat', 'store_lng', 'low_stock_threshold', 'installment_reminder_days', 'overdue_reminder_every_days', 'discount_approval_pct']} />
+                    <SaveBar keys={['store_name', 'base_currency', 'default_language', 'vat_rate', 'vat_number', 'prices_include_vat', 'store_address', 'store_lat', 'store_lng', 'low_stock_threshold', 'installment_reminder_days', 'overdue_reminder_every_days', ...(info.access.priceLists ? ['discount_approval_pct'] : [])]} />
                   </div>
                 )}
 
                 {tab === 'currency' && (
                   <Card>
-                    <CardHeader title={t('fx_card')} subtitle={t('fx_desc', { base: draft.base_currency })} icon={CurrencyDollarIcon}
+                    <CardHeader title={t('fx_card')} subtitle={t('fx_desc', { base })} icon={CurrencyDollarIcon}
                       action={<Button size="sm" variant="secondary" icon={ArrowPathIcon} loading={fetchFx.isLoading} onClick={() => fetchFx.mutate()}>{t('fx_fetch')}</Button>} />
                     <p className="mt-2 text-xs text-muted">{draft.fx_updated_at ? t('fx_updated', { date: fmtDateTime(draft.fx_updated_at) }) : t('fx_never')}</p>
                     <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                      {CURRENCY_CODES.filter(c => c !== draft.base_currency).map(c => (
-                        <Field key={c} label={<span className="tabular">{t('fx_per', { base: draft.base_currency })} <b>{c}</b></span>}>
+                      {CURRENCY_CODES.filter(c => c !== base).map(c => (
+                        <Field key={c} label={<span className="tabular">{t('fx_per', { base })} <b>{c}</b></span>}>
                           <Input type="number" min={0} step="any" value={draft.fx_rates?.[c] ?? ''} onChange={e => set('fx_rates', { ...(draft.fx_rates || {}), [c]: e.target.value === '' ? '' : e.target.value })} endAdornment={c} />
                         </Field>
                       ))}
@@ -205,12 +228,13 @@ function MessageCard({ kind, value, onChange }: { kind: string; value: S; onChan
           {defaults && <p className="mt-0.5 line-clamp-1 text-xs text-muted">{value.text?.[lang] || defaults[lang] || defaults.en}</p>}
         </div>
         {value.meta_template && <Badge size="sm" tone="brand" icon={CheckBadgeIcon}><span dir="ltr">{value.meta_template}</span></Badge>}
-        <Switch size="sm" checked={value.enabled !== false} onChange={v => onChange({ ...value, enabled: v })} aria-label={t('msg_enabled')} />
+        {/* Whether a payment link is sent is chosen when it is created. */}
+        {kind !== 'payment_link' && <Switch size="sm" checked={value.enabled !== false} onChange={v => onChange({ ...value, enabled: v })} aria-label={t('msg_enabled')} />}
         <Button size="sm" variant="ghost" onClick={() => setOpen(o => !o)} aria-expanded={open}>{open ? tc('close') : tc('edit')}</Button>
       </div>
       {open && (
         <div className="grid gap-4 border-t border-line-soft px-5 py-4">
-          <Field label={t('meta_template')} hint={t('meta_template_hint')}><Input dir="ltr" placeholder="order_update" value={value.meta_template || ''} onChange={e => onChange({ ...value, meta_template: e.target.value.trim() })} /></Field>
+          <Field label={t('meta_template')} hint={`${t('meta_template_hint')} ${t(kind === 'payment_link' ? 'vars_link' : kind.startsWith('installment_') ? 'vars_installment' : kind === 'subscription_reminder' ? 'vars_subscription' : 'vars_status')}`}><Input dir="ltr" placeholder="order_update" value={value.meta_template || ''} onChange={e => onChange({ ...value, meta_template: e.target.value.trim() })} /></Field>
           {defaults && (
             <div className="grid gap-4 md:grid-cols-2">
               {LANGS.map(l => (
@@ -260,7 +284,7 @@ function PaymentsTab({ draft, set, onSaveManual, saving, manualDirty }: { draft:
                     {acc?.last_event_at && <p className="mt-0.5 text-xs text-muted">{t('last_event', { date: fmtDateTime(acc.last_event_at) })}</p>}
                   </div>
                   {isLoading ? <Skeleton className="h-8 w-24" /> : acc ? (
-                    <><Badge tone={acc.is_active ? 'success' : 'neutral'} dot>{acc.is_active ? t('connected') : t('active')}</Badge><Button size="sm" variant="secondary" onClick={() => setEditing(p)}>{t('manage')}</Button></>
+                    <><Badge tone={acc.is_active ? 'success' : 'neutral'} dot>{acc.is_active ? t('connected') : t('switched_off')}</Badge><Button size="sm" variant="secondary" onClick={() => setEditing(p)}>{t('manage')}</Button></>
                   ) : <Button size="sm" onClick={() => setEditing(p)}>{t('connect')}</Button>}
                 </li>
               )

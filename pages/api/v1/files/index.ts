@@ -9,7 +9,10 @@ import { planAllows, PLAN_FEATURE_ERROR, isUuid } from '@/lib/crm-support/server
 import { effectivePermissions, levelAllows } from '@/lib/team-permissions'
 import { normalizePhone } from '@/lib/crm-support/warranties'
 import { signedFileUrl } from '@/lib/crm-support/files-storage'
+import { listFiles } from '@/lib/crm-support/files'
+import { getAllowedInstances } from '@/lib/inbox-access'
 import { phoneVariants } from '@/lib/wa-smart-send'
+import { apiOutOfScope } from '@/lib/governance/scope'
 
 const ipLimiter = rateLimitAsync({ maxRequests: 300, windowMs: 60 * 1000 })
 
@@ -32,7 +35,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   let contactId: string | null = null
   if (req.query.contact_id !== undefined) {
     if (!isUuid(req.query.contact_id)) return res.status(400).json({ error: 'Invalid contact_id' })
-    contactId = req.query.contact_id
+    const { data } = await db.from('contacts').select('id').eq('id', req.query.contact_id).eq('user_id', auth.userId).maybeSingle()
+    if (!data) return res.status(404).json({ error: 'Contact not found', code: 'contact_not_found' })
+    contactId = data.id
   } else if (req.query.phone !== undefined) {
     const phone = normalizePhone(String(req.query.phone))
     if (!phone) return res.status(400).json({ error: 'Invalid phone (international format, digits only)' })
@@ -42,14 +47,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   } else {
     return res.status(400).json({ error: 'contact_id or phone required' })
   }
+  if (await apiOutOfScope(auth, 'contact', contactId!)) return res.status(404).json({ error: 'Contact not found', code: 'contact_not_found' })
 
-  const { data, error } = await db.from('contact_files')
-    .select('id, contact_id, name, mime_type, size_bytes, category, source, note, created_at, storage_path, external_url')
-    .eq('user_id', auth.userId).eq('contact_id', contactId).order('created_at', { ascending: false }).limit(200)
-  if (error) return res.status(500).json({ error: 'Could not load files' })
-  const files = await Promise.all((data || []).map(async ({ storage_path, external_url, ...f }) => ({
-    ...f,
-    download_url: storage_path ? await signedFileUrl(storage_path, { expiresIn: 600, download: f.name }) : external_url,
-  })))
-  return res.status(200).json({ files })
+  try {
+    const rows = await listFiles(auth.userId, 'id, contact_id, name, mime_type, size_bytes, category, source, note, created_at, storage_path, external_url', {
+      contactId, instances: await getAllowedInstances(db, auth.actualUserId || auth.userId, auth.userId), limit: 200,
+    })
+    const files = await Promise.all(rows.map(async ({ storage_path, external_url, ...f }) => ({
+      ...f,
+      download_url: storage_path ? await signedFileUrl(String(storage_path), { expiresIn: 600, download: String(f.name) }) : external_url,
+    })))
+    return res.status(200).json({ files })
+  } catch (e) {
+    console.error('[v1/files] list failed:', (e as Error)?.message)
+    return res.status(500).json({ error: 'Could not load files' })
+  }
 }

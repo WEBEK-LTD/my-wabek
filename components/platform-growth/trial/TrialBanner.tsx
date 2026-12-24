@@ -57,6 +57,7 @@ export function TrialBanner({ fallback }: { fallback?: React.ReactNode }) {
     title = t('active_title', { plan: trial.plan_name })
     text = hours < 24 ? t('active_hours', { n: fmtNumber(Math.max(1, hours)), plan: trial.plan_name })
       : days === 1 ? t('active_day', { plan: trial.plan_name })
+      : days === 2 ? t('active_two', { plan: trial.plan_name })
       : t('active_days', { n: fmtNumber(days), plan: trial.plan_name })
   } else {
     title = t('ended_title')
@@ -83,7 +84,7 @@ export function TrialBanner({ fallback }: { fallback?: React.ReactNode }) {
         {isOwner && (
           <Link href="/dashboard/billing"
             className={cn('inline-flex h-8 items-center rounded-btn px-3 text-xs font-semibold shadow-sm transition',
-              ended || urgent ? 'bg-warning text-white hover:opacity-90' : 'bg-brand-gradient text-[#04282C] hover:opacity-90')}>
+              ended || urgent ? 'bg-warning text-surface hover:opacity-90' : 'bg-brand-gradient text-[#04282C] hover:opacity-90')}>
             {ended ? t('ended_cta') : t('active_cta')}
           </Link>
         )}

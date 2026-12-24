@@ -1,6 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { underLimit } from '@/lib/onboarding/plan'
-import { countFlows, dbCheck, flowOut, getCloudInstance, type FlowRow } from '@/lib/wa-flows/server'
+import { assertFlowPlace, dbCheck, flowOut, getCloudInstance, loadCustomDefs, type FlowRow } from '@/lib/wa-flows/server'
 import { requireFlows, sendFlowError, str, optText } from '@/lib/wa-flows/api'
 import { defaultMessage } from '@/lib/wa-flows/texts'
 import { isFlowKind, isFlowLang, sanitizeSettings } from '@/lib/wa-flows/types'
@@ -15,8 +14,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { db, ownerId } = ctx
   try {
     if (req.method === 'GET') {
-      const rows = dbCheck(await db.from('wa_flows').select('*').eq('user_id', ownerId).order('created_at', { ascending: false }).limit(200), 'load flows') as FlowRow[]
-      return res.status(200).json({ flows: (rows || []).map(flowOut), limit: ctx.plan.limits.max_wa_flows, used: rows.filter(r => r.status !== 'deprecated').length })
+      const [r, defs] = await Promise.all([db.from('wa_flows').select('*').eq('user_id', ownerId).order('created_at', { ascending: false }).limit(200), loadCustomDefs(db, ownerId)])
+      const rows = dbCheck(r, 'load flows') as FlowRow[]
+      return res.status(200).json({ flows: (rows || []).map(f => flowOut(f, defs)), limit: ctx.plan.limits.max_wa_flows, used: rows.filter(r => r.status !== 'deprecated').length })
     }
     if (req.method === 'POST') {
       const b = (req.body || {}) as Record<string, unknown>
@@ -24,10 +24,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const name = str(b.name, 120)
       if (!name) return res.status(400).json({ error: 'Name is required', code: 'invalid_fields', fields: ['name'] })
       const language = isFlowLang(b.language) ? b.language : 'en'
-      const limit = ctx.plan.limits.max_wa_flows
-      if (!underLimit(limit, await countFlows(db, ownerId))) {
-        return res.status(403).json({ error: `Your plan allows ${limit} WhatsApp Flows. Deprecate one or upgrade your plan.`, code: 'plan_limit', limit, upgrade_required: true })
-      }
+      await assertFlowPlace(db, ownerId, ctx.plan.limits.max_wa_flows)
       const inst = await getCloudInstance(db, ownerId, typeof b.instance_id === 'string' ? b.instance_id : null)
       const d = defaultMessage(b.kind, language)
       const row = dbCheck(await db.from('wa_flows').insert({

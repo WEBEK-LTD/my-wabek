@@ -1,99 +1,117 @@
 // Field visits offline store (roadmap #120).
 //
-// - The day's "pack" (visits + customer cards) from GET /api/field/offline is
-//   kept in a JSON file, so the list, the customer cards and notes open with
+// - A day's "pack" (visits + customer cards) from GET /api/field/offline is
+//   kept in a JSON file, one per day and view (today and tomorrow), so the list, the customer cards and notes open with
 //   no signal.
 // - Every change is applied to the pack at once and queued as an operation
-//   (file-backed). Edits to the same visit are merged into one operation that
-//   keeps the last server state as its "base", so the server can merge them
-//   three-way with changes made in the office meanwhile (lib/field-team/core/visits).
+//   (file-backed). Edits to the same visit are merged into one operation until
+//   it is sent; it keeps the last server state as its "base", so the server can
+//   merge three-way with changes made in the office meanwhile
+//   (lib/field-team/core/visits). The rules are in ./queue.
 // - Photos are copied into the app's documents and uploaded one by one.
+// - The files belong to one person in one account: AuthProvider opens and
+//   closes the store. Signing out removes the customers; work that was not
+//   sent yet stays for this person and is sent after they sign in again.
 // Sync: POST /api/field/sync (each op id applied once on the server).
 import { File, Paths } from 'expo-file-system'
 import { api, ApiError } from '@/lib/api'
+import { fileNames, readJson, removeFile, writeJson } from '@/lib/disk'
+import { MAX_PHOTO_BYTES, applyResults, changeVisit, packOf, photoRefused, putPack, refusal, type Op, type OpResult, type Pack, type PhotoJob, type Queue, type Visit } from './queue'
 
-export type VisitStatus = 'planned' | 'in_progress' | 'done' | 'skipped' | 'cancelled'
-export interface Visit {
-  id: string; contact_id: string | null; rep_id: string | null; planned_date: string | null; route_position: number | null; status: VisitStatus
-  purpose: string | null; outcome: string | null; notes: string | null; photos: { path: string; taken_at: string | null }[]
-  checkin_at: string | null; checkin_lat: number | null; checkin_lng: number | null; checkin_accuracy_m: number | null; checkin_distance_m: number | null
-  checkout_at: string | null; checkout_lat: number | null; checkout_lng: number | null; version: number; client_id: string | null
-}
-export interface ContactCard {
-  id: string; name: string | null; phone: string; email: string | null; tags: string[] | null; lifecycle_stage: string | null
-  location: { lat: number | null; lng: number | null; address: string | null; status: string } | null
-  notes: { id: string; body: string; created_at: string }[]
-  deals: { id: string; title: string; value: number; currency: string; stage?: { name?: string } | null }[]
-}
-export interface Pack { date: string; visits: Visit[]; contacts: ContactCard[]; generated_at: string; settings?: { checkin_radius_m: number }; base: Record<string, Partial<Visit>> }
+export type { ContactCard, Pack, Visit, VisitStatus } from './queue'
 
-type Op =
-  | { op_id: string; kind: 'visit.update'; visit_id?: string; client_id?: string; base: Partial<Visit>; base_version?: number; changes: Partial<Visit> }
-  | { op_id: string; kind: 'note.create'; contact_id: string; body: string; created_at: string }
-interface PhotoJob { op_id: string; visit_id: string; uri: string; taken_at: string; tries: number }
-interface State { pack: Pack | null; ops: Op[]; photos: PhotoJob[]; lastSync: string | null; syncing: boolean; messages: string[] }
+interface State extends Queue { key: string | null; syncing: boolean }
 
-const STATE_KEYS = ['checkin_at', 'checkin_lat', 'checkin_lng', 'checkin_accuracy_m', 'checkout_at', 'checkout_lat', 'checkout_lng', 'status', 'outcome', 'notes', 'planned_date', 'route_position', 'purpose', 'photos'] as const
-
-const file = (name: string) => new File(Paths.document, name)
-function readJson<T>(name: string, fallback: T): T {
-  try { const f = file(name); return f.exists ? (JSON.parse(f.textSync()) as T) : fallback } catch { return fallback }
-}
-function writeJson(name: string, v: unknown) {
-  try { const f = file(name); if (!f.exists) f.create(); f.write(JSON.stringify(v)) } catch { /* storage full: the in-memory state still works */ }
-}
-
-const state: State = { pack: null, ops: [], photos: [], lastSync: null, syncing: false, messages: [] }
+const empty = (key: string | null): State => ({ key, packs: [], ops: [], photos: [], syncing: false, messages: [] })
+let state: State = empty(null)
 const listeners = new Set<() => void>()
 let version = 0
 const emit = () => { version++; listeners.forEach(l => l()) }
 export const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l) } }
 export const snapshotVersion = () => version
 export const getState = () => state
+export const packOfVisit = (id: string) => packOf(state, id)
 
-let loaded = false
-export function loadFromDisk() {
-  if (loaded) return
-  loaded = true
-  state.pack = readJson<Pack | null>('field-pack.json', null)
-  state.ops = readJson<Op[]>('field-ops.json', [])
-  state.photos = readJson<PhotoJob[]>('field-photos.json', [])
-  state.lastSync = state.pack?.generated_at || null
+const names = (key: string) => ({ pack: `field-pack-${key}.json`, ops: `field-ops-${key}.json`, photos: `field-photos-${key}.json` })
+const OLD = { pack: 'field-pack.json', ops: 'field-ops.json', photos: 'field-photos.json' }
+
+function persist(s: State = state) {
+  if (!s.key) return
+  const n = names(s.key)
+  if (s.packs.length) writeJson(n.pack, s.packs)
+  else removeFile(n.pack)
+  if (s.ops.length) writeJson(n.ops, s.ops)
+  else removeFile(n.ops)
+  if (s.photos.length) writeJson(n.photos, s.photos)
+  else removeFile(n.photos)
 }
-const persist = () => { writeJson('field-pack.json', state.pack); writeJson('field-ops.json', state.ops); writeJson('field-photos.json', state.photos) }
+
+/** Files of app 1.1.0, which had no owner: taken over once by the person who was using it. */
+function takeOver(s: State, me: string, restored: boolean) {
+  const pack = readJson<Pack | null>(OLD.pack, null)
+  const ops = readJson<Op[]>(OLD.ops, []), photos = readJson<PhotoJob[]>(OLD.photos, [])
+  if (!pack && !ops.length && !photos.length) return
+  // Signed in since the update without a break: theirs. After a new sign-in only if the visits name them.
+  const theirs = restored || !!pack?.visits?.some(v => v.rep_id === me)
+  if (theirs) {
+    if (!s.packs.length && pack) s.packs = [pack]
+    // 1.1.0 did not note what it had sent. Every operation counts as sent, so later edits go into new ones.
+    s.ops = [...ops.map(o => ({ ...o, sent: true as const })), ...s.ops]
+    s.photos = [...photos, ...s.photos]
+    persist(s)
+  }
+  if (theirs || (!ops.length && !photos.length)) Object.values(OLD).forEach(removeFile)
+}
+
+/** Open the store of this person in this account; `restored`: the session was already there when the app started. */
+export function openStore(key: string | null, restored = false) {
+  if (state.key === key) return
+  const s = empty(key)
+  if (key) {
+    const n = names(key)
+    const kept = readJson<Pack[]>(n.pack, [])
+    s.packs = Array.isArray(kept) ? kept : []
+    s.ops = readJson<Op[]>(n.ops, [])
+    s.photos = readJson<PhotoJob[]>(n.photos, [])
+    takeOver(s, key.split('_')[0], restored)
+  }
+  state = s
+  emit()
+}
+
+/** Signed out: no customers stay on the phone; `forget` also drops work that was not sent (deleted account). */
+export function closeStore(forget = false) {
+  const { key, photos } = state
+  openStore(null)
+  fileNames('field-pack').forEach(removeFile)
+  if (!forget || !key) return
+  for (const p of photos) try { new File(p.uri).delete() } catch { /* already gone */ }
+  Object.values(names(key)).forEach(removeFile)
+}
 
 export const opId = () => `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`
-const pick = (v: Partial<Visit>) => Object.fromEntries(STATE_KEYS.map(k => [k, v[k] ?? null]).map(([k, x]) => [k, k === 'photos' ? (x || []) : x])) as Partial<Visit>
 
+let applied = 0
+let download = 0
 /** Download the day's pack (keeps local unsynced edits on top). */
-export async function refreshPack(date: string, scope: 'mine' | 'all' = 'mine'): Promise<void> {
-  const r = await api<Omit<Pack, 'base'>>('/api/field/offline', { query: { date, scope } })
-  const base: Pack['base'] = {}
-  for (const v of r.visits) base[v.id] = pick(v)
-  // Re-apply pending changes so the screen shows what the rep did.
-  const visits = r.visits.map(v => {
-    const op = state.ops.find(o => o.kind === 'visit.update' && o.visit_id === v.id) as Extract<Op, { kind: 'visit.update' }> | undefined
-    return op ? { ...v, ...op.changes } : v
-  })
-  state.pack = { ...r, visits, base }
-  state.lastSync = r.generated_at
+export async function refreshPack(date: string, scope: 'mine' | 'all', today: string): Promise<void> {
+  const s = state, mine = ++download
+  let r: Omit<Pack, 'base'>, at: number
+  // An operation accepted during the download may be missing in it: ask again.
+  let tries = 0
+  do {
+    at = applied
+    r = await api<Omit<Pack, 'base'>>('/api/field/offline', { query: { date, scope } })
+    if (s !== state || mine !== download) return
+  } while (at !== applied && ++tries < 3)
+  putPack(s, { ...r, date, scope }, today)
   persist()
   emit()
 }
 
-/** Change a visit locally and queue it (edits to one visit are merged into one operation). */
+/** Change a visit locally and queue it (edits to one visit are merged into one operation until it is sent). */
 export function updateVisit(id: string, changes: Partial<Visit>) {
-  const pack = state.pack
-  if (!pack) return
-  const v = pack.visits.find(x => x.id === id)
-  if (!v) return
-  Object.assign(v, changes)
-  if (changes.checkin_at && v.status === 'planned') v.status = 'in_progress'
-  if (changes.checkout_at && (v.status === 'planned' || v.status === 'in_progress')) v.status = 'done'
-  const existing = state.ops.find(o => o.kind === 'visit.update' && o.visit_id === id) as Extract<Op, { kind: 'visit.update' }> | undefined
-  const statusChange = v.status !== (pack.base[id]?.status ?? v.status) ? { status: v.status } : {}
-  if (existing) existing.changes = { ...existing.changes, ...changes, ...statusChange }
-  else state.ops.push({ op_id: opId(), kind: 'visit.update', visit_id: id, base: pack.base[id] || pick(v), base_version: v.version, changes: { ...changes, ...statusChange } })
+  if (!changeVisit(state, id, changes, opId)) return
   persist()
   emit()
 }
@@ -101,15 +119,15 @@ export function updateVisit(id: string, changes: Partial<Visit>) {
 export function addCustomerNote(contactId: string, body: string) {
   const created = new Date().toISOString()
   state.ops.push({ op_id: opId(), kind: 'note.create', contact_id: contactId, body, created_at: created })
-  const c = state.pack?.contacts.find(x => x.id === contactId)
-  if (c) c.notes = [{ id: `local-${created}`, body, created_at: created }, ...c.notes]
+  for (const p of state.packs) p.contacts = p.contacts.map(c => (c.id === contactId ? { ...c, notes: [{ id: `local-${created}`, body, created_at: created }, ...c.notes] } : c))
   persist()
   emit()
 }
 
-/** Keep a photo for upload: copied into the app's documents (the camera cache can be cleared). */
-export function queuePhoto(visitId: string, uri: string) {
+/** Keep a photo for upload: copied into the app's documents (the camera cache can be cleared). False: too big to ever arrive. */
+export function queuePhoto(visitId: string, uri: string): boolean {
   const id = opId()
+  try { if ((new File(uri).size || 0) > MAX_PHOTO_BYTES) return false } catch { /* size unknown: the server decides */ }
   let stored = uri
   try {
     const src = new File(uri)
@@ -120,57 +138,73 @@ export function queuePhoto(visitId: string, uri: string) {
   state.photos.push({ op_id: id, visit_id: visitId, uri: stored, taken_at: new Date().toISOString(), tries: 0 })
   persist()
   emit()
+  return true
 }
 
-export const pendingCount = () => state.ops.length + state.photos.length
+/** Throw a photo away that the server does not take. */
+export function deletePhoto(opIdOfPhoto: string) {
+  const job = state.photos.find(p => p.op_id === opIdOfPhoto)
+  if (!job) return
+  state.photos = state.photos.filter(p => p !== job)
+  try { new File(job.uri).delete() } catch { /* already gone */ }
+  persist()
+  emit()
+}
 
-/** Send queued operations, then photos. Never throws; returns false when offline. */
-export async function sync(): Promise<boolean> {
-  if (state.syncing) return true
-  state.syncing = true
+/** Work that can still be sent (photos the server refused wait for the rep, not for the network). */
+export const pendingCount = () => state.ops.length + state.photos.filter(p => !p.refused).length
+
+/** 'denied': signed in, but this person may not change visits; 'failed': the server has a problem. The work stays in both. */
+export type SyncResult = 'ok' | 'offline' | 'denied' | 'failed'
+
+/** Send queued operations, then photos. Never throws. */
+export async function sync(): Promise<SyncResult> {
+  const s = state
+  if (!s.key || s.syncing) return 'ok'
+  let result: SyncResult = 'ok'
+  s.syncing = true
   emit()
   try {
-    if (state.ops.length) {
-      const batch = state.ops.slice(0, 50)
-      const r = await api<{ results: { op_id: string; ok: boolean; duplicate?: boolean; code?: string; error?: string; visit?: Visit; conflicts?: string[] }[] }>('/api/field/sync', { method: 'POST', body: { ops: batch } })
-      for (const res of r.results) {
-        const op = batch.find(o => o.op_id === res.op_id)
-        const retry = !res.ok && (res.code === 'retry' || res.code === 'version_conflict')
-        if (!retry) state.ops = state.ops.filter(o => o.op_id !== res.op_id)
-        if (res.visit && state.pack) {
-          // Server copy (merged) becomes the new base; newer local edits stay on top.
-          const later = state.ops.find(o => o.kind === 'visit.update' && o.visit_id === res.visit!.id) as Extract<Op, { kind: 'visit.update' }> | undefined
-          const i = state.pack.visits.findIndex(v => v.id === res.visit!.id)
-          if (i >= 0) state.pack.visits[i] = later ? { ...res.visit, ...later.changes } : res.visit
-          state.pack.base[res.visit.id] = pick(res.visit)
-          if (later) { later.base = pick(res.visit); later.base_version = res.visit.version }
-          if (res.conflicts?.length) state.messages.push('fv_merged')
-        }
-        if (!res.ok && !retry && op) state.messages.push(`refused:${res.error || res.code || ''}`)
-      }
+    for (let more = true; more && s.ops.length;) {
+      const batch = s.ops.slice(0, 50)
+      // From here on the server may have them, even if its answer never arrives: noted on the phone first.
+      for (const o of batch) o.sent = true
+      persist(s)
+      const r = await api<{ results: OpResult[] }>('/api/field/sync', { method: 'POST', body: { ops: batch.map(({ sent: _sent, ...o }) => o) } })
+      if (s !== state) return 'ok' // signed out or another account: sent again next time, the server knows the ids
+      more = applyResults(s, batch, r.results) > 0
+      applied++
+      persist(s)
     }
-    for (const job of state.photos.slice()) {
+    for (const job of s.photos.filter(p => !p.refused)) {
       try {
         const data = await new File(job.uri).base64()
+        if (s !== state) return 'ok'
         await api(`/api/field/visits/${job.visit_id}/photos`, { method: 'POST', body: { data, taken_at: job.taken_at, op_id: job.op_id } })
-        state.photos = state.photos.filter(p => p.op_id !== job.op_id)
+        if (s !== state) return 'ok'
+        s.photos = s.photos.filter(p => p.op_id !== job.op_id)
         try { new File(job.uri).delete() } catch { /* already gone */ }
-        const v = state.pack?.visits.find(x => x.id === job.visit_id)
-        if (v) v.photos = [...v.photos, { path: job.op_id, taken_at: job.taken_at }]
+        const photo = { path: job.op_id, taken_at: job.taken_at }
+        for (const p of s.packs) p.visits = p.visits.map(v => (v.id === job.visit_id ? { ...v, photos: [...v.photos, photo] } : v))
+        applied++
       } catch (e) {
+        if (s !== state) return 'ok'
         if (e instanceof ApiError && e.status === 0) throw e
         job.tries++
-        if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 429) state.photos = state.photos.filter(p => p.op_id !== job.op_id)
+        if (!(e instanceof ApiError)) {
+          // The file itself cannot be read (it was cleared from the phone).
+          if (job.tries >= 3) job.refused = 'photo_unreadable'
+        } else if (photoRefused(e.status)) job.refused = e.code || e.message
+        else result = e.status === 403 ? 'denied' : 'failed'
+        if (job.refused) s.messages.push(refusal(job.refused, e instanceof ApiError ? e.message : ''))
       }
     }
-    state.lastSync = new Date().toISOString()
-    return true
-  } catch {
-    return false
+    return result
+  } catch (e) {
+    return !(e instanceof ApiError) || e.status === 0 ? 'offline' : e.status === 403 ? 'denied' : 'failed'
   } finally {
-    state.syncing = false
-    persist()
-    emit()
+    s.syncing = false
+    if (s === state) { persist(s); emit() }
   }
 }
 

@@ -10,7 +10,7 @@ const iso = (v: unknown): string | null => {
 
 export function couponFields(b: Record<string, unknown>) {
   const code = normalizeCode(b.code)
-  if (!code) return { error: 'Code must be 3–32 letters, digits, - or _', code: 'invalid_code' } as const
+  if (!code) return { error: 'Code must be 3–32 letters, digits, - or _', code: 'coupon_code_invalid' } as const
   const type = b.discount_type === 'fixed' ? 'fixed' : 'percent'
   const value = Number(b.discount_value)
   if (!Number.isFinite(value) || value <= 0 || (type === 'percent' && value > 100)) return { error: 'Enter a valid discount', code: 'invalid_value' } as const

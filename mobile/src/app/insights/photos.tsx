@@ -13,6 +13,7 @@ import { useSalesT, type SalesKey } from '@/i18n/sales'
 import { Badge, Btn, Card, Chips, Empty, Loader, Screen, T, TopBar, useToast } from '@/components/ui'
 import { GateView, useRunner } from '@/components/CrmKit'
 import { Icon } from '@/components/Icon'
+import { usePhone } from '@/lib/usePhone'
 
 interface Photo {
   id: string; contact_id: string | null; phone: string | null; media_url: string | null; status: string; description: string | null
@@ -24,6 +25,7 @@ type Status = 'matched' | 'no_match' | 'failed'
 export default function Photos() {
   const { fmtRelative, fmtNumber } = useI18n()
   const st = useSalesT()
+  const { who: nameOf } = usePhone()
   const money = useMoney()
   const toast = useToast()
   const { can } = useFeatures()
@@ -56,7 +58,7 @@ export default function Photos() {
             const products = ph.products || {}
             const matches = (ph.matches || []).filter(m => products[m.product_id]).slice(0, 5)
             const sel = picked[ph.id] ?? matches.slice(0, 1).map(m => m.product_id)
-            const who = ph.contact?.name || (ph.contact?.phone || ph.phone ? `+${ph.contact?.phone || ph.phone}` : '—')
+            const who = nameOf(ph.contact?.name, ph.contact?.phone || ph.phone)
             return (
               <Card style={{ gap: 10 }}>
                 <View style={{ flexDirection: 'row', gap: 12 }}>

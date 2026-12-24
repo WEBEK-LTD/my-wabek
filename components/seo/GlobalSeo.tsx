@@ -7,6 +7,7 @@ import { BRAND_ASSETS, brandOverride } from '@/hooks/useWhiteLabel'
 import { SHELL_ROUTE_RE } from '@/lib/i18n'
 import { useT } from '@/lib/i18n-local'
 import { isPrivatePath, isSeoLang, type PublicSeoConfig } from '@/lib/seo/config'
+import { ownHeadRoute, ownTitleRoute } from '@/lib/seo/own-head'
 import { Button } from '@/components/ui'
 import messages from '@/locales/public/seo'
 import { useSeo } from './SeoContext'
@@ -107,9 +108,6 @@ function ConsentBanner({ onChoose }: { onChoose: (v: 'granted' | 'denied') => vo
   )
 }
 
-/** Routes that set their own tab title: auth screens (<AuthLayout>) and the error pages. */
-const OWN_TITLE_RE = /^\/(auth\/(login|register|forgot-password|reset-password|team-invite)|404|500)$/
-
 /**
  * Site-wide head for every route (favicon, viewport, fallback title) plus,
  * on public routes only (not /dashboard or /admin): search-engine
@@ -123,7 +121,10 @@ export function GlobalSeo() {
   const [consent, setConsent, consentReady] = useConsent()
   const { lang } = useT(messages)
   const isShell = SHELL_ROUTE_RE.test(router.pathname)
-  const ownTitle = !!page || OWN_TITLE_RE.test(router.pathname)
+  // The browser keeps the tags of whichever <Head> rendered last, and this one renders
+  // again when the settings arrive: a fallback here would replace what the page itself says.
+  const ownHead = isShell || !!page || ownHeadRoute(router.pathname)
+  const ownTitle = !!page || ownTitleRoute(router.pathname)
   const path = (router.asPath || '/').split(/[?#]/)[0] || '/'
   const favicon = brandOverride(config.favicon) || BRAND_ASSETS.favicon
   const v = config.verification
@@ -136,19 +137,16 @@ export function GlobalSeo() {
   return (
     <>
       <Head>
-        {/* Fallback title only on routes that set none: withSeo() routes render
-            <PageSeo>, the auth screens <AuthLayout>. next/head keeps the title of the
-            last-mounted <Head>, which is not always the page's after hydration, so
-            the browser tab showed "WABEK" instead of the page title. */}
+        {/* Fallbacks only on routes that set none themselves (lib/seo/own-head.ts). */}
         {!ownTitle && <title key="title">{config.siteName}</title>}
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
         <link key="favicon" rel="icon" href={favicon} />
         <link key="apple-touch-icon" rel="apple-touch-icon" href={brandOverride(config.favicon) || BRAND_ASSETS.appleTouch} />
         {/* Web app manifest (the kiosk page links its own). */}
         {router.pathname !== '/kiosk' && <link key="manifest" rel="manifest" href="/site.webmanifest" />}
-        {!isShell && fallbackDesc && <meta key="description" name="description" content={fallbackDesc} />}
-        {!isShell && <meta key="robots" name="robots" content={noindex ? 'noindex, follow' : 'index, follow'} />}
-        {!isShell && !noindex && <link key="canonical" rel="canonical" href={config.siteUrl + (path === '/' ? '' : path)} />}
+        {!ownHead && fallbackDesc && <meta key="description" name="description" content={fallbackDesc} />}
+        {!ownHead && <meta key="robots" name="robots" content={noindex ? 'noindex, follow' : 'index, follow'} />}
+        {!ownHead && !noindex && <link key="canonical" rel="canonical" href={config.siteUrl + (path === '/' ? '' : path)} />}
         {!isShell && v.google && <meta key="v-google" name="google-site-verification" content={v.google} />}
         {!isShell && v.bing && <meta key="v-bing" name="msvalidate.01" content={v.bing} />}
         {!isShell && v.yandex && <meta key="v-yandex" name="yandex-verification" content={v.yandex} />}

@@ -26,7 +26,7 @@ function applyFilters<Q extends { eq: any; or: any; gte: any; lte: any }>(query:
   if (typeof f.action_filter === 'string' && f.action_filter && f.action_filter !== 'all') q = q.eq('action', f.action_filter)
   if (term) q = q.or(`action.ilike.%${term}%,ip_address.ilike.%${term}%,resource.ilike.%${term}%`)
   const df = f.date_from ? new Date(String(f.date_from)) : null
-  const dt = f.date_to ? new Date(String(f.date_to) + 'T23:59:59') : null
+  const dt = f.date_to ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(String(f.date_to)) ? `${f.date_to}T23:59:59.999Z` : String(f.date_to)) : null
   if (df && !isNaN(df.getTime())) q = q.gte('created_at', df.toISOString())
   if (dt && !isNaN(dt.getTime())) q = q.lte('created_at', dt.toISOString())
   return q

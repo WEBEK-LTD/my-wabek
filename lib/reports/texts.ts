@@ -1,4 +1,5 @@
 // Weekly report / morning brief texts and formatting (server side).
+import { symbolOrder } from '@/lib/symbol-order'
 import { translate } from '@/lib/i18n-local'
 import dict from '@/locales/dashboard/reports/messages'
 import type { Suggestion } from './core/brief'
@@ -13,7 +14,7 @@ export const tr = (lang: Lang, key: Key, vars?: Record<string, string | number>)
 const INTL: Record<Lang, string> = { en: 'en-GB', ar: 'ar-u-nu-latn', fr: 'fr-FR', tr: 'tr-TR' }
 
 export function fmtMoney(amount: number, currency: string, lang: Lang): string {
-  try { return new Intl.NumberFormat(INTL[lang], { style: 'currency', currency, maximumFractionDigits: 0 }).format(amount) } catch { return `${Math.round(amount)} ${currency}` }
+  try { return symbolOrder(new Intl.NumberFormat(INTL[lang], { style: 'currency', currency, maximumFractionDigits: 0 }).format(amount)) } catch { return `${Math.round(amount)} ${currency}` }
 }
 export function fmtNum(n: number, lang: Lang): string {
   try { return new Intl.NumberFormat(INTL[lang]).format(n) } catch { return String(n) }

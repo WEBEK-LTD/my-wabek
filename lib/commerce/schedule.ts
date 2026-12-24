@@ -73,6 +73,13 @@ export function subscriptionAction(sub: SubscriptionLike, today: string): 'remin
   return null
 }
 
+/** Next delivery of a recurring order that starts again: a date that passed while it was paused becomes tomorrow. */
+export const resumeDate = (nextRunOn: string, today: string): string => (nextRunOn < today ? addInterval(today, 'day', 1) : nextRunOn)
+
+/** The customer can still answer the last reminder: until the delivery it was about, and for 7 days at least. */
+export const reminderOpen = (sub: SubscriptionLike, today: string): boolean =>
+  !!sub.last_reminded_for && daysBetween(today, sub.last_reminded_for) >= Math.min(sub.remind_days_before - 7, 0)
+
 /** Next cycle date strictly after `today` (skips missed cycles instead of creating a backlog). */
 export function nextCycle(from: string, unit: IntervalUnit, every: number, today: string): string {
   let next = addInterval(from, unit, every)

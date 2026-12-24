@@ -136,19 +136,6 @@ export const LIMITED_KINDS = {
 export type LimitedKind = keyof typeof LIMITED_KINDS
 
 /**
- * Effective cap from a plan column, like lib/middleware checkPlanLimit:
- * negative / missing = unlimited (null); 0 = unlimited unless
- * PLAN_LIMIT_ZERO=none (then 0 = none allowed).
- */
-export function effectiveCap(raw: unknown, zeroMeansNone: boolean): number | null {
-  if (raw === undefined || raw === null || raw === '') return null
-  const n = parseInt(String(raw), 10)
-  if (!Number.isFinite(n) || n < 0) return null
-  if (n === 0) return zeroMeansNone ? 0 : null
-  return n
-}
-
-/**
  * A record is editable when it is among the `cap` OLDEST records of its kind
  * (created_at, then id); newer ones are read-only. `rank` = how many records
  * of the kind are older than it.

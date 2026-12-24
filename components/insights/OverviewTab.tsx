@@ -1,7 +1,7 @@
 // Insights › Overview: KPIs, next-month revenue forecast with its band and
 // drivers, churn distribution, segment summary.
 import React from 'react'
-import {
+import { ArrowRightIcon,
   ArrowTrendingUpIcon, BanknotesIcon, ExclamationTriangleIcon, InformationCircleIcon, SparklesIcon, UsersIcon,
 } from '@heroicons/react/24/outline'
 import { Card, CardHeader, Donut, StatCard, cn } from '@/components/ui'
@@ -150,7 +150,7 @@ export function OverviewTab({ run, features, onTab }: { run: InsightRun; feature
                 centerLabel={fmtNumber(churn.high)} centerSub={t('level_high')} />
             </div>
             <button type="button" onClick={() => onTab('at_risk')} className="mt-2 w-full rounded-xl border border-line-soft px-3 py-2 text-sm font-medium text-link hover:bg-surface-2">
-              {t('tab_at_risk')} →
+              {t('tab_at_risk')}<ArrowRightIcon className="ms-1 inline h-3.5 w-3.5 rtl:-scale-x-100" aria-hidden="true" />
             </button>
           </Card>
         )}
@@ -171,7 +171,7 @@ export function OverviewTab({ run, features, onTab }: { run: InsightRun; feature
           ) : <p className="py-6 text-center text-sm text-muted">{t('segments_empty')}</p>}
           {segs.length > 0 && (
             <button type="button" onClick={() => onTab('segments')} className="mt-2 inline-flex items-center gap-1.5 text-sm font-medium text-link">
-              <SparklesIcon className="h-4 w-4" aria-hidden="true" />{t('tab_segments')} →
+              <SparklesIcon className="h-4 w-4" aria-hidden="true" />{t('tab_segments')}<ArrowRightIcon className="h-3.5 w-3.5 rtl:-scale-x-100" aria-hidden="true" />
             </button>
           )}
         </Card>

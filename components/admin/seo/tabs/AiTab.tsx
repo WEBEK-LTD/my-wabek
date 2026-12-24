@@ -5,7 +5,7 @@ import { BeakerIcon, CodeBracketIcon, DocumentTextIcon, KeyIcon, PlusIcon, Spark
 import { Badge, Button, Card, Input, Select, Textarea } from '@/components/ui'
 import { useAdminT } from '../../i18n'
 import { CopyButton, ScoreRing } from '../../shared'
-import { PUBLIC_PAGES } from '../data'
+import { PUBLIC_PAGES, SCHEMA_TYPES } from '../data'
 import type { SeoState } from '../useSeoAdmin'
 import { CharCount, LangPills, ListRow, PriorityBadge, SeoCard, SerpPreview, usePageLabel } from '../ui'
 import { SEO_LANGS, langUrl } from '@/lib/seo/config'
@@ -86,7 +86,7 @@ export function AiTab({ s }: { s: SeoState }) {
         <SeoCard icon={CodeBracketIcon} title={t('aiSchemaGenerator')} subtitle={t('describePageCompleteValid')}>
           <div className="grid gap-2 sm:grid-cols-[180px_1fr]">
             <Select value={s.schemaType} onChange={e => s.setSchemaType(e.target.value)} aria-label={t('schemaType')}
-              options={['Organization', 'WebSite', 'SoftwareApplication', 'FAQPage', 'Article', 'BreadcrumbList', 'Product', 'HowTo', 'LocalBusiness', 'WebPage'].map(t => ({ value: t, label: t }))} />
+              options={SCHEMA_TYPES.map(t => ({ value: t, label: t }))} />
             <Input value={s.schemaDesc} onChange={e => s.setSchemaDesc(e.target.value)} placeholder={t('describePageEG')} aria-label={t('pageDescription')} />
           </div>
           <Button icon={SparklesIcon} loading={s.aiLoading === 'schema'} onClick={s.generateSchema}>{t('generateSchema')}</Button>

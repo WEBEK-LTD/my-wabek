@@ -10,6 +10,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout'
 import { Badge, Button, ConfirmDialog, EmptyState, PageHeader, Skeleton, TabPanel, Tabs } from '@/components/ui'
 import { ProviderTile } from '@/components/crm-integrations/ProviderTile'
 import { OverviewTab, ActivityTab, type DetailResponse } from '@/components/crm-integrations/DetailOverview'
+import { ConnectModal } from '@/components/crm-integrations/ConnectModal'
 import { MessagesTab } from '@/components/crm-integrations/DetailMessages'
 import { DataTab } from '@/components/crm-integrations/DetailData'
 import { SettingsTab } from '@/components/crm-integrations/DetailSettings'
@@ -30,6 +31,7 @@ export default function ConnectionPage() {
   const [tab, setTab] = useState('overview')
   const [confirmOff, setConfirmOff] = useState(false)
   const [disconnecting, setDisconnecting] = useState(false)
+  const [reconnect, setReconnect] = useState(false)
   const perms = usePermissions()
   const canEdit = perms.can('connectors', 'edit')
   const { data, isLoading, error, refetch } = useQuery<DetailResponse>(['crm-connection', id],
@@ -98,7 +100,7 @@ export default function ConnectionPage() {
             </PageHeader>
 
             <TabPanel idPrefix="cd" id="overview" active={tab}>
-              <OverviewTab data={data!} def={def} canEdit={canEdit} onChanged={reload} carriers={(all?.connections || []).filter(c => c.category === 'shipping')} onOpenTab={openTab} />
+              <OverviewTab data={data!} def={def} canEdit={canEdit} onChanged={reload} onReconnect={() => setReconnect(true)} carriers={(all?.connections || []).filter(c => c.category === 'shipping')} onOpenTab={openTab} />
             </TabPanel>
             {showMessages && <TabPanel idPrefix="cd" id="messages" active={tab}><MessagesTab data={data!} def={def} canEdit={canEdit} onSaved={reload} /></TabPanel>}
             {def.category !== 'shipping' && (
@@ -114,6 +116,8 @@ export default function ConnectionPage() {
           </>
         )}
       </div>
+      <ConnectModal provider={reconnect && def ? def : null} initial={conn?.settings} oauthReady={def ? all?.oauth_ready?.[def.id] !== false : false}
+        onClose={() => setReconnect(false)} onConnected={newId => { setReconnect(false); if (newId === id) reload() }} />
       <ConfirmDialog open={confirmOff} onClose={() => setConfirmOff(false)} onConfirm={disconnect} destructive loading={disconnecting}
         title={t('d_disconnect_title', { name })} description={t('d_disconnect_desc')} confirmLabel={t('d_disconnect')} cancelLabel={t('cancel')} />
     </DashboardLayout>

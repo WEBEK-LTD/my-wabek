@@ -1,10 +1,10 @@
 // CRM quick wins — pure business logic (no imports, no I/O).
 // Unit tests: `node --test --experimental-strip-types lib/crm-qw/logic.test.ts`.
 //
-// Everything that decides something (what a customer's reply means, how risky
-// an order is, which open order a payment receipt belongs to, whether a
-// receipt may be marked paid without a human, ROI maths) lives here so it can
-// be tested without a database.
+// Everything that decides something (how risky an order is, which open order a
+// payment receipt belongs to, whether a receipt may be marked paid without a
+// human, ROI maths) lives here so it can be tested without a database. What a
+// customer's reply means: ./cod-reply.
 
 /* ── Phones ──────────────────────────────────────────────────────────────── */
 
@@ -45,36 +45,6 @@ export function normalizePhone(raw: unknown, defaultCountryCode?: string | null)
 
 export type CodAction = 'confirm' | 'cancel' | 'reschedule'
 
-const REPLY_WORDS: Record<CodAction, string[]> = {
-  confirm: [
-    'yes', 'y', 'confirm', 'confirmed', 'i confirm', 'ok', 'okay', 'sure', 'confirm order',
-    'نعم', 'ايوه', 'أيوه', 'ايوا', 'اكيد', 'أكيد', 'تأكيد', 'تاكيد', 'أؤكد', 'اؤكد', 'موافق', 'تمام', 'تأكيد الطلب', 'تاكيد الطلب', 'مؤكد',
-    'oui', 'confirmer', 'je confirme', 'confirmé', 'confirme',
-    'evet', 'onayla', 'onaylıyorum', 'onayliyorum', 'tamam', 'onay',
-  ],
-  cancel: [
-    'no', 'n', 'cancel', 'cancel order', 'cancelled', 'canceled',
-    'لا', 'إلغاء', 'الغاء', 'ألغي', 'الغي', 'إلغاء الطلب', 'الغاء الطلب', 'لا اريد', 'لا أريد', 'ملغي',
-    'non', 'annuler', 'annulez', "j'annule",
-    'hayır', 'hayir', 'iptal', 'iptal et',
-  ],
-  reschedule: [
-    'reschedule', 'later', 'change date', 'another day', 'change delivery date', 'new date',
-    'تأجيل', 'تاجيل', 'موعد آخر', 'موعد اخر', 'تغيير الموعد', 'تغيير موعد التوصيل', 'لاحقا', 'لاحقًا', 'يوم آخر',
-    'reporter', 'plus tard', 'changer la date', 'autre jour',
-    'ertele', 'başka gün', 'baska gun', 'tarih değiştir', 'tarihi değiştir',
-  ],
-}
-
-function cleanReply(text: string): string {
-  return asciiDigits(text)
-    .toLowerCase()
-    // emoji / symbols / punctuation (keep letters of every script, digits, spaces, apostrophes)
-    .replace(/[^\p{L}\p{N}\s']/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
 /** `cod:<order id>:<action>` button payload (Cloud API interactive + template quick replies). */
 export function codPayload(orderId: string, action: CodAction): string {
   return `cod:${orderId}:${action}`
@@ -84,30 +54,6 @@ export function parseCodPayload(payload: unknown): { orderId: string; action: Co
   if (typeof payload !== 'string') return null
   const m = payload.match(/^cod:([0-9a-f-]{36}):(confirm|cancel|reschedule)$/i)
   return m ? { orderId: m[1].toLowerCase(), action: m[2].toLowerCase() as CodAction } : null
-}
-
-/**
- * What a customer's reply to a confirmation means. Numbered replies (WhatsApp
- * Web has no buttons): 1 = confirm, 2 = cancel, 3 = new date. Only short
- * replies are read; a long message goes to the team instead.
- */
-export function parseCodReply(text: unknown, opts: { allowReschedule?: boolean } = {}): CodAction | null {
-  if (typeof text !== 'string') return null
-  const t = cleanReply(text)
-  if (!t || t.length > 40) return null
-  const allowRes = opts.allowReschedule !== false
-  if (t === '1') return 'confirm'
-  if (t === '2') return 'cancel'
-  if (t === '3') return allowRes ? 'reschedule' : null
-  const order: CodAction[] = ['cancel', 'reschedule', 'confirm'] // "no, cancel" must not read as confirm
-  for (const action of order) {
-    if (action === 'reschedule' && !allowRes) continue
-    for (const w of REPLY_WORDS[action]) {
-      const word = cleanReply(w)
-      if (t === word || t.startsWith(word + ' ') || t.endsWith(' ' + word)) return action
-    }
-  }
-  return null
 }
 
 /* ── Fake-order signals ──────────────────────────────────────────────────── */
@@ -143,29 +89,46 @@ export function scoreOrderRisk(i: RiskInput): RiskResult {
   return { score, level, reasons }
 }
 
+/* ── Money ───────────────────────────────────────────────────────────────── */
+
+export interface Money { currency: string; amount: number }
+
+const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
+const round2 = (n: number) => Math.round(n * 100) / 100
+
+/** Totals per currency, `main` first (it also takes the amounts without a currency). Different currencies are never added. */
+export function moneyTotals(rows: { currency?: string | null; amount: unknown }[], main = ''): Money[] {
+  const sums = new Map<string, number>()
+  for (const r of rows) sums.set(r.currency || main, (sums.get(r.currency || main) || 0) + num(r.amount))
+  // Three decimals: the smallest unit of KWD, BHD, OMR and others.
+  return Array.from(sums, ([currency, amount]) => ({ currency, amount: Math.round(amount * 1000) / 1000 })).filter(m => m.amount)
+    .sort((a, b) => Number(b.currency === main) - Number(a.currency === main) || b.amount - a.amount)
+}
+
 /* ── COD KPIs ────────────────────────────────────────────────────────────── */
 
-export interface KpiOrder { status: string; total: number | string | null; sent_at?: string | null }
+export interface KpiOrder { status: string; total: number | string | null; currency?: string | null; sent_at?: string | null }
 export interface CodKpis {
   orders: number; sent: number; confirmed: number; cancelled: number; noAnswer: number; awaiting: number; flagged: number; failed: number
   /** confirmed / (confirmed + cancelled + no answer); null without any decided order. */
   confirmationRate: number | null
+  /** In the account's currency; the totals list every currency. */
   confirmedValue: number; cancelledValue: number
+  confirmedTotals: Money[]; cancelledTotals: Money[]
   /** Shipping cost not spent on orders that were cancelled or never answered. */
   moneySaved: number
 }
 
-const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
-
-export function codKpis(orders: KpiOrder[], costPerFailedDelivery: number): CodKpis {
-  const k: CodKpis = { orders: 0, sent: 0, confirmed: 0, cancelled: 0, noAnswer: 0, awaiting: 0, flagged: 0, failed: 0, confirmationRate: null, confirmedValue: 0, cancelledValue: 0, moneySaved: 0 }
+export function codKpis(orders: KpiOrder[], costPerFailedDelivery: number, currency = ''): CodKpis {
+  const k: CodKpis = { orders: 0, sent: 0, confirmed: 0, cancelled: 0, noAnswer: 0, awaiting: 0, flagged: 0, failed: 0, confirmationRate: null, confirmedValue: 0, cancelledValue: 0, confirmedTotals: [], cancelledTotals: [], moneySaved: 0 }
+  const totals = (statuses: string[]) => moneyTotals(orders.filter(o => statuses.includes(o.status)).map(o => ({ currency: o.currency, amount: o.total })), currency)
   for (const o of orders) {
     k.orders++
     if (o.sent_at) k.sent++
     switch (o.status) {
-      case 'confirmed': case 'rescheduled': k.confirmed++; k.confirmedValue += num(o.total); break
-      case 'cancelled': k.cancelled++; k.cancelledValue += num(o.total); break
-      case 'no_answer': k.noAnswer++; k.cancelledValue += num(o.total); break
+      case 'confirmed': case 'rescheduled': k.confirmed++; break
+      case 'cancelled': k.cancelled++; break
+      case 'no_answer': k.noAnswer++; break
       case 'awaiting_reply': case 'reschedule_requested': case 'pending': k.awaiting++; break
       case 'flagged': k.flagged++; break
       case 'failed': k.failed++; break
@@ -173,9 +136,11 @@ export function codKpis(orders: KpiOrder[], costPerFailedDelivery: number): CodK
   }
   const decided = k.confirmed + k.cancelled + k.noAnswer
   k.confirmationRate = decided ? Math.round((k.confirmed / decided) * 1000) / 10 : null
-  k.moneySaved = Math.round((k.cancelled + k.noAnswer) * Math.max(0, num(costPerFailedDelivery)) * 100) / 100
-  k.confirmedValue = Math.round(k.confirmedValue * 100) / 100
-  k.cancelledValue = Math.round(k.cancelledValue * 100) / 100
+  k.moneySaved = round2((k.cancelled + k.noAnswer) * Math.max(0, num(costPerFailedDelivery)))
+  k.confirmedTotals = totals(['confirmed', 'rescheduled'])
+  k.cancelledTotals = totals(['cancelled', 'no_answer'])
+  k.confirmedValue = k.confirmedTotals.find(m => m.currency === currency)?.amount || 0
+  k.cancelledValue = k.cancelledTotals.find(m => m.currency === currency)?.amount || 0
   return k
 }
 
@@ -267,10 +232,13 @@ function nameTokens(s: string | null | undefined): string[] {
   return String(s || '').toLowerCase().split(/[^\p{L}]+/u).filter(w => w.length >= 3)
 }
 
+const isoCurrency = (c: string | null | undefined) => (/^[a-z]{3}$/i.test(c || '') ? String(c).toUpperCase() : '')
+
 /**
- * Scores every open order against a receipt. Amount is the main signal; the
- * same customer, timing, an order number in the transfer reference and the
- * sender's name add to it. Score 0..1.
+ * Scores every open order against a receipt. Amount is the main signal (only
+ * when the currencies do not contradict each other); the same customer,
+ * timing, an order number in the transfer reference and the sender's name add
+ * to it. Score 0..1.
  */
 export function matchReceipt(
   r: Pick<ReceiptExtraction, 'amount' | 'currency' | 'paid_at' | 'reference' | 'sender_name'>,
@@ -279,11 +247,14 @@ export function matchReceipt(
 ): MatchResult {
   const ranked: CandidateScore[] = []
   const when = Date.parse(r.paid_at || '') || Date.parse(ctx.receivedAt)
+  const paidIn = isoCurrency(r.currency)
   for (const c of candidates) {
     const reasons: string[] = []
     let s = 0
     const total = num(c.total)
-    if (r.amount && total > 0) {
+    const orderIn = isoCurrency(c.currency)
+    if (paidIn && orderIn && paidIn !== orderIn) reasons.push('currency_differs')
+    else if (r.amount && total > 0) {
       const diff = Math.abs(r.amount - total) / total
       if (diff <= 0.005) { s += 0.55; reasons.push('amount_exact') }
       else if (diff <= 0.02) { s += 0.3; reasons.push('amount_close') }
@@ -298,7 +269,7 @@ export function matchReceipt(
     const ref = String(r.reference || '').toLowerCase()
     const ids = [c.order_number, c.external_id].filter(Boolean).map(x => String(x).toLowerCase().replace(/^#/, ''))
     if (ref && ids.some(id => id.length >= 3 && ref.includes(id))) { s += 0.2; reasons.push('reference') }
-    if (r.currency && c.currency && r.currency.toUpperCase() === c.currency.toUpperCase()) s += 0.03
+    if (paidIn && paidIn === orderIn) s += 0.03
     const sender = nameTokens(r.sender_name), cust = nameTokens(c.customer_name)
     if (sender.length && cust.some(w => sender.includes(w))) { s += 0.07; reasons.push('sender_name') }
     ranked.push({ orderId: c.id, score: Math.min(1, Math.round(s * 1000) / 1000), reasons })
@@ -319,12 +290,14 @@ export function receiptConfidence(extraction: number, match: number): number {
 export function decideReceipt(p: {
   isReceipt: boolean; amount: number | null; match: MatchResult; extractionConfidence: number
   autoMarkPaid: boolean; autoThreshold: number
+  /** Another receipt of the account shows the same payment. */
+  duplicate?: boolean
 }): { status: 'auto_matched' | 'needs_review' | 'unreadable'; confidence: number } {
   if (!p.isReceipt || !p.amount) return { status: 'unreadable', confidence: 0 }
   const confidence = p.match.best ? receiptConfidence(p.extractionConfidence, p.match.best.score) : 0
   const threshold = Math.max(AUTO_MATCH_FLOOR, Math.min(1, p.autoThreshold || 0))
   const exact = !!p.match.best?.reasons.includes('amount_exact')
-  if (p.autoMarkPaid && p.match.best && !p.match.ambiguous && exact && confidence >= threshold) {
+  if (p.autoMarkPaid && !p.duplicate && p.match.best && !p.match.ambiguous && exact && confidence >= threshold) {
     return { status: 'auto_matched', confidence }
   }
   return { status: 'needs_review', confidence }
@@ -403,6 +376,25 @@ export function roiRow(i: RoiInput): RoiRow {
     cpa: i.cost > 0 && i.conversions ? r2(i.cost / i.conversions) : null,
     roas: i.cost > 0 ? r2(i.revenue / i.cost) : null,
     roi: i.cost > 0 ? r2(((i.revenue - i.cost) / i.cost) * 100) : null,
+  }
+}
+
+export interface MoneyRoiRow extends RoiRow { revenueTotals: Money[]; costTotals: Money[] }
+
+/**
+ * The same with sales and spend in any currencies. `revenue` and `cost` are the
+ * part in the report's `currency`, the totals list every currency. A cost per
+ * lead needs all the spend in one currency; ROAS and ROI also the sales in that one.
+ */
+export function moneyRoiRow(i: { key: string; leads: number; conversions: number; sales: Money[]; spend: Money[] }, currency: string): MoneyRoiRow {
+  const revenueTotals = moneyTotals(i.sales, currency), costTotals = moneyTotals(i.spend, currency)
+  const part = (totals: Money[]) => totals.find(m => m.currency === currency)?.amount || 0
+  const spent = costTotals.length === 1 ? costTotals[0] : null
+  const comparable = !!spent && revenueTotals.every(m => m.currency === spent.currency)
+  return {
+    ...roiRow({ key: i.key, leads: i.leads, conversions: i.conversions, revenue: comparable ? revenueTotals[0]?.amount || 0 : 0, cost: spent?.amount || 0 }),
+    ...(comparable ? {} : { roas: null, roi: null }),
+    revenue: part(revenueTotals), cost: part(costTotals), revenueTotals, costTotals,
   }
 }
 

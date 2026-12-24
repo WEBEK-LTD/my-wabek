@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useMemo, useRef, useState } from 'react'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { RemindMeButton } from '@/components/crm/RemindMe'
 import { useQuery, useMutation, useQueryClient } from 'react-query'
@@ -21,14 +21,20 @@ import { LoadError } from '@/components/analytics/LoadError'
 import { CopyButton } from '@/components/campaigns/copy'
 import { rich } from '@/components/campaigns/rich'
 import {
-  campaignStatus, errorStatus, friendlyError, isMemberForbidden, messageStatus, useTeamRole,
+  campaignStatus, errorBody, errorStatus, friendlyError, isMemberForbidden, messageStatus, useTeamRole,
 } from '@/components/campaigns/shared'
 import { useT } from '@/lib/i18n-local'
 import { useAuthStore } from '@/lib/store'
 import dict from '@/locales/dashboard/contact-detail'
 import common from '@/locales/dashboard/common-a'
 import ContactCrmSection from '@/components/crm-support/ContactCrmSection'
+import { usePauseReason } from '@/components/ai-crm/shared'
 import { canUseWhatsApp, phoneText } from '@/lib/channels/phone-display'
+import { cleanEmail, isEmail } from '@/lib/contact-input'
+import { ConnectNumberButton } from '@/components/numbers/ConnectNumberButton'
+import { MAX_CONTACT_TAGS, splitTags } from '@/lib/tags'
+import { PinnedNotes, type NoteData } from '@/components/crm/Notes'
+import { useCrmAccess, usePeople } from '@/components/crm/shared'
 
 type Key = keyof typeof dict.en
 const TYPE_LABELS: Record<string, Key> = {
@@ -45,13 +51,12 @@ function dayLabel(d: Date, t: (k: Key) => string, fmtDate: (d: Date) => string) 
 
 /* ── Tags editor ─────────────────────────────────────────── */
 
-function TagsEditor({ tags, onSave, saving, disabled }: { tags: string[]; onSave: (t: string[]) => void; saving?: boolean; disabled?: boolean }) {
+function TagsEditor({ tags, onSave, saving, disabled }: { tags: string[]; onSave: (t: string[]) => Promise<boolean>; saving?: boolean; disabled?: boolean }) {
   const { t } = useT(dict)
   const [draft, setDraft] = useState('')
-  const add = () => {
-    const next = draft.split(',').map(s => s.trim()).filter(Boolean).filter(s => !tags.includes(s))
-    setDraft('')
-    if (next.length) onSave([...tags, ...next].slice(0, 50))
+  const add = async () => {
+    const next = splitTags(draft).filter(s => !tags.includes(s))
+    if (!next.length || await onSave([...tags, ...next].slice(0, MAX_CONTACT_TAGS))) setDraft('')
   }
   return (
     <div className="space-y-3">
@@ -71,7 +76,7 @@ function TagsEditor({ tags, onSave, saving, disabled }: { tags: string[]; onSave
       </div>
       {!disabled && (
         <form className="flex gap-2" onSubmit={e => { e.preventDefault(); add() }}>
-          <Input size="sm" icon={TagIcon} value={draft} onChange={e => setDraft(e.target.value)} placeholder={t('add_tag_ph')} aria-label={t('new_tag_aria')} maxLength={100} wrapperClassName="flex-1" />
+          <Input size="sm" icon={TagIcon} value={draft} onChange={e => setDraft(e.target.value)} placeholder={t('add_tag_ph')} aria-label={t('new_tag_aria')} maxLength={500} wrapperClassName="flex-1" />
           <Button type="submit" size="sm" variant="secondary" icon={PlusIcon} loading={saving} disabled={!draft.trim()}>{t('add')}</Button>
         </form>
       )}
@@ -83,7 +88,7 @@ function TagsEditor({ tags, onSave, saving, disabled }: { tags: string[]; onSave
 
 function VariablesEditor({ variables, onSave, saving, disabled }: {
   variables: Record<string, string>
-  onSave: (v: Record<string, string>) => void
+  onSave: (v: Record<string, string>) => Promise<boolean>
   saving?: boolean
   disabled?: boolean
 }) {
@@ -93,11 +98,11 @@ function VariablesEditor({ variables, onSave, saving, disabled }: {
   const [editing, setEditing] = useState(false)
   const [rows, setRows] = useState<Array<{ k: string; v: string }>>([])
   const start = () => { setRows(entries.length ? entries.map(([k, v]) => ({ k, v: String(v ?? '') })) : [{ k: '', v: '' }]); setEditing(true) }
-  const save = () => {
+  const save = async () => {
+    // A name without a value is no variable: "is filled" filters and the {name} fallbacks look at the value.
     const out: Record<string, string> = {}
-    for (const r of rows) if (r.k.trim()) out[r.k.trim()] = r.v.slice(0, 1000)
-    onSave(out)
-    setEditing(false)
+    for (const r of rows) if (r.k.trim() && r.v.trim()) out[r.k.trim()] = r.v.slice(0, 1000)
+    if (await onSave(out)) setEditing(false)
   }
 
   if (!editing) return (
@@ -144,17 +149,20 @@ function VariablesEditor({ variables, onSave, saving, disabled }: {
 export default function ContactDetailPage() {
   const { t, fmtNumber, fmtDate, fmtDateTime, fmtRelative, fmtTime } = useT(dict)
   const { t: tc } = useT(common)
+  const pauseReason = usePauseReason()
   const fmtNum = (n: number | null | undefined) => fmtNumber(Number(n) || 0)
   const router = useRouter()
   const { id } = router.query
   const qc = useQueryClient()
   const [editing, setEditing] = useState(false)
   const [editData, setEditData] = useState({ name: '', email: '', tags: '' })
+  const editStart = useRef(editData)
+  const [refusedEmail, setRefusedEmail] = useState('')
   const [quickMsg, setQuickMsg] = useState('')
   const [sendingMsg, setSendingMsg] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [aiBusy, setAiBusy] = useState(false)
-  const { canWrite, roleLabel, role } = useTeamRole()
+  const { canWrite, role } = useTeamRole()
   const canEdit = canWrite('contacts')
   // Quick send = an inbox action: owner, team admin, or a member with Inbox edit.
   const me = useAuthStore(s => s.user)
@@ -165,14 +173,17 @@ export default function ContactDetailPage() {
   const { data, isLoading, isError, error, refetch } = useQuery(
     ['contact', id],
     () => axios.get(`/api/contacts/${id}`).then(r => r.data),
-    { enabled: !!id, retry: false, onSuccess: (d: any) => setEditData({ name: d.contact.name || '', email: d.contact.email || '', tags: d.contact.tags?.join(', ') || '' }) }
+    { enabled: !!id, retry: false }
   )
   const { data: instancesData } = useQuery('instances', () => axios.get('/api/whatsapp/instances').then(r => r.data))
-  const { data: campData } = useQuery('campaigns', () => axios.get('/api/campaigns').then(r => r.data), { retry: false })
 
   const contact = data?.contact
   const messages: any[] = data?.messages || []
   const messagesHidden = data?.messages_hidden === true
+  const pinned: NoteData[] = data?.pinned_notes || []
+  const crm = useCrmAccess()
+  const { people, me: myId } = usePeople(pinned.length > 0)
+  const myRole = people.find(p => p.id === myId)?.role
   const instances: any[] = instancesData?.instances || []
   // Reply from the number this contact last talked to, else the default number, else any connected one.
   const connected = instances.filter(i => i.status === 'connected')
@@ -184,9 +195,34 @@ export default function ContactDetailPage() {
     (body: any) => axios.put(`/api/contacts/${id}`, body),
     {
       onSuccess: () => { qc.invalidateQueries(['contact', id]); setEditing(false); toast.success(t('saved_contact')) },
-      onError: (e: any) => { toast.error(friendlyError(e, t('save_failed'))) },
+      onError: (e: any) => {
+        if (errorBody(e)?.field === 'email') setRefusedEmail(editData.email)
+        else toast.error(friendlyError(e, t('save_failed')))
+      },
     }
   )
+  // Filled when it opens: a refetch behind the open dialog must not replace what is typed.
+  const openEdit = () => {
+    const now = { name: contact.name || '', email: contact.email || '', tags: (contact.tags || []).join(', ') }
+    editStart.current = now
+    setEditData(now)
+    setRefusedEmail('')
+    setEditing(true)
+  }
+  // Only what was changed here is sent, so a tag added meanwhile by somebody else stays.
+  const saveEdit = () => {
+    const from = editStart.current
+    const body: Record<string, unknown> = {}
+    if (editData.name.trim() !== from.name.trim()) body.name = editData.name.trim()
+    if (editData.email !== from.email) {
+      const email = cleanEmail(editData.email)
+      if (email && !isEmail(email)) { setRefusedEmail(editData.email); return }
+      body.email = email
+    }
+    if (editData.tags !== from.tags) body.tags = splitTags(editData.tags).slice(0, MAX_CONTACT_TAGS)
+    if (Object.keys(body).length) updateMut.mutate(body)
+    else setEditing(false)
+  }
   // Tags / variables saved inline
   const patchMut = useMutation(
     (body: any) => axios.put(`/api/contacts/${id}`, body),
@@ -195,6 +231,7 @@ export default function ContactDetailPage() {
       onError: (e: any) => { toast.error(friendlyError(e, t('save_failed_short'))) },
     }
   )
+  const patch = (body: Record<string, unknown>) => patchMut.mutateAsync(body).then(() => true, () => false)
 
   const deleteMut = useMutation(
     () => axios.delete(`/api/contacts/${id}`),
@@ -257,12 +294,6 @@ export default function ContactDetailPage() {
     return groups
   }, [messages, t, fmtDate])
 
-  const campaignsById = useMemo(() => {
-    const map = new Map<string, any>()
-    for (const c of campData?.campaigns || []) map.set(c.id, c)
-    return map
-  }, [campData])
-
   const received = useMemo(() => {
     // Server-side list (all messages of this contact); older API: from the loaded messages.
     if (Array.isArray(data?.received_campaigns)) {
@@ -277,6 +308,7 @@ export default function ContactDetailPage() {
     }
     return Array.from(map.values()).sort((a, b) => (a.last < b.last ? 1 : -1))
   }, [messages, data])
+  const campaignNames = useMemo(() => new Map<string, string>(received.filter((r: any) => r.name).map((r: any) => [r.id, r.name])), [received])
 
   // Totals over all messages (server-side), not just the 50 loaded.
   const inbound = typeof data?.stats?.inbound === 'number' ? data.stats.inbound : messages.filter(m => m.direction !== 'outbound').length
@@ -328,9 +360,9 @@ export default function ContactDetailPage() {
           title={contact.name || (shownPhone ? <span dir="ltr">{shownPhone}</span> : t('no_name'))}
           actions={
             <>
-              <Button icon={ChatBubbleLeftRightIcon} href={`/dashboard/chat?contact=${id}`}>{t('open_chat')}</Button>
+              {!messagesHidden && <Button icon={ChatBubbleLeftRightIcon} href={`/dashboard/chat?contact=${id}`}>{t('open_chat')}</Button>}
               <RemindMeButton contactId={String(id)} contactLabel={displayName} variant="button" showProfileLink />
-              {canEdit && <Button variant="secondary" icon={PencilIcon} onClick={() => setEditing(true)}>{tc('edit')}</Button>}
+              {canEdit && <Button variant="secondary" icon={PencilIcon} onClick={openEdit}>{tc('edit')}</Button>}
               {canEdit && (
                 <Dropdown label={t('more_actions')} align="end"
                   trigger={<span className="flex h-11 w-11 items-center justify-center rounded-btn border border-line bg-surface text-muted transition hover:text-ink"><EllipsisHorizontalIcon className="h-5 w-5" aria-hidden="true" /></span>}
@@ -344,7 +376,7 @@ export default function ContactDetailPage() {
         />
 
         {!canEdit && (
-          <Notice tone="info" icon={LockClosedIcon}>{t('role_note', { role: roleLabel })}</Notice>
+          <Notice tone="info" icon={LockClosedIcon}>{t('role_note')}</Notice>
         )}
         {contact.is_blocked && (
           <Notice tone="danger" icon={NoSymbolIcon} title={t('blocked_title')}
@@ -367,7 +399,7 @@ export default function ContactDetailPage() {
                 <h2 className="mt-3 text-lg font-bold text-ink">{contact.name || t('no_name')}</h2>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   <StatusPill tone={state.tone}>{state.label}</StatusPill>
-                  {contact.ai_opted_out && <Badge tone="violet" icon={SparklesIcon}>{t('ai_paused')}</Badge>}
+                  {contact.ai_opted_out && <Badge tone="violet" icon={SparklesIcon}>{[t('ai_paused'), pauseReason(contact.ai_paused_reason)].filter(Boolean).join(' · ')}</Badge>}
                 </div>
                 <dl className="mt-4 space-y-2.5 text-sm">
                   {shownPhone && (
@@ -375,7 +407,7 @@ export default function ContactDetailPage() {
                     <PhoneIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
                     <dt className="sr-only">{t('phone')}</dt>
                     <dd dir="ltr" className="min-w-0 flex-1 truncate text-start font-mono text-[13px] text-ink">{shownPhone}</dd>
-                    <CopyButton text={shownPhone} label={t('copy_number')} />
+                    {waOk && <CopyButton text={shownPhone} label={t('copy_number')} />}
                   </div>
                   )}
                   <div className="flex items-center gap-2.5">
@@ -432,15 +464,15 @@ export default function ContactDetailPage() {
             <Card>
               <CardHeader title={t('tags_title')} icon={TagIcon} subtitle={t('tags_sub')} />
               <div className="mt-4">
-                <TagsEditor tags={contact.tags || []} saving={patchMut.isLoading} disabled={!canEdit} onSave={tags => patchMut.mutate({ tags })} />
+                <TagsEditor tags={contact.tags || []} saving={patchMut.isLoading} disabled={!canEdit} onSave={tags => patch({ tags })} />
               </div>
             </Card>
 
             <Card>
               <CardHeader title={t('vars_title')} icon={VariableIcon} subtitle={t('vars_sub')} />
               <div className="mt-4">
-                <VariablesEditor key={JSON.stringify(contact.variables || {})} variables={contact.variables || {}} saving={patchMut.isLoading} disabled={!canEdit}
-                  onSave={variables => patchMut.mutate({ variables })} />
+                <VariablesEditor variables={contact.variables || {}} saving={patchMut.isLoading} disabled={!canEdit}
+                  onSave={variables => patch({ variables })} />
               </div>
             </Card>
           </div>
@@ -453,7 +485,7 @@ export default function ContactDetailPage() {
                 subtitle={connectedInstance ? t('quick_from', { name: connectedInstance.display_name || connectedInstance.phone_number }) : undefined} />
               <div className="mt-4">
                 {!connectedInstance ? (
-                  <Notice tone="warning" action={<Button size="sm" variant="secondary" href="/dashboard/instances">{t('connect_number')}</Button>}>{t('no_number')}</Notice>
+                  <Notice tone="warning" action={<ConnectNumberButton variant="secondary">{t('connect_number')}</ConnectNumberButton>}>{t('no_number')}</Notice>
                 ) : contact.is_blocked ? (
                   <p className="text-sm text-muted">{t('cant_blocked')}</p>
                 ) : contact.opted_out ? (
@@ -475,6 +507,8 @@ export default function ContactDetailPage() {
             </Card>
             )}
 
+            <PinnedNotes contactId={String(id)} notes={pinned} people={people} me={myId} canEdit={crm.canEdit} isManager={myRole === 'owner' || myRole === 'admin'} />
+
             <Card padding="none">
               <CardHeader className="px-5 pt-5 sm:px-6" title={t('history_title')} icon={InboxIcon}
                 subtitle={messages.length ? t('history_sub', { n: fmtNum(messages.length) }) : undefined}
@@ -484,8 +518,8 @@ export default function ContactDetailPage() {
                   <EmptyState size="sm" icon={ChatBubbleLeftRightIcon} title={t('history_hidden_title')}
                     description={t('history_hidden_desc')} />
                 ) : messages.length === 0 ? (
-                  <EmptyState size="sm" icon={ChatBubbleLeftRightIcon} title={t('no_messages_title')}
-                    description={t('no_messages_desc')} />
+                  <EmptyState size="sm" icon={ChatBubbleLeftRightIcon} title={t(data?.stats?.total ? 'other_numbers_title' : 'no_messages_title')}
+                    description={t(data?.stats?.total ? 'other_numbers_desc' : 'no_messages_desc')} />
                 ) : (
                   <ol className="space-y-4">
                     {timeline.map(g => (
@@ -494,16 +528,15 @@ export default function ContactDetailPage() {
                         <ul className="space-y-2">
                           {g.items.map(msg => {
                             const out = msg.direction === 'outbound'
-                            const camp = msg.campaign_id ? campaignsById.get(msg.campaign_id) : null
                             const typeLabel = msg.type && msg.type !== 'text' ? (TYPE_LABELS[msg.type] ? t(TYPE_LABELS[msg.type]) : msg.type) : null
                             return (
                               <li key={msg.id} className={cn('flex', out ? 'justify-end' : 'justify-start')}>
                                 <div className={cn('max-w-[85%] rounded-2xl px-3.5 py-2 text-sm shadow-sm sm:max-w-[70%]',
                                   out ? 'rounded-se-md bg-chip text-ink' : 'rounded-ss-md bg-surface text-ink',
                                   msg.status === 'failed' && 'ring-1 ring-danger/40')}>
-                                  {(camp || msg.campaign_id) && (
+                                  {msg.campaign_id && (
                                     <p className="mb-1 flex items-center gap-1 text-[11px] font-medium text-chip-ink">
-                                      <MegaphoneIcon className="h-3.5 w-3.5" aria-hidden="true" />{camp?.name || t('campaign')}
+                                      <MegaphoneIcon className="h-3.5 w-3.5" aria-hidden="true" /><span className="min-w-0 truncate" dir="auto">{campaignNames.get(msg.campaign_id) || t('campaign')}</span>
                                     </p>
                                   )}
                                   {typeLabel && <p className="mb-0.5 text-[11px] text-muted">{typeLabel}</p>}
@@ -517,7 +550,7 @@ export default function ContactDetailPage() {
                                     ) : msg.status === 'sent' ? (
                                       <CheckIcon className="h-3.5 w-3.5" aria-label={tc('ms_sent')} />
                                     ) : msg.status === 'failed' ? (
-                                      <span className="text-danger">{tc('ms_failed')}</span>
+                                      <span className="text-danger">{messageStatus(msg.status, tc, msg.meta?.code).label}</span>
                                     ) : msg.status ? <span>{messageStatus(msg.status, tc).label}</span> : null)}
                                   </p>
                                 </div>
@@ -541,26 +574,30 @@ export default function ContactDetailPage() {
                     description={t('received_empty_desc')} />
                 ) : (
                   <ul className="divide-y divide-line-soft border-t border-line-soft">
-                    {received.map(r => {
-                      const camp = campaignsById.get(r.id)
-                      const cs = campaignStatus(camp?.status, tc)
-                      return (
-                        <li key={r.id}>
-                          <Link href={`/dashboard/campaigns/${r.id}`} className="flex items-center gap-3 px-5 py-3 transition hover:bg-surface-2 sm:px-6">
+                    {received.map((r: any) => {
+                      const row = 'flex items-center gap-3 px-5 py-3 sm:px-6'
+                      const body = (
+                        <>
                             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-chip text-brand-ink">
-                              {camp?.template_name ? <CheckBadgeIcon className="h-[18px] w-[18px]" aria-hidden="true" /> : <MegaphoneIcon className="h-[18px] w-[18px]" aria-hidden="true" />}
+                              {r.template_name ? <CheckBadgeIcon className="h-[18px] w-[18px]" aria-hidden="true" /> : <MegaphoneIcon className="h-[18px] w-[18px]" aria-hidden="true" />}
                             </span>
                             <span className="min-w-0 flex-1">
-                              <span className="block truncate text-sm font-medium text-ink">{camp?.name || t('deleted_campaign')}</span>
+                              <span className={cn('block truncate text-sm font-medium', r.deleted ? 'text-muted' : 'text-ink')} dir="auto">{r.name || (r.deleted ? t('deleted_campaign') : t('campaign'))}</span>
                               <span className="block text-xs text-muted">{fmtDateTime(r.last)}{r.count > 1 ? ` · ${t('n_messages', { n: fmtNum(r.count) })}` : ''}</span>
                             </span>
                             <span className="flex shrink-0 flex-col items-end gap-1">
                               <StatusPill status={r.status} tone={r.status === 'failed' ? 'danger' : r.status === 'read' || r.status === 'delivered' ? 'success' : 'brand'}>
                                 {r.status === 'read' ? tc('ms_read') : r.status === 'delivered' ? tc('ms_delivered') : r.status === 'failed' ? tc('ms_failed') : tc('ms_sent')}
                               </StatusPill>
-                              {camp && <span className="text-[11px] text-muted">{cs.label}</span>}
+                              {r.campaign_status && <span className="text-[11px] text-muted">{campaignStatus(r.campaign_status, tc).label}</span>}
                             </span>
-                          </Link>
+                        </>
+                      )
+                      return (
+                        <li key={r.id}>
+                          {data?.campaigns_open && !r.deleted
+                            ? <Link href={`/dashboard/campaigns/${r.id}`} className={cn(row, 'transition hover:bg-surface-2')}>{body}</Link>
+                            : <div className={row}>{body}</div>}
                         </li>
                       )
                     })}
@@ -579,15 +616,14 @@ export default function ContactDetailPage() {
         footer={
           <>
             <Button variant="secondary" onClick={() => setEditing(false)}>{tc('cancel')}</Button>
-            <Button loading={updateMut.isLoading}
-              onClick={() => updateMut.mutate({ name: editData.name, email: editData.email, tags: editData.tags.split(',').map(s => s.trim()).filter(Boolean) })}>
-              {tc('save')}
-            </Button>
+            <Button loading={updateMut.isLoading} onClick={saveEdit}>{tc('save')}</Button>
           </>
         }>
         <div className="space-y-4">
           <Field label={t('f_name')}><Input value={editData.name} onChange={e => setEditData(d => ({ ...d, name: e.target.value }))} maxLength={200} /></Field>
-          <Field label={t('f_email')}><Input type="email" dir="ltr" value={editData.email} onChange={e => setEditData(d => ({ ...d, email: e.target.value }))} placeholder="name@company.com" /></Field>
+          <Field label={t('f_email')} error={refusedEmail && refusedEmail === editData.email ? t('f_email_error') : undefined}>
+            <Input type="email" dir="ltr" value={editData.email} onChange={e => setEditData(d => ({ ...d, email: e.target.value }))} placeholder="name@company.com" />
+          </Field>
           <Field label={t('f_tags')} hint={t('f_tags_hint')}><Input value={editData.tags} onChange={e => setEditData(d => ({ ...d, tags: e.target.value }))} placeholder={t('f_tags_ph')} /></Field>
         </div>
       </Modal>

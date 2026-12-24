@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import { useQuery } from 'react-query'
@@ -88,7 +88,9 @@ function SettingsCard({ initial, onSaved }: { initial: ServiceSettings; onSaved:
   const { t } = useAdminT(messages)
   const [s, setS] = useState(initial)
   const [busy, setBusy] = useState(false)
-  useEffect(() => setS(initial), [initial])
+  // The list loads again with every filter: only settings that really changed replace what is being typed.
+  const stored = JSON.stringify(initial)
+  useEffect(() => setS(JSON.parse(stored)), [stored])
   const save = async () => {
     setBusy(true)
     try { await axios.put('/api/admin/migrations', s); toast.success(t('settings_saved')); onSaved() } catch (e) { toast.error(apiError(e)) } finally { setBusy(false) }
@@ -115,24 +117,35 @@ function SettingsCard({ initial, onSaved }: { initial: ServiceSettings; onSaved:
   )
 }
 
+/** A stored time as the date-and-time field shows it: the admin's own time. */
+function localInput(iso: string | null | undefined): string {
+  const d = iso ? new Date(iso) : null
+  return d && !isNaN(d.getTime()) ? new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''
+}
+
 function ProjectModal({ id, onClose, onChanged }: { id: string | null; onClose: () => void; onChanged: () => void }) {
   const { t, fmtDate, fmtDateTime } = useAdminT(messages)
   const { t: tf } = useAdminT(formMessages)
   const { t: ti } = useAdminT(importerMessages)
-  const { data, isLoading, error, refetch } = useQuery(['admin-migration', id], () => axios.get(`/api/admin/migrations/${id}`).then(r => r.data as { project: Project; events: Ev[]; imports: { id: string; source: string; created_count: number; updated_count: number; notes_count: number; created_at: string; rolled_back_at: string | null }[] }), { enabled: !!id })
+  const { data, isLoading, error, refetch } = useQuery(['admin-migration', id], () => axios.get(`/api/admin/migrations/${id}`).then(r => r.data as { project: Project; events: Ev[]; imports: { id: string; source: string; created_count: number; updated_count: number; notes_count: number; created_at: string; rolled_back_at: string | null }[] }), { enabled: !!id, cacheTime: 0 })
   const p = data?.project
   const [f, setF] = useState({ status: '', scheduled_at: '', customer_note: '', admin_note: '', billing: 'paid', price: 0, link_email: '', note: '', internal: false })
   const [busy, setBusy] = useState(false)
+  // Filled when a project is opened: a tick in the checklist reloads it and must not take back what is typed.
+  const filledFor = useRef<string | null>(null)
   useEffect(() => {
-    if (p) setF({ status: p.status, scheduled_at: p.scheduled_at ? new Date(p.scheduled_at).toISOString().slice(0, 16) : '', customer_note: p.customer_note || '', admin_note: p.admin_note || '', billing: p.billing, price: Number(p.price), link_email: '', note: '', internal: false })
-  }, [p])
+    if (!id) { filledFor.current = null; return }
+    if (!p || filledFor.current === p.id) return
+    filledFor.current = p.id
+    setF({ status: p.status, scheduled_at: localInput(p.scheduled_at), customer_note: p.customer_note || '', admin_note: p.admin_note || '', billing: p.billing, price: Number(p.price), link_email: '', note: '', internal: false })
+  }, [p, id])
 
   const patch = async (body: Record<string, unknown>) => {
     setBusy(true)
-    try { await axios.patch(`/api/admin/migrations/${id}`, body); toast.success(t('saved')); refetch(); onChanged() } catch (e) { toast.error(apiError(e)) } finally { setBusy(false) }
+    try { await axios.patch(`/api/admin/migrations/${id}`, body); if ('status' in body) setF(x => ({ ...x, link_email: '', note: '', internal: false })); toast.success(t('saved')); refetch(); onChanged() } catch (e) { toast.error(apiError(e)) } finally { setBusy(false) }
   }
   const save = () => patch({
-    status: f.status, scheduled_at: f.scheduled_at ? new Date(f.scheduled_at).toISOString() : null, customer_note: f.customer_note, admin_note: f.admin_note,
+    status: f.status, ...(f.scheduled_at !== localInput(p?.scheduled_at) ? { scheduled_at: f.scheduled_at ? new Date(f.scheduled_at).toISOString() : null } : {}), customer_note: f.customer_note, admin_note: f.admin_note,
     billing: f.billing, price: f.price, ...(f.link_email.trim() ? { link_email: f.link_email.trim() } : {}), ...(f.note.trim() ? { note: f.note, internal: f.internal } : {}),
   })
   const next = p ? [p.status, ...(TRANSITIONS[p.status as MigrationStatus] || [])] : []

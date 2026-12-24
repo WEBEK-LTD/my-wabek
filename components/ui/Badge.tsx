@@ -23,6 +23,8 @@ export function Badge({ tone = 'neutral', size = 'md', dot, pulse, icon: Icon, c
         'inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-full font-medium leading-none',
         size === 'sm' ? 'px-2 py-[3px] text-[11px]' : 'px-2.5 py-1 text-xs',
         toneClasses[tone],
+        // As wide as its text, also inside a column or grid that stretches its items.
+        !/(^| )w-/.test(className || '') && 'w-fit',
         className,
       )}
       {...rest}

@@ -5,6 +5,7 @@ export default defineMessages({
   en: {
     active_title: 'Free {plan} trial',
     active_days: '{n} days left — every {plan} feature is unlocked.',
+    active_two: '2 days left — every {plan} feature is unlocked.',
     active_day: '1 day left — every {plan} feature is unlocked.',
     active_hours: 'Less than {n} hours left — every {plan} feature is unlocked.',
     active_cta: 'Choose a plan',
@@ -35,6 +36,7 @@ export default defineMessages({
   ar: {
     active_title: 'تجربة مجانية لخطة {plan}',
     active_days: 'متبقٍ {n} أيام — كل ميزات {plan} مفعّلة.',
+    active_two: 'متبقٍ يومان — كل ميزات {plan} مفعّلة.',
     active_day: 'متبقٍ يوم واحد — كل ميزات {plan} مفعّلة.',
     active_hours: 'متبقٍ أقل من {n} ساعات — كل ميزات {plan} مفعّلة.',
     active_cta: 'اختر خطة',
@@ -65,6 +67,7 @@ export default defineMessages({
   fr: {
     active_title: 'Essai gratuit {plan}',
     active_days: 'Plus que {n} jours — toutes les fonctionnalités {plan} sont débloquées.',
+    active_two: 'Plus que 2 jours — toutes les fonctionnalités {plan} sont débloquées.',
     active_day: 'Plus qu’un jour — toutes les fonctionnalités {plan} sont débloquées.',
     active_hours: 'Moins de {n} heures restantes — toutes les fonctionnalités {plan} sont débloquées.',
     active_cta: 'Choisir un forfait',
@@ -95,6 +98,7 @@ export default defineMessages({
   tr: {
     active_title: 'Ücretsiz {plan} denemesi',
     active_days: '{n} gün kaldı — tüm {plan} özellikleri açık.',
+    active_two: '2 gün kaldı — tüm {plan} özellikleri açık.',
     active_day: '1 gün kaldı — tüm {plan} özellikleri açık.',
     active_hours: '{n} saatten az kaldı — tüm {plan} özellikleri açık.',
     active_cta: 'Plan seçin',

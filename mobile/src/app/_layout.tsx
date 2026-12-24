@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AppState, Platform, View } from 'react-native'
 import { Stack } from 'expo-router/stack'
-import { router, SplashScreen } from 'expo-router'
+import { router, SplashScreen, usePathname } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import * as Notifications from 'expo-notifications'
@@ -13,60 +13,99 @@ import { AuthProvider, useAuth } from '@/lib/auth'
 import { FeaturesProvider } from '@/lib/features'
 import { ToastProvider } from '@/components/ui'
 import { routeForNotification } from '@/lib/push'
-import { lockGate, isLockEnabled, biometricInfo } from '@/lib/lock'
+import { offerRoute, routeVersion, subscribe, takeRoute } from '@/lib/pendingRoute'
+import { biometricInfo, isLockEnabled, isLocked, setLocked, useLocked } from '@/lib/lock'
+import { LockCover } from '@/components/LockCover'
+import { OptionsHost } from '@/components/OptionsSheet'
 import { C } from '@/lib/theme'
 
 SplashScreen.preventAutoHideAsync().catch(() => {})
 
-const TAB_SCREENS = ['home', 'inbox', 'tasks', 'analytics', 'numbers', 'account']
+/** Shown without signing in; the first one chooses where to go itself. */
+const OPEN_SCREENS = ['/', '/welcome', '/onboarding', '/login', '/register', '/verify', '/forgot', '/card', '/warranty']
+
+const TAB_SCREENS = ['home', 'inbox', 'tasks', 'contacts', 'analytics', 'numbers', 'account']
+
+/** A tapped notification: its screen waits in lib/pendingRoute until it may open. */
+function onTap(r: Notifications.NotificationResponse) {
+  offerRoute(r.notification.request.identifier, routeForNotification(r.notification.request.content.data as Record<string, unknown>))
+}
 
 function Navigator() {
   const { ready, isRTL } = useI18n()
-  const { status } = useAuth()
+  const { status, ended } = useAuth()
   const [lockChecked, setLockChecked] = useState(false)
 
-  // Tapped notification → open the right screen.
+  const locked = useLocked()
+  const pathname = usePathname()
+  const taps = useSyncExternalStore(subscribe, routeVersion, routeVersion)
+
+  // Tapped notification → open the right screen, also when the tap started the app.
   useEffect(() => {
     if (Platform.OS === 'web') return
-    const sub = Notifications.addNotificationResponseReceivedListener(r => {
-      const to = routeForNotification(r.notification.request.content.data as Record<string, unknown>)
-      if (to) router.push(to as never)
-    })
+    const sub = Notifications.addNotificationResponseReceivedListener(onTap)
+    try {
+      const first = Notifications.getLastNotificationResponse()
+      if (first) { onTap(first); Notifications.clearLastNotificationResponse() }
+    } catch { /* not available on this device */ }
     return () => sub.remove()
   }, [])
+  const open = ready && lockChecked && status === 'signedIn'
+  useEffect(() => {
+    const to = takeRoute({ signedIn: open, locked, pathname })
+    if (to) router.push(to as never)
+  }, [open, locked, pathname, taps])
+
+  // Signed out by the server (session ended on another device, expired) or from any screen: back to the start.
+  const before = useRef(status)
+  useEffect(() => {
+    // Ended by the server: the sign-in form, which says so.
+    // Straight to an inner screen with a session that ended meanwhile (a link in the browser): the same.
+    const inside = before.current === 'signedIn' || (before.current === 'loading' && !OPEN_SCREENS.includes(pathname))
+    if (status === 'signedOut' && inside) router.replace(ended ? '/login' : '/welcome')
+    before.current = status
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, ended])
 
   // App lock (Face ID / fingerprint) on start and when coming back after a minute.
   useEffect(() => {
+    if (status === 'loading') return
     if (status !== 'signedIn' || Platform.OS === 'web') {
+      setLocked(false)
       setLockChecked(true)
       return
     }
     let leftAt = 0
-    let first = true
     const check = async () => {
-      if (lockGate.active || !(await isLockEnabled())) return
+      if (isLocked() || !(await isLockEnabled())) return
       if (!(await biometricInfo()).available) return
-      lockGate.active = true
-      // On start the splash (app/index) sends the user to /lock; later, push it over the current screen.
-      if (!first) router.push('/lock')
+      setLocked(true)
     }
-    void check().finally(() => { first = false; setLockChecked(true) })
+    // Just signed in with a password: no second question. Otherwise the app starts locked.
+    if (!lockChecked) void check().finally(() => setLockChecked(true))
     const sub = AppState.addEventListener('change', s => {
       if (s === 'background') leftAt = Date.now()
-      if (s === 'active' && leftAt && Date.now() - leftAt > 60_000) void check()
+      if (s === 'active') {
+        if (leftAt && Date.now() - leftAt > 60_000) void check()
+        leftAt = 0
+      }
     })
     return () => sub.remove()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status])
 
   if (!ready || status === 'loading' || !lockChecked) return <View style={{ flex: 1, backgroundColor: C.deepest }} />
 
   return (
     <View style={{ flex: 1, direction: isRTL ? 'rtl' : 'ltr' }}>
+      <View style={{ flex: 1 }} importantForAccessibility={locked ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={locked}>
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.bg }, animation: 'slide_from_right' }}>
         <Stack.Screen name="index" options={{ animation: 'fade' }} />
         {TAB_SCREENS.map(n => <Stack.Screen key={n} name={n} options={{ animation: 'none' }} />)}
-        <Stack.Screen name="lock" options={{ animation: 'fade', gestureEnabled: false }} />
       </Stack>
+      </View>
+      <OptionsHost />
+      {locked ? <LockCover /> : null}
     </View>
   )
 }

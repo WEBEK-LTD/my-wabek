@@ -1,5 +1,6 @@
 // Shared building blocks of the Insights page: translations, money, risk ring,
 // driver chips, error text, section access.
+import { symbolOrder } from '@/lib/symbol-order'
 import React from 'react'
 import { Badge, cn } from '@/components/ui'
 import type { Tone } from '@/components/ui'
@@ -23,10 +24,10 @@ export function useMoney(currency: string | null | undefined) {
     try {
       // Whole amounts (and anything ≥ 1,000) without decimals, others with 2 — the same within a list.
       const frac = compact || Math.abs(n) >= 1000 || Number.isInteger(n) ? 0 : 2
-      return new Intl.NumberFormat(locale || 'en-GB', {
+      return symbolOrder(new Intl.NumberFormat(locale || 'en-GB', {
         style: 'currency', currency: currency || 'USD', minimumFractionDigits: frac, maximumFractionDigits: frac,
         ...(compact ? { notation: 'compact' as const, maximumFractionDigits: 1 } : {}),
-      }).format(n)
+      }).format(n))
     } catch {
       return `${n.toFixed(2)} ${currency || ''}`.trim()
     }

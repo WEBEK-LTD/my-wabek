@@ -10,6 +10,10 @@ export function fmtDuration(seconds: number | null | undefined): string {
   return h ? `${h}:${String(m).padStart(2, '0')}:${r}` : `${m}:${r}`
 }
 
+/** Text key of a system line in a call's transcript (max_duration, cap, cap_reached, disabled, forward_*). */
+export const systemLine = (code: string) =>
+  /^forward_/.test(code) ? 'call_sys_no_answer' as const : code === 'max_duration' ? 'call_sys_time' as const : /^cap/.test(code) ? 'call_sys_cap' as const : 'call_sys_off' as const
+
 /** Calls that left a callback task (the outcome alone misses calls whose better outcome won). */
 export function callbackCalls<C extends { callback_task_id: string | null }>(calls: C[]): C[] {
   return calls.filter(c => !!c.callback_task_id)

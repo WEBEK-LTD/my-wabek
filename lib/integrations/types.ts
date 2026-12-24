@@ -76,7 +76,13 @@ export interface NormalizedOrder {
   paymentMethod?: string
   isCod: boolean
   paid: boolean
+  /** What the customer pays: discounts off, delivery and tax in. */
   total: Money
+  /** Parts of the total, when the store tells them. */
+  taxTotal?: number
+  shippingTotal?: number
+  /** false: item and delivery prices are without the tax. Unknown counts as included. */
+  taxIncluded?: boolean
   customer: NormalizedCustomer
   shippingAddress?: NormalizedAddress
   items: NormalizedOrderItem[]
@@ -155,15 +161,21 @@ export interface TrackingResult {
 }
 
 // ── Accounting ────────────────────────────────────────────────────────────
-export interface InvoiceLine { description: string; quantity: number; unitPrice: number; sku?: string; taxRate?: number }
+export interface InvoiceLine { description: string; quantity: number; unitPrice: number; sku?: string }
 
 export interface InvoiceRequest {
   reference: string // order number / deal id
   customer: NormalizedCustomer
+  /** The customer's id in the program, when an earlier invoice went to it. */
+  customerId?: string
   currency: string
   issueDate: string // YYYY-MM-DD
   dueDate?: string
   lines: InvoiceLine[]
+  /** The prices of the lines include the tax: the invoice must come out at their sum. Otherwise the program adds its tax. */
+  taxIncluded?: boolean
+  /** VAT rate in percent, when known. */
+  taxRate?: number
   notes?: string
   /** Ask the provider to issue it through its e-invoicing channel (ZATCA / ETA / e-Fatura) when enabled there. */
   eInvoice?: boolean
@@ -173,9 +185,13 @@ export type InvoicePaymentStatus = 'draft' | 'unpaid' | 'partial' | 'paid' | 'vo
 
 export interface InvoiceResult {
   externalId: string
+  /** The program's id of the customer it is made out to. */
+  customerId?: string
   number?: string
   url?: string
   status: InvoicePaymentStatus
+  /** What the program's invoice asks for, when it says so. */
+  total?: number
   /** e-invoicing state reported by the provider (e.g. ZATCA "reported"/"cleared"), when it returns one. */
   eInvoiceStatus?: string
   raw?: unknown
@@ -191,8 +207,12 @@ export interface ConnectorContext {
   http: HttpClient
   /** Called when a connector refreshed its OAuth tokens — the caller persists them. */
   onCredentials?: (next: Record<string, string>) => Promise<void> | void
+  /** The credentials as stored now: another run may have refreshed them meanwhile. */
+  storedCredentials?: () => Promise<Record<string, string>>
   /** Platform OAuth app (env), for providers that refresh tokens. */
   oauthClient?: { clientId: string; clientSecret: string }
+  /** Calling code for numbers written without one, when the record itself has no country. */
+  countryCode?: string
   /** Platform-level values from env (e.g. SALLA_WEBHOOK_SECRET), keyed by env var name. */
   platform?: Record<string, string>
 }
@@ -238,6 +258,8 @@ export interface Page<T> { items: T[]; next?: string | null }
 /** A webhook delivery turned into normalized events. */
 export type InboundEvent =
   | { kind: 'order.created' | 'order.updated'; order: NormalizedOrder }
+  /** News about an order WABEK has, without the order itself. */
+  | { kind: 'order.stage'; orderId: string; stage: OrderStage; trackingNumber?: string; trackingUrl?: string; carrier?: string }
   | { kind: 'customer.upsert'; customer: NormalizedCustomer }
   | { kind: 'cart.abandoned'; cart: NormalizedCart }
   | { kind: 'shipment.update'; tracking: TrackingResult }
@@ -252,7 +274,8 @@ export interface WebhookInput {
 }
 
 export interface StoreConnector {
-  verify(ctx: ConnectorContext): Promise<{ accountId: string; accountName: string }>
+  /** `settings` are saved with the connection. */
+  verify(ctx: ConnectorContext): Promise<{ accountId: string; accountName: string; settings?: Record<string, string> }>
   listOrders(ctx: ConnectorContext, cursor?: string | null, since?: string | null): Promise<Page<NormalizedOrder>>
   listCustomers(ctx: ConnectorContext, cursor?: string | null): Promise<Page<NormalizedCustomer>>
   listProducts?(ctx: ConnectorContext, cursor?: string | null): Promise<Page<NormalizedProduct>>
@@ -268,14 +291,16 @@ export interface StoreConnector {
 export interface ShippingConnector {
   verify(ctx: ConnectorContext): Promise<{ accountId: string; accountName: string }>
   createShipment?(ctx: ConnectorContext, req: ShipmentRequest): Promise<ShipmentResult>
-  track(ctx: ConnectorContext, trackingNumbers: string[]): Promise<TrackingResult[]>
+  /** A number the carrier does not know comes back as `unknown`; after `until` the rest is left out. */
+  track(ctx: ConnectorContext, trackingNumbers: string[], until?: number): Promise<TrackingResult[]>
   trackingUrl(trackingNumber: string): string
   parseWebhook?(input: WebhookInput, ctx: ConnectorContext): InboundEvent[]
 }
 
 export interface AccountingConnector {
   verify(ctx: ConnectorContext): Promise<{ accountId: string; accountName: string }>
-  upsertCustomer(ctx: ConnectorContext, c: NormalizedCustomer): Promise<{ externalId: string }>
+  /** Finds the program's customer or creates it. `known`: its id there, when an earlier invoice went to it. */
+  upsertCustomer(ctx: ConnectorContext, c: NormalizedCustomer, known?: string): Promise<{ externalId: string }>
   listCustomers?(ctx: ConnectorContext, cursor?: string | null): Promise<Page<NormalizedCustomer>>
   createInvoice?(ctx: ConnectorContext, inv: InvoiceRequest): Promise<InvoiceResult>
   getInvoice?(ctx: ConnectorContext, externalId: string): Promise<InvoiceResult>
@@ -286,7 +311,11 @@ export interface AccountingConnector {
 export interface CrmConnector {
   verify(ctx: ConnectorContext): Promise<{ accountId: string; accountName: string }>
   listContacts(ctx: ConnectorContext, cursor?: string | null, since?: string | null): Promise<Page<NormalizedCustomer>>
-  upsertContact(ctx: ConnectorContext, c: NormalizedCustomer): Promise<{ externalId: string }>
+  /**
+   * Finds the CRM's record (by `externalId`, else phone, else email) or creates it. An
+   * existing record only gets what it lacks; `newEmail`: the email was changed in WABEK.
+   */
+  upsertContact(ctx: ConnectorContext, c: NormalizedCustomer, opts?: { newEmail?: boolean }): Promise<{ externalId: string }>
   /** Won deal → sale order / invoice in the CRM/ERP. */
   createSaleOrder?(ctx: ConnectorContext, deal: NormalizedDeal, lines: InvoiceLine[]): Promise<{ externalId: string; number?: string }>
   listWonDeals?(ctx: ConnectorContext, since?: string | null): Promise<NormalizedDeal[]>

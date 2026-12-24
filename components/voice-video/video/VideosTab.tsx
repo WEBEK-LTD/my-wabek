@@ -9,6 +9,8 @@ import { LoadError } from '@/components/analytics/LoadError'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/voice-video/video'
 import common from '@/locales/dashboard/voice-video/common'
+import { failureReason } from '@/lib/message-logs/reasons'
+import { sendErrorText } from '@/lib/send-error-text'
 import { OVERVIEW_KEY, useVvErrorText } from '../shared'
 import { videoTone, type VideoCampaign, type VideoItem } from './types'
 
@@ -18,17 +20,28 @@ const STATUSES = ['queued', 'rendering', 'ready', 'sent', 'failed', 'cancelled']
 export function VideosTab({ campaigns, campaignId, setCampaignId, status, setStatus, canEdit }: {
   campaigns: VideoCampaign[]; campaignId: string; setCampaignId: (v: string) => void; status: string; setStatus: (v: string) => void; canEdit: boolean
 }) {
-  const { t, fmtNumber, fmtRelative, fmtDateTime } = useT(messages)
+  const { t, lang, fmtNumber, fmtRelative, fmtDateTime } = useT(messages)
   const { t: tc } = useT(common)
   const qc = useQueryClient()
   const err = useVvErrorText()
+  /** Why a video could not be made (a code of ours), else why WhatsApp did not take it. */
+  const reason = (code: string) => {
+    const key = `ve_${code}` as keyof M
+    if (key in messages.en) return t(key)
+    // A text we don't know comes from the avatar provider.
+    return failureReason(code, code) === 'unknown' ? t('ve_other', { error: code }) : sendErrorText(code, lang)
+  }
   const q = useInfiniteQuery<{ videos: VideoItem[]; next_before: string | null }>(['ai-videos', campaignId, status], ({ pageParam }) => axios.get('/api/ai-videos/videos', {
     params: { campaign_id: campaignId || undefined, status: status || undefined, before: pageParam || undefined },
   }).then(r => r.data), { getNextPageParam: l => l.next_before || undefined, keepPreviousData: true, retry: false, refetchInterval: 15_000 })
   const list = useMemo(() => (q.data?.pages || []).flatMap(p => p.videos), [q.data])
   const act = useMutation(({ id, action }: { id: string; action: 'send' | 'retry' }) => axios.post(`/api/ai-videos/videos/${id}`, { action }).then(() => action), {
     onSuccess: a => { toast.success(a === 'send' ? t('sent_ok') : t('retried')); qc.invalidateQueries('ai-videos'); qc.invalidateQueries('ai-campaigns'); qc.invalidateQueries(OVERVIEW_KEY) },
-    onError: (e: unknown) => { toast.error(err(e)) },
+    onError: (e: unknown) => {
+      const detail = (e as { response?: { data?: { code?: string; detail?: string | null } } })?.response?.data
+      toast.error(detail?.code === 'send_failed' && detail.detail ? reason(detail.detail) : err(e))
+      qc.invalidateQueries('ai-videos')
+    },
   })
 
   return (
@@ -57,8 +70,8 @@ export function VideosTab({ campaigns, campaignId, setCampaignId, status, setSta
                     {' · '}<span title={fmtDateTime(v.created_at)}>{fmtRelative(v.created_at)}</span>
                     {v.sent_at && <> · {t('vs_sent')} {fmtRelative(v.sent_at)}</>}
                   </p>
-                  {v.status === 'failed' && v.error && <p className="mt-0.5 truncate text-xs text-danger" dir="auto">{v.error}</p>}
-                  {v.status !== 'failed' && v.error && <p className="mt-0.5 truncate text-xs text-warning" dir="auto">{v.error}</p>}
+                  {v.status === 'failed' && v.error && <p className="mt-0.5 text-xs text-danger">{reason(v.error)}</p>}
+                  {v.status !== 'failed' && v.error && <p className="mt-0.5 text-xs text-warning">{reason(v.error)}</p>}
                 </div>
                 <div className="flex items-center gap-2 text-sm text-muted sm:w-44 sm:justify-end">
                   <EyeIcon className="h-4 w-4" aria-hidden="true" />

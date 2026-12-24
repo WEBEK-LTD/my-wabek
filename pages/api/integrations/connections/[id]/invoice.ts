@@ -22,7 +22,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!rec) return res.status(404).json({ error: 'Order not found', code: 'not_found' })
     const eInvoice = req.body?.einvoice === true || acct.settings?.einvoice === true
     if (eInvoice && !gate.features.allow_einvoicing) return res.status(403).json(planError('allow_einvoicing'))
-    const inv = await createInvoiceForOrder(db, acct, rec.id, rec.data as NormalizedOrder, { eInvoice })
+    const inv = await createInvoiceForOrder(db, acct, rec.id, rec.data as NormalizedOrder, { eInvoice, takeOver: true })
     if (!inv) return res.status(409).json({ error: 'An invoice already exists for this order', code: 'already_invoiced' })
     return res.status(201).json({ invoice: inv })
   } catch (e) {

@@ -6,6 +6,8 @@ import * as pgHooks from './platform-growth/hooks'
 import {
   loadOwnStripeRow, ownKeysCustomer, ownStripeState, parseOwnKeysSubscriptionId, resellerOwnStripe, stripeErrorSummary,
 } from './reseller-stripe'
+import { reverseResellerEarning } from './reseller-reversal'
+import { fromStripeAmount, toStripeAmount } from './stripe-amount'
 
 type DB = ReturnType<typeof supabaseAdmin>
 export type BillingCycle = 'monthly' | 'yearly'
@@ -37,20 +39,9 @@ const round2 = (n: number) => Math.round(n * 100) / 100
 
 // ── Money ─────────────────────────────────────────────────────────────────────
 
-/** Currencies Stripe charges in whole units (no cents): amount 100 = 100, not 1.00. */
-const ZERO_DECIMAL_CURRENCIES = new Set([
-  'bif', 'clp', 'djf', 'gnf', 'jpy', 'kmf', 'krw', 'mga', 'pyg', 'rwf', 'ugx', 'vnd', 'vuv', 'xaf', 'xof', 'xpf',
-])
-
-/** Decimal amount → Stripe's smallest currency unit (zero-decimal safe). */
-export function toMinorUnits(amount: number, currency: string): number {
-  return ZERO_DECIMAL_CURRENCIES.has(String(currency || '').toLowerCase()) ? Math.round(amount) : Math.round(amount * 100)
-}
-
-/** Stripe's smallest currency unit → decimal amount (zero-decimal safe). */
-export function fromMinorUnits(minor: number, currency: string): number {
-  return ZERO_DECIMAL_CURRENCIES.has(String(currency || '').toLowerCase()) ? minor : round2(minor / 100)
-}
+/** Decimal amount ↔ Stripe's smallest currency unit (lib/stripe-amount.ts). */
+export const toMinorUnits = toStripeAmount
+export const fromMinorUnits = (minor: number, currency: string): number => round2(fromStripeAmount(minor, currency))
 
 /**
  * Reseller plans are priced in USD only: reseller earnings are computed
@@ -113,6 +104,18 @@ export function isAppleSubscriptionId(id: unknown): boolean {
   return typeof id === 'string' && id.startsWith('apple:')
 }
 
+/** Google Play subscriptions are stored as `google:<hash of the root purchase token>` (lib/store-iap/google-state.ts). */
+export function isGoogleSubscriptionId(id: unknown): boolean {
+  return typeof id === 'string' && id.startsWith('google:')
+}
+
+/** A store-billed (App Store / Google Play) subscription: only the store can change or cancel it. */
+export function storeManagedError(id: unknown): BillingError | null {
+  if (isAppleSubscriptionId(id)) return new BillingError('Your subscription is managed in the App Store.', 409, 'managed_by_app_store')
+  if (isGoogleSubscriptionId(id)) return new BillingError('Your subscription is managed in Google Play.', 409, 'managed_by_google_play')
+  return null
+}
+
 export type LiveSubscription = {
   id: string
   stripe_subscription_id: string | null
@@ -141,9 +144,8 @@ export async function findLiveSubscription(db: DB, userId: string): Promise<Live
 async function assertNoLiveSubscription(db: DB, userId: string): Promise<void> {
   const live = await findLiveSubscription(db, userId)
   if (!live) return
-  if (isAppleSubscriptionId(live.stripe_subscription_id)) {
-    throw new BillingError('Your subscription is managed in the App Store.', 409, 'managed_by_app_store')
-  }
+  const store = storeManagedError(live.stripe_subscription_id)
+  if (store) throw store
   throw new BillingError('You already have an active subscription. Use "Manage billing" to change or cancel it.', 409, 'already_subscribed')
 }
 
@@ -427,18 +429,24 @@ export function resellerPlansForDisplay(rb: ResellerBilling): Record<string, unk
   }))
 }
 
-/** discount_pct of the invite the customer signed up with (first payment only). */
+/**
+ * First-payment discount of the invite the customer signed up with: kept with the
+ * customer since migration 569, read from the link for those who came before.
+ */
 async function inviteDiscountPct(db: DB, resellerId: string, userId: string): Promise<number> {
-  const { data: ref } = await db.from('reseller_referrals')
-    .select('invite_id, invite_code').eq('reseller_id', resellerId).eq('referred_user_id', userId).maybeSingle()
+  const clean = (v: unknown) => { const pct = Number(v || 0); return Number.isFinite(pct) && pct > 0 ? Math.min(pct, 100) : 0 }
+  const { data: ref, error } = await db.from('reseller_referrals')
+    .select('invite_id, invite_code, discount_pct').eq('reseller_id', resellerId).eq('referred_user_id', userId).maybeSingle()
+  if (error) throw new Error(`referral lookup failed: ${error.message}`)
   if (!ref) return 0
+  if (ref.discount_pct !== null && ref.discount_pct !== undefined) return clean(ref.discount_pct)
   let q = db.from('reseller_invites').select('discount_pct').eq('reseller_id', resellerId)
   if (ref.invite_id) q = q.eq('id', ref.invite_id)
   else if (ref.invite_code) q = q.eq('code', ref.invite_code)
   else return 0
-  const { data: inv } = await q.maybeSingle()
-  const pct = Number(inv?.discount_pct || 0)
-  return Number.isFinite(pct) && pct > 0 ? Math.min(pct, 100) : 0
+  const { data: inv, error: invErr } = await q.maybeSingle()
+  if (invErr) throw new Error(`invite lookup failed: ${invErr.message}`)
+  return clean(inv?.discount_pct)
 }
 
 /** Whether the user ever had a paid (Stripe / App Store) subscription. */
@@ -651,9 +659,8 @@ export async function createPortalSession(params: { userId: string; returnUrl: s
   const db = supabaseAdmin()
 
   const live = await findLiveSubscription(db, params.userId)
-  if (live && isAppleSubscriptionId(live.stripe_subscription_id)) {
-    throw new BillingError('Your subscription is managed in the App Store.', 409, 'managed_by_app_store')
-  }
+  const store = live ? storeManagedError(live.stripe_subscription_id) : null
+  if (store) throw store
   // Billed with the reseller's own Stripe keys.
   if (live?.stripe_subscription_id && parseOwnKeysSubscriptionId(live.stripe_subscription_id)) {
     return ownKeysPortalSession(db, live.stripe_subscription_id, params.returnUrl)
@@ -685,9 +692,8 @@ export async function cancelAtPeriodEnd(params: { userId: string }): Promise<{ c
   const db = supabaseAdmin()
   const live = await findLiveSubscription(db, params.userId)
   if (!live?.stripe_subscription_id) throw new BillingError('No active subscription', 404, 'no_subscription')
-  if (isAppleSubscriptionId(live.stripe_subscription_id)) {
-    throw new BillingError('Your subscription is managed in the App Store.', 409, 'managed_by_app_store')
-  }
+  const store = storeManagedError(live.stripe_subscription_id)
+  if (store) throw store
   let sub: Stripe.Subscription
   const own = parseOwnKeysSubscriptionId(live.stripe_subscription_id)
   if (own) {
@@ -773,6 +779,8 @@ const HANDLED_EVENTS = new Set([
   // Platform growth: affiliate commission reversal / marketplace refunds (lib/platform-growth/hooks.ts)
   'charge.refunded',
   'charge.dispute.created',
+  // Reseller earnings: a dispute that is won gives the earning back
+  'charge.dispute.closed',
 ])
 
 export type WebhookOutcome = 'processed' | 'duplicate' | 'ignored'
@@ -862,14 +870,19 @@ async function processEvent(db: DB, event: Stripe.Event, idempotent: boolean): P
     }
 
     case 'charge.refunded':
-    case 'charge.dispute.created': {
-      // Platform growth: reverse affiliate commissions / refund marketplace revenue (never throws).
+    case 'charge.dispute.created':
+    case 'charge.dispute.closed': {
       let charge: Stripe.Charge
+      let dispute: Stripe.Dispute | null = null
       if (event.type === 'charge.refunded') charge = event.data.object as Stripe.Charge
       else {
-        const d = event.data.object as Stripe.Dispute
-        charge = typeof d.charge === 'string' ? await stripe.charges.retrieve(d.charge) : d.charge
+        // Read again: "created" may arrive after "closed".
+        dispute = await stripe.disputes.retrieve((event.data.object as Stripe.Dispute).id)
+        charge = typeof dispute.charge === 'string' ? await stripe.charges.retrieve(dispute.charge) : dispute.charge
       }
+      await reverseResellerEarning(db, charge, dispute)
+      if (event.type === 'charge.dispute.closed') return
+      // Platform growth: reverse affiliate commissions / refund marketplace revenue (never throws).
       await pgHooks.onChargeReversed(db, { kind: event.type === 'charge.refunded' ? 'refund' : 'dispute', charge })
       return
     }
@@ -1025,7 +1038,9 @@ export async function applySubscriptionState(db: DB, p: {
 
 type SubscriptionRow = {
   user_id: string; plan_id: string; stripe_subscription_id: string | null; status: string
-  billing_cycle: BillingCycle; current_period_start: string; current_period_end: string
+  billing_cycle: BillingCycle; current_period_start: string
+  /** null = no end date (a plan the admin gave without one). */
+  current_period_end: string | null
   cancel_at_period_end: boolean; updated_at?: string
   /** Connected account of a reseller (Connect) subscription — migration 043. */
   stripe_account_id?: string | null

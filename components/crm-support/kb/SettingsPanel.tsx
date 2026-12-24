@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
@@ -20,10 +20,15 @@ export function SettingsPanel({ canEdit }: { canEdit: boolean }) {
   const [slug, setSlug] = useState('')
   const [title, setTitle] = useState('')
   const [slugError, setSlugError] = useState<string | null>(null)
-  useEffect(() => { if (s) { setSlug(s.kb_public_slug || ''); setTitle(s.kb_public_title || '') } }, [s])
+  // Filled once: a switch that is saved by itself keeps what is being typed.
+  const filled = useRef(false)
+  useEffect(() => { if (s && !filled.current) { filled.current = true; setSlug(s.kb_public_slug || ''); setTitle(s.kb_public_title || '') } }, [s])
 
   const save = useMutation((patch: Partial<KbSettings>) => axios.put<{ settings: KbSettings }>('/api/crm/kb/settings', patch).then(r => r.data), {
-    onSuccess: d => { qc.setQueryData('crm-kb-settings', d); setSlugError(null); toast.success(t('set_saved')) },
+    onSuccess: (d, sent) => {
+      qc.setQueryData('crm-kb-settings', d); toast.success(t('set_saved'))
+      if ('kb_public_slug' in sent) { setSlug(d.settings.kb_public_slug || ''); setTitle(d.settings.kb_public_title || ''); setSlugError(null) }
+    },
     onError: (e: unknown) => {
       const code = errorCode(e)
       if (code === 'slug_taken') return setSlugError(t('set_slug_taken'))
@@ -61,7 +66,7 @@ export function SettingsPanel({ canEdit }: { canEdit: boolean }) {
             <Field label={t('set_slug')} hint={t('set_slug_hint')} error={slugError || undefined}>
               <div dir="ltr" className="flex items-center gap-2">
                 <span className="shrink-0 font-mono text-[13px] text-muted">/help/</span>
-                <Input value={slug} maxLength={40} readOnly={!canEdit} placeholder="acme" className="font-mono text-[13px]" wrapperClassName="flex-1"
+                <Input value={slug} maxLength={40} readOnly={!canEdit} invalid={!!slugError} placeholder="acme" className="font-mono text-[13px]" wrapperClassName="flex-1"
                   onChange={e => { setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '')); setSlugError(null) }} />
               </div>
             </Field>

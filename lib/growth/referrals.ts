@@ -10,9 +10,9 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { digits, randomCode } from './core/loyalty-core'
 import { firstName, renderTemplate } from './core/text'
 import { applyPoints, getOrCreateAccount } from './loyalty'
-import { textFor } from './messages'
-import { sendGrowthMessage, publicBaseUrl } from './send'
-import { companyName, customerLang, type GrowthSettings } from './settings'
+import { textFor, type GrowthLang } from './messages'
+import { findContact, sendGrowthMessage, publicBaseUrl } from './send'
+import { companyName, customerLang, customerLangOf, type GrowthSettings } from './settings'
 
 const db = () => supabaseAdmin()
 
@@ -55,21 +55,17 @@ export async function findCodeByCode(code: string): Promise<ReferralCode | null>
   return (data?.[0] as ReferralCode) || null
 }
 
-async function bump(codeId: string, field: 'clicks' | 'signups' | 'conversions', extra: { points?: number; revenue?: number } = {}) {
-  const { data } = await db().from('referral_codes').select('clicks, signups, conversions, points_earned, revenue').eq('id', codeId).maybeSingle()
-  if (!data) return
-  const row = data as Record<string, number>
-  await db().from('referral_codes').update({
-    [field]: (Number(row[field]) || 0) + 1,
-    points_earned: (Number(row.points_earned) || 0) + (extra.points || 0),
-    revenue: (Number(row.revenue) || 0) + (extra.revenue || 0),
-  }).eq('id', codeId)
+async function bump(codeId: string, by: { clicks?: number; signups?: number; conversions?: number; points?: number; revenue?: number }) {
+  const { error } = await db().rpc('referral_bump', {
+    p_code: codeId, p_clicks: by.clicks || 0, p_signups: by.signups || 0, p_conversions: by.conversions || 0, p_points: by.points || 0, p_revenue: by.revenue || 0,
+  })
+  if (error) console.error('[growth/referrals] count failed:', error.message)
 }
 
-export async function trackClick(codeId: string) { await bump(codeId, 'clicks') }
+export async function trackClick(codeId: string) { await bump(codeId, { clicks: 1 }) }
 
 async function rewardReferrer(p: {
-  settings: GrowthSettings; code: ReferralCode; referralId: string; friendName: string; event: 'signup' | 'purchase'; orderRef?: string | null
+  settings: GrowthSettings; code: ReferralCode; referralId: string; friendName: string; event: 'signup' | 'purchase'; orderRef?: string | null; silent?: boolean
 }): Promise<number> {
   const pts = p.settings.referrals.referrer_points
   if (pts <= 0) return 0
@@ -77,10 +73,11 @@ async function rewardReferrer(p: {
   const r = await applyPoints({ account, points: pts, kind: 'referral', orderRef: null, note: `referral:${p.referralId}` })
   if (!r.ok) return 0
   await db().from('referrals').update({ status: 'rewarded', rewarded_at: new Date().toISOString(), referrer_points: pts }).eq('id', p.referralId)
-  if (p.settings.referrals.notify_referrer) {
-    const lang = customerLang(p.settings)
+  if (p.settings.referrals.notify_referrer && !p.silent) {
+    const contact = await findContact(p.code.user_id, p.code.phone)
+    const lang = customerLang(p.settings, contact?.variables)
     const text = renderTemplate(textFor('referral_rewarded', lang), {
-      name: firstName(p.code.name), friend: firstName(p.friendName) || '', points: pts, balance: r.balance,
+      name: firstName(p.code.name || contact?.name), friend: firstName(p.friendName) || '', points: pts, balance: r.balance,
       when: textFor(p.event === 'signup' ? 'referral_did_signup' : 'referral_did_purchase', lang),
     })
     await sendGrowthMessage({ userId: p.code.user_id, phone: p.code.phone, text, settings: p.settings, contactId: p.code.contact_id, kind: 'referral_rewarded' })
@@ -97,6 +94,8 @@ export async function registerReferral(p: {
   userId: string; settings: GrowthSettings; code: string; friendPhone: string; friendName?: string | null; friendContactId?: string | null
   /** true when the friend's first WhatsApp message carried the code (we can welcome them in the window). */
   viaChat?: boolean
+  /** Language of the friend's message, for somebody whose own is not known yet. */
+  lang?: GrowthLang | null
 }): Promise<{ ok: boolean; reason?: string; referralId?: string }> {
   if (!p.settings.referrals.enabled) return { ok: false, reason: 'disabled' }
   const code = await findCodeByCode(p.code)
@@ -111,11 +110,12 @@ export async function registerReferral(p: {
     user_id: p.userId, code_id: code.id, friend_phone: friend, friend_name: p.friendName || null, friend_contact_id: p.friendContactId || null, status: 'signed_up',
   }).select('id').single()
   if (error) return { ok: false, reason: error.code === '23505' ? 'already_referred' : 'failed' }
-  await bump(code.id, 'signups')
+  await bump(code.id, { signups: 1 })
 
   // Friend's welcome points (if any) and welcome message.
   let bonus = ''
-  const lang = customerLang(p.settings)
+  const contact = await findContact(p.userId, friend)
+  const lang = customerLang(p.settings, contact?.variables, customerLangOf(contact?.variables) || p.lang)
   if (p.settings.referrals.friend_points > 0) {
     const acc = await getOrCreateAccount(p.userId, friend, { name: p.friendName, contactId: p.friendContactId })
     const r = await applyPoints({ account: acc, points: p.settings.referrals.friend_points, kind: 'signup', note: `referral:${ref.id}` })
@@ -126,26 +126,25 @@ export async function registerReferral(p: {
   }
   if (p.viaChat) {
     const company = await companyName(p.userId, p.settings)
-    const text = renderTemplate(textFor('referral_friend_welcome', lang), { company, name: firstName(p.friendName), referrer: firstName(code.name) || '', bonus: bonus ? ` ${bonus.trim()}` : '' })
+    const text = renderTemplate(textFor('referral_friend_welcome', lang), { company, name: firstName(p.friendName), referrer: firstName(code.name) || textFor('referral_a_friend', lang), bonus: bonus ? ` ${bonus.trim()}` : '' })
     await sendGrowthMessage({ userId: p.userId, phone: friend, text, settings: p.settings, contactId: p.friendContactId, reply: true, kind: 'referral_welcome' })
   }
   if (p.settings.referrals.reward_on === 'signup') {
     const pts = await rewardReferrer({ settings: p.settings, code, referralId: ref.id, friendName: p.friendName || '', event: 'signup' })
-    if (pts) await bump(code.id, 'conversions', { points: pts })
+    if (pts) await bump(code.id, { conversions: 1, points: pts })
   }
   return { ok: true, referralId: ref.id }
 }
 
-/** The friend's first purchase: converts the referral (and rewards when reward_on = purchase). */
-export async function onFriendPurchase(p: { userId: string; settings: GrowthSettings; phone: string; orderRef: string; amount: number }): Promise<void> {
+/** The friend's first purchase: converts the referral (and rewards when reward_on = purchase; `silent` = without telling the referrer). */
+export async function onFriendPurchase(p: { userId: string; settings: GrowthSettings; phone: string; orderRef: string; amount: number; silent?: boolean }): Promise<void> {
   const friend = digits(p.phone)
   const { data: ref } = await db().from('referrals').select('*').eq('user_id', p.userId).eq('friend_phone', friend).maybeSingle()
   if (!ref || ref.status !== 'signed_up') {
     if (ref && ref.status === 'rewarded' && !ref.order_ref) {
       // Rewarded on sign-up: still count the first purchase as revenue.
       await db().from('referrals').update({ order_ref: p.orderRef, order_amount: p.amount, converted_at: new Date().toISOString() }).eq('id', ref.id)
-      const { data: code } = await db().from('referral_codes').select('id, revenue').eq('id', ref.code_id).maybeSingle()
-      if (code) await db().from('referral_codes').update({ revenue: (Number(code.revenue) || 0) + p.amount }).eq('id', code.id)
+      await bump(ref.code_id, { revenue: p.amount })
     }
     return
   }
@@ -158,13 +157,13 @@ export async function onFriendPurchase(p: { userId: string; settings: GrowthSett
   if (!code) return
   let pts = 0
   if (p.settings.referrals.enabled && p.settings.referrals.reward_on === 'purchase') {
-    pts = await rewardReferrer({ settings: p.settings, code: code as ReferralCode, referralId: ref.id, friendName: ref.friend_name || '', event: 'purchase', orderRef: p.orderRef })
+    pts = await rewardReferrer({ settings: p.settings, code: code as ReferralCode, referralId: ref.id, friendName: ref.friend_name || '', event: 'purchase', orderRef: p.orderRef, silent: p.silent })
   }
-  await bump(code.id, 'conversions', { points: pts, revenue: p.amount })
+  await bump(code.id, { conversions: 1, points: pts, revenue: p.amount })
 }
 
 /** The customer's invite message (link + code), e.g. in reply to "invite". */
-export async function inviteText(userId: string, settings: GrowthSettings, code: ReferralCode, lang = customerLang(settings)): Promise<string> {
+export async function inviteText(userId: string, settings: GrowthSettings, code: ReferralCode, lang: GrowthLang): Promise<string> {
   const company = await companyName(userId, settings)
   return renderTemplate(textFor('referral_link', lang), {
     company, link: referralLink(code.code), code: code.code, points: settings.referrals.referrer_points,

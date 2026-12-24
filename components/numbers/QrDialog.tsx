@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react'
 import { ArrowPathIcon, QrCodeIcon, DevicePhoneMobileIcon } from '@heroicons/react/24/outline'
 import { Button, Modal, Spinner, cn } from '@/components/ui'
-import { StepList, rich } from '@/components/settings/Shared'
+import { Notice, StepList } from '@/components/settings/Shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/instances'
-import type { Instance } from './NumberCard'
+import { isNeverLinked, type Instance } from './instance'
 
 /** WhatsApp rotates linking codes roughly every 20–60 s; we count down 60 s per code. */
 const QR_TTL = 60
@@ -34,7 +34,8 @@ export function useQrSrc(code: string | null): string | null {
  * request_qr refresh; this component only displays them.
  */
 export function QrDialog({ instance, onClose, onRefresh, refreshing }: {
-  instance: Instance | null
+  /** `expired`: the server stopped making codes. `reconnecting`: a phone is linked, no scan needed for now. `refused`: the phone that scanned was not accepted. */
+  instance: (Instance & { expired?: boolean; reconnecting?: boolean; refused?: { code: string; name?: string | null } | null }) | null
   onClose: () => void
   onRefresh: () => void
   refreshing?: boolean
@@ -52,7 +53,11 @@ export function QrDialog({ instance, onClose, onRefresh, refreshing }: {
     return () => clearInterval(t)
   }, [instance?.id, code])
 
-  const expired = !!code && left === 0
+  const expired = (!!instance?.expired && !refreshing) || (!!code && left === 0)
+  const again = !expired && !!instance?.reconnecting
+  // The phone has just accepted its first code.
+  const linking = again && !!instance && isNeverLinked(instance)
+  const refused = !refreshing && instance?.refused
   const pct = code ? (left / QR_TTL) * 100 : 0
 
   return (
@@ -66,21 +71,26 @@ export function QrDialog({ instance, onClose, onRefresh, refreshing }: {
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>{tr('cancel')}</Button>
-          <Button variant={expired ? 'primary' : 'secondary'} icon={ArrowPathIcon} loading={refreshing} onClick={onRefresh}>{tr('refreshCode')}</Button>
+          <Button variant={expired ? 'primary' : 'secondary'} icon={ArrowPathIcon} loading={refreshing} onClick={onRefresh}>{tr(again ? 'newCode' : 'refreshCode')}</Button>
         </>
       }
     >
+      {refused && (
+        <Notice tone="danger" className="mb-5" title={tr('phoneRefusedTitle')}>
+          {tr(`refused_${refused.code}` as keyof typeof messages.en, { name: refused.name || '' })}
+        </Notice>
+      )}
       <div className="grid items-center gap-6 md:grid-cols-[auto,1fr]">
         <div className="mx-auto flex flex-col items-center gap-3">
           <div className="relative rounded-[26px] bg-brand-gradient p-[3px] shadow-hero">
             <div className="relative flex h-[17rem] w-[17rem] items-center justify-center rounded-[23px] bg-white p-4 sm:h-[18.5rem] sm:w-[18.5rem]">
-              {code && src ? (
+              {(code && src) || expired ? (
                 <>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={src} alt={tr('qrAlt')} className={cn('h-full w-full object-contain transition', expired && 'opacity-15 blur-[2px]')} />
+                  {code && src && <img src={src} alt={tr('qrAlt')} className={cn('h-full w-full object-contain transition', expired && 'opacity-15 blur-[2px]')} />}
                   {expired && (
                     <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center">
-                      <p className="text-sm font-semibold text-[#04282C]">{tr('codeExpired')}</p>
+                      <p className="text-sm font-semibold text-[#04282C]">{tr(refused ? 'phoneRefusedTitle' : 'codeExpired')}</p>
                       <Button size="sm" variant="dark" icon={ArrowPathIcon} loading={refreshing} onClick={onRefresh}>{tr('newCode')}</Button>
                     </div>
                   )}
@@ -88,8 +98,8 @@ export function QrDialog({ instance, onClose, onRefresh, refreshing }: {
               ) : (
                 <div className="flex flex-col items-center gap-3 text-center text-[#3A5A5D]">
                   <Spinner className="h-8 w-8 text-[#12B5BE]" />
-                  <p className="text-sm font-medium">{tr('creatingCode')}</p>
-                  <p className="max-w-[12rem] text-xs">{tr('takesSeconds')}</p>
+                  <p className="text-sm font-medium">{tr(linking ? 'linking' : again ? 'qrReconnecting' : 'creatingCode')}</p>
+                  <p className="max-w-[13rem] text-xs">{tr(linking ? 'linkingHint' : again ? 'qrReconnectingHint' : 'takesSeconds')}</p>
                 </div>
               )}
             </div>
@@ -99,7 +109,7 @@ export function QrDialog({ instance, onClose, onRefresh, refreshing }: {
             <div className="flex items-center justify-between text-xs text-muted">
               <span className="flex items-center gap-1.5">
                 <span className={cn('h-2 w-2 rounded-full', code && !expired ? 'animate-pulse bg-success' : 'bg-warning')} aria-hidden="true" />
-                {code && src ? (expired ? tr('requestNew') : tr('waitingScan')) : tr('waitingServer')}
+                {expired ? tr('requestNew') : code && src ? tr('waitingScan') : linking ? tr('linking') : again ? tr('status_reconnecting') : tr('waitingServer')}
               </span>
               {code && !expired && <span className="tabular">{tr('expiresIn', { s: left })}</span>}
             </div>
@@ -120,7 +130,7 @@ export function QrDialog({ instance, onClose, onRefresh, refreshing }: {
             { title: tr('step3') },
           ]} />
           <p className="rounded-card bg-surface-2 px-4 py-3 text-xs leading-relaxed text-muted">
-            {rich(tr('qrMissing'), { var: <code dir="ltr" className="font-mono">WA_WEB_SERVER_URL</code> })}
+            {tr('qrMissing')}
           </p>
         </div>
       </div>

@@ -11,6 +11,8 @@ interface User {
   plan_id: string | null
   trial_ends_at: string | null
   phone?: string | null
+  /** Whether the number was proven with a code: only then two-step codes go there. */
+  phone_verified?: boolean
   otp_mode?: string
   is_verified?: boolean
   last_login_at?: string
@@ -56,6 +58,10 @@ interface AuthState {
   token: string | null
   deviceFingerprint: string | null
   loading: boolean
+  /** The platform is in maintenance mode: the dashboard shows only that. */
+  maintenance: boolean
+  /** The account or the person's place in the team was suspended: code for the sign-in page. */
+  blocked: string | null
   setUser: (user: User | null) => void
   setToken: (token: string | null) => void
   logout: () => Promise<void>
@@ -70,6 +76,8 @@ export const useAuthStore = create<AuthState>()(
       token: null,
       deviceFingerprint: null,
       loading: false,
+      maintenance: false,
+      blocked: null,
 
       setUser: (user) => set({ user }),
       setToken: (token) => set({ token }),
@@ -149,9 +157,18 @@ if (typeof window !== 'undefined') {
       return r
     },
     (err) => {
+      if (err.response?.status === 503 && err.response.data?.code === 'maintenance') useAuthStore.setState({ maintenance: true })
       if (err.response?.status === 401 && window.location.pathname.startsWith('/dashboard') && supportSessionMarked()) {
         // An expired or ended support session: back to the admin, cleanly.
         import('./impersonation/client').then(m => m.leaveSupportSession())
+        return Promise.reject(err)
+      }
+      const blocked = err.response?.status === 403 ? err.response.data?.code : null
+      if ((blocked === 'account_suspended' || blocked === 'team_access_revoked') && window.location.pathname.startsWith('/dashboard') && !supportSessionMarked()) {
+        // Suspended while signed in: the sign-in page says why (useAuth goes to the same address).
+        useAuthStore.setState({ user: null, token: null, blocked })
+        dropLegacyToken()
+        window.location.href = `/auth/login?error=${blocked}`
         return Promise.reject(err)
       }
       if (err.response?.status === 401 && window.location.pathname.startsWith('/dashboard')) {

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, TextInput, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useI18n, type Key } from '@/i18n'
@@ -10,6 +10,7 @@ import { Avatar, Badge, Btn, Card, Empty, ErrorView, IconBtn, Loader, Ltr, Scree
 import { Icon, type IconName } from '@/components/Icon'
 import { TaskItem, showOptions, useRemindMe } from '@/components/Crm'
 import { ContactSalesBlock } from '@/components/ContactSalesBlock' // track M2
+import { usePhone } from '@/lib/usePhone'
 
 interface Profile {
   contact: { id: string; name: string | null; phone: string; email: string | null; lifecycle_stage: string; source: string | null; owner_id: string | null; lead_score: number; variables: Record<string, string> | null; opted_out: boolean; is_blocked: boolean; created_at: string }
@@ -39,15 +40,19 @@ export default function ContactProfile() {
   const toast = useToast()
   const errText = useErrorText()
   const remindMe = useRemindMe()
+  const { phoneText, who } = usePhone()
   const { id } = useLocalSearchParams<{ id: string }>()
   const p = useApi<Profile>(id ? `/api/crm/contacts/${id}` : null)
   const [events, setEvents] = useState<Ev[] | null>(null)
   const [next, setNext] = useState<string | null>(null)
   const [hidden, setHidden] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
+  const [timelineError, setTimelineError] = useState<unknown>(null)
   const [note, setNote] = useState('')
   const [saving, setSaving] = useState(false)
 
+  const errRef = useRef(errText)
+  errRef.current = errText
   const loadTimeline = useCallback(async (before?: string | null) => {
     if (!id) return
     if (before) setLoadingMore(true)
@@ -56,18 +61,21 @@ export default function ContactProfile() {
       setEvents(prev => (before && prev ? [...prev, ...r.events] : r.events))
       setNext(r.next_before)
       setHidden(!!r.hidden?.messages)
-    } catch {
-      if (!before) setEvents([])
+      setTimelineError(null)
+    } catch (e) {
+      if (before) toast(errRef.current(e), 'error')
+      else setTimelineError(e)
     } finally {
       setLoadingMore(false)
     }
-  }, [id])
+  }, [id, toast])
   useEffect(() => { void loadTimeline() }, [loadTimeline])
 
   const reloadAll = () => { p.silentReload(); void loadTimeline() }
   const d = p.data
   const c = d?.contact
-  const name = c ? c.name || `+${c.phone}` : ''
+  const shownPhone = phoneText(c?.phone)
+  const name = c?.name || shownPhone
 
   const changeStage = () => {
     if (!d?.can.edit || !c) return
@@ -98,7 +106,7 @@ export default function ContactProfile() {
       <Screen>
         <TopBar title={t('customer_profile')} />
         {p.error?.status === 404 ? <Empty icon="user" title={t('crm_not_found')} />
-          : k === 'crm_plan_locked' ? <Empty icon="lock" title={t('crm_plan_locked')} action={{ label: t('crm_see_plans'), onPress: () => router.push('/plans') }} />
+          : k === 'crm_plan_locked' ? <Empty icon="lock" title={t('crm_plan_locked')} action={{ label: t('crm_see_plans'), onPress: () => router.push('/setup/plans') }} />
             : <ErrorView message={k ? t(k) : errText(p.error)} onRetry={p.reload} />}
       </Screen>
     )
@@ -122,7 +130,7 @@ export default function ContactProfile() {
       case 'task': return t('ev_task')
       case 'task_done': return t('ev_task_done')
       case 'lifecycle': return t('ev_lifecycle')
-      case 'merge': return t('ev_merge', { name: e.merged?.name || (e.merged?.phone ? `+${e.merged.phone}` : '') })
+      case 'merge': return t('ev_merge', { name: who(e.merged?.name, e.merged?.phone, '') })
       case 'deal': return t('ev_deal', { title: e.deal?.title || '' })
       default: return t('ev_created')
     }
@@ -146,7 +154,7 @@ export default function ContactProfile() {
             <Avatar name={name} size={56} />
             <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
               <T w="bold" size={18} numberOfLines={1}>{name}</T>
-              <Ltr size={13} color={C.muted}>+{c.phone}</Ltr>
+              <Ltr size={13} color={C.muted}>{shownPhone}</Ltr>
               {c.email ? <Ltr size={12.5} color={C.muted} numberOfLines={1}>{c.email}</Ltr> : null}
             </View>
             {d.plan.allow_lead_scoring ? (
@@ -207,7 +215,7 @@ export default function ContactProfile() {
             </View>
           ) : null}
           {hidden ? <T size={12} color={C.muted} style={{ marginBottom: 10 }}>{t('ev_hidden')}</T> : null}
-          {events === null ? <Loader /> : events.length === 0 ? <T size={13} color={C.muted}>{t('crm_no_activity')}</T> : (
+          {timelineError && !events ? <ErrorView message={errText(timelineError)} onRetry={() => { setTimelineError(null); void loadTimeline() }} /> : events === null ? <Loader /> : events.length === 0 ? <T size={13} color={C.muted}>{t('crm_no_activity')}</T> : (
             <View style={{ gap: 14 }}>
               {events.map(e => {
                 const body = evBody(e)

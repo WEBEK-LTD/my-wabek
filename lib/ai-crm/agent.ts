@@ -16,26 +16,35 @@ import { randomUUID } from 'crypto'
 import { supabaseAdmin } from '@/lib/supabase'
 import { getUserPlanOrThrow } from '@/lib/middleware'
 import { isMissingDbObject } from '@/lib/db-compat'
-import { anyKeywordMatches, isMediaPlaceholder, splitList } from '@/lib/bot-text'
+import { anyKeywordMatches, isMediaPlaceholder } from '@/lib/bot-text'
+import { escalationWords } from '@/lib/ai-engine'
 import { insertCodedNotification } from '@/lib/notification-codes'
 import { sendMobilePush } from '@/lib/mobile-push'
+import { mayOpenConversation, NO_NUMBER } from '@/lib/team-recipients'
+import { accountTz } from '@/lib/reports/server'
+import { dayStartInTz } from '@/lib/tz-dates'
+import { dateKeyIn, localTimeIn } from '@/lib/appointments/core'
 import { kbForMessage, finishKbAnswer } from '@/lib/crm-support/kb'
-import { rankArticles } from '@/lib/crm-support/kb-search'
+import { rankArticles, tokenize } from '@/lib/crm-support/kb-search'
 import {
-  agentActiveNow, guessLanguage, isVipContact, needsReview, parseAgentDecision, preHandoff, selectToneExamples, toneBlock,
+  agentActiveNow, currentMood, guessLanguage, isVipContact, needsReview, parseAgentDecision, preHandoff, selectToneExamples, toneBlock,
   type AgentAction, type AgentDecision, type HandoffReason, type HoursMode, type ReviewMode,
 } from './core'
-import { buildAgentPrompt, type PromptField, type PromptProduct, type PromptService, type PromptStage } from './agent-prompt'
+import { buildAgentPrompt, serviceDay, type PromptField, type PromptProduct, type PromptService, type PromptStage } from './agent-prompt'
 import { looksLikeInjection, type Turn } from './safety'
 import { aiComplete, aiConfigured } from './provider'
-import { accessFromPlan, addTokens, consumeQuota, featureOn, loadSettings, type DB } from './server'
+import { isTimeoutError } from '@/lib/ai-client'
+import { accessFromPlan, addTokens, consumeQuota, featureOn, loadSettings, releaseQuota, type DB } from './server'
 import { executeAction, type ExecCtx } from './agent-tools'
 import { sendAiText } from './send'
 import { customerText } from './texts'
+import { customerLanguage } from './translate'
 import { channelTargetOf, CHANNEL_AGENT_ACTIONS, messageScopeColumn } from '@/lib/channels/bot-target'
 import { activeGoal, clearGoal, cleanGoal, setGoal } from './goals'
+import { setAiPause } from './pause'
 import { channelInstance, type ChannelBotTarget } from '@/lib/channels/bot-target'
-import { isPlaceholderPhone, type Channel } from '@/lib/channels/types'
+import { isPlaceholderPhone, waAddress, type Channel } from '@/lib/channels/types'
+import { inInbox } from '@/lib/governance/scope'
 
 export interface AgentConfig {
   id: string; user_id: string; instance_id: string; enabled: boolean; review_mode: ReviewMode
@@ -61,12 +70,21 @@ interface LogRow {
   user_id: string; instance_id: string; contact_id: string | null; run_id: string; kind: string; status: string
   payload?: unknown; result?: unknown; reason?: string | null; confidence?: number | null
   inbound_excerpt?: string | null; reply_text?: string | null; error?: string | null
+  /**
+   * A turn on another channel: its conversation, added to the payload of every row. Review approvals
+   * answer there, and members limited to some numbers do not see the turn (instance_id only names the
+   * number whose agent answered).
+   */
+  via?: { channel: string; channel_account_id: string; channel_conversation_id: string }
 }
 async function log(db: DB, rows: LogRow[]): Promise<void> {
   if (!rows.length) return
-  const { error } = await db.from('ai_agent_actions').insert(rows.map(r => ({ payload: {}, result: {}, ...r })))
+  const { error } = await db.from('ai_agent_actions').insert(rows.map(({ via, ...r }) => ({ result: {}, ...r, payload: typeof r.payload === 'string' ? r.payload : { ...(r.payload || {}), ...via } })))
   if (error) console.error('[ai-agent] log failed:', error.message)
 }
+
+/** The daily reply limit counts from midnight in the account's time zone. */
+const startOfDay = async (db: DB, userId: string) => dayStartInTz(new Date(), await accountTz(db, userId)).toISOString()
 
 const AGENT_MIN_MS = 6000
 
@@ -95,26 +113,38 @@ export async function runAgentTurn(p: {
 
   const runId = randomUUID()
   const excerpt = p.message.slice(0, 500)
-  const base = { user_id: p.userId, instance_id: cfgInstanceId, contact_id: p.contactId, run_id: runId, inbound_excerpt: excerpt }
-  // Where the reply goes (review approvals send it there too).
-  const via = target ? { channel: target.channel, channel_account_id: target.accountId, channel_conversation_id: target.conversationId } : {}
-  const today = new Date(); today.setUTCHours(0, 0, 0, 0)
+  const base = {
+    user_id: p.userId, instance_id: cfgInstanceId, contact_id: p.contactId, run_id: runId, inbound_excerpt: excerpt,
+    ...(target ? { via: { channel: target.channel, channel_account_id: target.accountId, channel_conversation_id: target.conversationId } } : {}),
+  }
+  const today = await startOfDay(db, p.userId)
 
   const [{ data: contact }, insightRes, turnsRes] = await Promise.all([
     db.from('contacts').select('id, name, phone, email, variables, lifecycle_stage, tags').eq('id', p.contactId).eq('user_id', p.userId).maybeSingle(),
-    db.from('ai_conversation_insights').select('sentiment').eq('user_id', p.userId).eq('contact_id', p.contactId).maybeSingle(),
-    db.from('ai_agent_actions').select('id', { count: 'exact', head: true }).eq('user_id', p.userId).eq('contact_id', p.contactId).eq('kind', 'reply').gte('created_at', today.toISOString()),
+    cfg.handoff_negative
+      ? db.from('ai_conversation_insights').select('sentiment, analyzed_at').eq('user_id', p.userId).eq('contact_id', p.contactId).maybeSingle()
+      : { data: null },
+    db.from('ai_agent_actions').select('id', { count: 'exact', head: true }).eq('user_id', p.userId).eq('contact_id', p.contactId).eq('kind', 'reply').gte('created_at', today),
   ])
+  const { data: person } = insightRes.data ? await db.from('messages').select('created_at').eq('user_id', p.userId).eq('contact_id', p.contactId)
+    .eq('direction', 'outbound').eq('meta->>source', 'live_chat').order('created_at', { ascending: false }).limit(1) : { data: null }
+  const mood = currentMood(insightRes.data as { sentiment: string | null; analyzed_at: string | null } | null, (person?.[0] as { created_at: string } | undefined)?.created_at || null)
   const c = (contact || {}) as { name?: string | null; email?: string | null; variables?: Record<string, string> | null; lifecycle_stage?: string | null; tags?: unknown }
 
   // 2. Free hand-off checks
   const pre = preHandoff({
-    explicitRequest: anyKeywordMatches(p.message, splitList(p.aiSettings.escalation_keywords || 'agent,human,انسان,موظف,بشري')),
-    isVip: isVipContact(c), sentiment: (insightRes.data as { sentiment?: string } | null)?.sentiment || null,
+    explicitRequest: anyKeywordMatches(p.message, escalationWords(p.aiSettings)),
+    isVip: isVipContact(c), sentiment: mood,
     handoffVip: cfg.handoff_vip, handoffNegative: cfg.handoff_negative, injection: looksLikeInjection(p.message),
     turnsToday: turnsRes.count || 0, maxTurnsPerDay: cfg.max_turns_per_day,
   })
   if (pre) {
+    if (pre === 'daily_cap') {
+      // The team was told once today: silent until tomorrow.
+      const { count } = await db.from('ai_agent_actions').select('id', { count: 'exact', head: true })
+        .eq('user_id', p.userId).eq('contact_id', p.contactId).eq('kind', 'handoff').eq('reason', pre).gte('created_at', today)
+      if (count) return { handled: true, sent: false }
+    }
     await handoff(db, cfg, p, base, pre, '', null)
     return { handled: true, sent: false }
   }
@@ -123,7 +153,10 @@ export async function runAgentTurn(p: {
   let timeoutMs = 25000
   if (p.deadline) {
     const remaining = p.deadline - Date.now() - 1500
-    if (remaining < AGENT_MIN_MS) return p.allowQueue ? { handled: false, sent: false, queue: true } : { handled: true, sent: false }
+    if (remaining < AGENT_MIN_MS) {
+      if (p.allowQueue) return { handled: false, sent: false, queue: true }
+      throw new Error('No time left for the AI agent') // the job runner tries again
+    }
     timeoutMs = Math.min(timeoutMs, remaining)
   }
 
@@ -141,7 +174,8 @@ export async function runAgentTurn(p: {
     capabilities: ctxData.capabilities, qualify: cfg.qualify_enabled, kbContext: ctxData.kb?.context || '',
     products: ctxData.products, services: ctxData.services, fields: ctxData.fields, stages: ctxData.stages,
     hasOpenDeal: ctxData.hasOpenDeal, customerName: c.name || p.contactName || null, timezone: ctxData.tz,
-    nowIso: new Date().toISOString(), tone: ctxData.tone, history: ctxData.history, message: p.message,
+    now: ctxData.now, tone: ctxData.tone, history: ctxData.history, message: p.message,
+    handoffUpset: cfg.handoff_negative, handoffUnsure: cfg.handoff_low_confidence,
   })
 
   let decision: AgentDecision
@@ -151,14 +185,16 @@ export async function runAgentTurn(p: {
     decision = parseAgentDecision(out.text, {
       capabilities: ctxData.capabilities, maxDiscountPct: cfg.max_discount_pct, confidenceThreshold: cfg.confidence_threshold,
       handoffLowConfidence: cfg.handoff_low_confidence, allowedTopics: cfg.allowed_topics || [], blockedTopics: cfg.blocked_topics || [],
-      products: new Map(ctxData.products.map(x => [x.id, x])), slots: new Set(ctxData.services.flatMap(s => s.slots.map(t => `${s.id}|${t}`))),
+      products: new Map(ctxData.products.map(x => [x.id, x])), slots: ctxData.slots,
       fieldKeys: new Set(ctxData.fields.map(f => f.key)), stageIds: new Set(ctxData.stages.map(s => s.id)), hasOpenDeal: ctxData.hasOpenDeal,
-      groundingText: ctxData.grounding,
+      groundingText: ctxData.grounding, prices: ctxData.prices,
     })
   } catch (e) {
     const msg = (e as Error)?.message || 'ai_error'
-    if (p.deadline && p.allowQueue && /timeout|abort/i.test(msg)) return { handled: false, sent: false, queue: true }
+    const outOfTime = !!p.deadline && isTimeoutError(e)
+    if (outOfTime && p.allowQueue) return { handled: false, sent: false, queue: true }
     await log(db, [{ ...base, kind: 'blocked', status: 'failed', error: msg.slice(0, 200) }])
+    if (outOfTime) throw e // the job runner tries again
     return { handled: true, sent: false }
   }
 
@@ -174,7 +210,7 @@ export async function runAgentTurn(p: {
   }
 
   const reply = finishKbAnswer(decision.reply, ctxData.kb)
-  const meta = { topic: decision.topic, intent: decision.intent, language: decision.language, flags: decision.flags, ...via, ...(goal ? { journey_goal: true } : {}) }
+  const meta = { topic: decision.topic, intent: decision.intent, language: decision.language, flags: decision.flags, ...(goal ? { journey_goal: true } : {}) }
 
   // 5b. Human review: nothing is sent until approved in the dashboard.
   if (needsReview(cfg.review_mode, decision.actions)) {
@@ -187,7 +223,7 @@ export async function runAgentTurn(p: {
       title: 'AI reply waiting for review', body: `${c.name || p.contactName || (target ? 'Customer' : p.from)}: ${excerpt.slice(0, 120)}`, link: '/dashboard/ai-agent?tab=review',
     })
     // Mobile app: owner + members who may review (ai_agent) and use this number.
-    await sendMobilePush(p.userId, 'ai_review_pending', { name: c.name || p.contactName || `+${p.from}`, preview: excerpt.slice(0, 120) }, p.contactId ? { contact_id: p.contactId } : {}, { instanceId: p.instanceId })
+    await sendMobilePush(p.userId, 'ai_review_pending', { name: c.name || p.contactName || `+${p.from}`, preview: excerpt.slice(0, 120) }, p.contactId ? { contact_id: p.contactId } : {}, { instanceId: p.instanceId, about: p.contactId ? inInbox(p.userId, p.contactId, { instance_id: p.instanceId, channel_account_id: target?.accountId }) : undefined })
     return { handled: true, sent: false }
   }
 
@@ -220,25 +256,29 @@ async function handoff(
   base: Omit<LogRow, 'kind' | 'status'>, reason: HandoffReason, note: string, decision: AgentDecision | null,
 ): Promise<void> {
   if (!p.contactId) return
-  // Pause the AI for this customer (same switch as the inbox "AI off" toggle) and raise the conversation.
-  await db.from('contacts').update({ ai_opted_out: true }).eq('id', p.contactId).eq('user_id', p.userId)
-  await clearGoal(db, p.userId, p.contactId) // a journey's goal ends with the hand-off
+  // Pause the AI for this customer (same switch as on the contact page) and raise the conversation.
+  // The daily limit pauses nothing: it ends by itself tomorrow.
+  if (reason !== 'daily_cap') {
+    await setAiPause(db, p.userId, p.contactId, reason).catch(e => console.error('[ai-agent] pause failed:', (e as Error)?.message))
+    await clearGoal(db, p.userId, p.contactId) // a journey's goal ends with the hand-off
+  }
   const patch: Record<string, unknown> = { priority: reason === 'angry' ? 'urgent' : 'high', status: 'open', updated_at: new Date().toISOString() }
   const target = channelTargetOf(p.instance)
   const { data: conv } = target
     ? await db.from('conversation_assignments').select('id, assigned_to').eq('owner_id', p.userId).eq('id', target.conversationId).maybeSingle()
     : await db.from('conversation_assignments').select('id, assigned_to').eq('owner_id', p.userId).eq('contact_id', p.contactId).eq('instance_id', cfg.instance_id).maybeSingle()
   if (conv) {
-    if (cfg.handoff_assign_to && !(conv as { assigned_to?: string | null }).assigned_to) patch.assigned_to = cfg.handoff_assign_to
+    if (cfg.handoff_assign_to && !(conv as { assigned_to?: string | null }).assigned_to
+      && await mayOpenConversation(p.userId, cfg.handoff_assign_to, target ? null : cfg.instance_id)) patch.assigned_to = cfg.handoff_assign_to
     await db.from('conversation_assignments').update(patch).eq('id', (conv as { id: string }).id)
   }
   // The customer asked for a person: tell them someone is coming.
   let ack: string | null = null
   if (reason === 'explicit_request') {
-    ack = customerText('handoff', guessLanguage(p.message))
+    ack = customerText('handoff', guessLanguage(p.message) || await customerLanguage(db, p.userId, p.contactId).catch(() => null))
     await sendAiText({ userId: p.userId, instance: p.instance, to: p.from, text: ack, contactId: p.contactId })
   }
-  await log(db, [{ ...base, kind: 'handoff', status: 'done', reason, payload: { note, draft: decision?.reply || null, flags: decision?.flags || [] }, confidence: decision?.confidence ?? null, reply_text: ack }])
+  await log(db, [{ ...base, kind: 'handoff', status: 'done', reason, payload: { note, draft: decision?.reply || null, flags: decision?.flags || [], conversation_id: (conv as { id: string } | null)?.id || null }, confidence: decision?.confidence ?? null, reply_text: ack }])
   const who = p.contactName || (target ? 'Customer' : `+${p.from}`)
   await insertCodedNotification({
     userId: p.userId, type: 'warning', code: 'ai_handoff', params: { name: who, reason },
@@ -247,7 +287,7 @@ async function handoff(
   })
   // Mobile app: opens the conversation (owner + inbox members of this number).
   await sendMobilePush(p.userId, 'ai_handoff', { name: who, preview: p.message.slice(0, 120) },
-    { contact_id: p.contactId, ...(conv ? { conversation_id: (conv as { id: string }).id } : {}) }, { instanceId: cfg.instance_id })
+    { contact_id: p.contactId, ...(conv ? { conversation_id: (conv as { id: string }).id } : {}) }, { instanceId: target ? NO_NUMBER : cfg.instance_id, about: inInbox(p.userId, p.contactId, { instance_id: cfg.instance_id, channel_account_id: target?.accountId }) })
 }
 
 // ── Context ───────────────────────────────────────────────────────────────────
@@ -271,7 +311,7 @@ async function buildContext(
     loadHistory(db, p.userId, contactId, p.instanceId, p.message, messageScopeColumn((p as { instance?: unknown }).instance)),
     kbForMessage(p.userId, p.message).catch(() => null),
     capabilities.can_send_products || capabilities.can_send_quotes || capabilities.can_payment_links ? loadProducts(db, p.userId, p.message) : Promise.resolve([] as PromptProduct[]),
-    capabilities.can_book ? loadServices(db, p.userId, p.message) : Promise.resolve({ services: [] as PromptService[], tz: cfg.timezone || 'UTC' }),
+    capabilities.can_book ? loadServices(db, p.userId, p.message) : accountTz(db, p.userId).then(tz => ({ ...NO_SERVICES, tz })),
     loadFields(db, p.userId, cfg, c.variables || {}),
     capabilities.can_manage_deals ? loadDeal(p.userId, contactId, cfg.pipeline_id) : Promise.resolve({ stages: [] as PromptStage[], hasOpenDeal: false }),
     featureOn(access, settings, 'tone') ? loadTone(db, p.userId, p.message) : Promise.resolve(''),
@@ -282,8 +322,13 @@ async function buildContext(
     ...services.services.map(s => `${s.name} ${s.price} ${s.currency} ${s.duration_min}`),
     cfg.business_brief || '',
     `${cfg.max_discount_pct}`,
+    ...fields.map(f => f.value || ''),
+    ...history.map(h => h.text),
+    p.message,
   ].join('\n')
-  return { capabilities, history, kb, products, services: services.services, tz: services.tz, fields, stages: deal.stages, hasOpenDeal: deal.hasOpenDeal, tone, grounding }
+  const at = Date.now()
+  const now = `${new Date(at).toLocaleDateString('en-US', { weekday: 'long', timeZone: services.tz })} ${localTimeIn(at, services.tz)}`
+  return { capabilities, history, kb, products, services: services.services, slots: services.slots, tz: services.tz, now, fields, stages: deal.stages, hasOpenDeal: deal.hasOpenDeal, tone, grounding, prices: [...products, ...services.services].map(x => x.price) }
 }
 
 async function loadHistory(db: DB, userId: string, contactId: string, instanceId: string, current: string, scope: 'instance_id' | 'channel_account_id' = 'instance_id'): Promise<Turn[]> {
@@ -313,9 +358,19 @@ async function loadHistory(db: DB, userId: string, contactId: string, instanceId
 }
 
 async function loadProducts(db: DB, userId: string, message: string): Promise<PromptProduct[]> {
-  const { data, error } = await db.from('commerce_products').select('id, name, description, category, price, currency, track_inventory, stock_qty')
-    .eq('user_id', userId).eq('is_active', true).order('updated_at', { ascending: false }).limit(300)
-  if (error || !data?.length) return []
+  // The words of the message are looked up in the whole catalog; without a match the newest products are shown.
+  // A word loses its last letter, so "shirts" also finds "shirt" (the ranking below decides).
+  const words = Array.from(new Set(tokenize(message).map(w => (w.length > 4 ? w.slice(0, -1) : w)))).slice(0, 24)
+  const found = words.length ? await db.rpc('ai_search_products', { p_user: userId, p_words: words, p_limit: 60 }) : null
+  if (found?.error) console.error('[ai-agent] product search:', found.error.message)
+  let data = found?.data as unknown[] | null | undefined
+  if (!data?.length) {
+    const r = await db.from('commerce_products').select('id, name, description, category, price, currency, track_inventory, stock_qty')
+      .eq('user_id', userId).eq('is_active', true).order('updated_at', { ascending: false }).limit(300)
+    if (r.error) console.error('[ai-agent] products:', r.error.message)
+    data = r.data
+  }
+  if (!data?.length) return []
   const rows = data as { id: string; name: string; description: string | null; category: string | null; price: number; currency: string; track_inventory: boolean; stock_qty: number }[]
   const hits = rankArticles(rows.map(r => ({ id: r.id, title: r.name, body: `${r.category || ''} ${r.description || ''}` })), message, { limit: 8, minScore: 0 })
   const chosen = hits.length ? hits.map(h => rows.find(r => r.id === h.doc.id)!) : rows.slice(0, 5)
@@ -325,25 +380,34 @@ async function loadProducts(db: DB, userId: string, message: string): Promise<Pr
   }))
 }
 
-async function loadServices(db: DB, userId: string, message: string): Promise<{ services: PromptService[]; tz: string }> {
+interface Services { services: PromptService[]; slots: Map<string, string>; tz: string }
+const NO_SERVICES = { services: [] as PromptService[], slots: new Map<string, string>() }
+
+async function loadServices(db: DB, userId: string, message: string): Promise<Services> {
   try {
     const appt = await import('@/lib/appointments/server')
-    const { dateKeyIn } = await import('@/lib/appointments/core')
     const settings = await appt.loadSettings(db, userId)
     const [list, staff] = await Promise.all([appt.loadServices(db, userId, { activeOnly: true, publicOnly: true }), appt.loadStaff(db, userId, { activeOnly: true })])
-    if (!list.length) return { services: [], tz: settings.timezone }
+    if (!list.length) return { ...NO_SERVICES, tz: settings.timezone }
     const ranked = rankArticles(list.map(s => ({ id: s.id, title: s.name, body: s.description || '' })), message, { limit: 3, minScore: 0 })
     const chosen = (ranked.length ? ranked.map(h => list.find(s => s.id === h.doc.id)!) : list.slice(0, 3)).filter(Boolean)
     const from = dateKeyIn(Date.now(), settings.timezone)
     const out: PromptService[] = []
+    const slots = new Map<string, string>()
     for (const s of chosen) {
       const days = await appt.availableSlots(db, userId, settings, { service: s, staff, fromDate: from, days: 7 })
-      out.push({ id: s.id, name: s.name, duration_min: s.duration_min, price: Number(s.price), currency: settings.currency, slots: days.flatMap(d => d.slots.map(x => x.start)).slice(0, 8) })
+      // The model sees and answers with local times only; the start of the slot is looked up here.
+      const local = days.map(d => ({ date: d.date, times: d.slots.map(x => {
+        const at = localTimeIn(Date.parse(x.start), settings.timezone)
+        if (!slots.has(`${s.id}|${at}`)) slots.set(`${s.id}|${at}`, x.start)
+        return at.slice(11)
+      }) }))
+      out.push({ id: s.id, name: s.name, duration_min: s.duration_min, price: Number(s.price), currency: settings.currency, days: local.map(d => serviceDay(d.date, d.times, message)) })
     }
-    return { services: out, tz: settings.timezone }
+    return { services: out, slots, tz: settings.timezone }
   } catch (e) {
     console.error('[ai-agent] services:', (e as Error)?.message)
-    return { services: [], tz: 'UTC' }
+    return { ...NO_SERVICES, tz: await accountTz(db, userId).catch(() => 'UTC') }
   }
 }
 
@@ -354,10 +418,10 @@ async function loadFields(db: DB, userId: string, cfg: AgentConfig, values: Reco
   const map = cfg.qualify_fields || {}
   const keys = Object.values(map).filter((k): k is string => typeof k === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(k))
   if (!keys.length) return []
-  const { data } = await db.from('crm_field_definitions').select('key, label').eq('user_id', userId).in('key', keys)
-  const labels = new Map(((data || []) as { key: string; label: string }[]).map(d => [d.key, d.label]))
-  return (Object.entries(map) as [keyof typeof ROLE_LABEL, string][]).filter(([, k]) => labels.has(k)).map(([role, k]) => ({
-    key: k, label: labels.get(k) || ROLE_LABEL[role] || k, role: (role in ROLE_LABEL ? role : 'other') as PromptField['role'], value: values[k] ? String(values[k]) : null,
+  const { data } = await db.from('crm_field_definitions').select('key, label, type, options').eq('user_id', userId).in('key', keys)
+  const defs = new Map(((data || []) as { key: string; label: string; type: string; options: unknown }[]).map(d => [d.key, d]))
+  return (Object.entries(map) as [keyof typeof ROLE_LABEL, string][]).filter(([, k]) => defs.has(k)).map(([role, k]) => ({
+    key: k, label: defs.get(k)!.label || ROLE_LABEL[role] || k, type: defs.get(k)!.type, options: Array.isArray(defs.get(k)!.options) ? (defs.get(k)!.options as unknown[]).map(String) : [], role: (role in ROLE_LABEL ? role : 'other') as PromptField['role'], value: values[k] ? String(values[k]) : null,
   }))
 }
 
@@ -488,9 +552,8 @@ export async function startAgentForContact(p: {
     if (!aiSettings?.is_enabled) return { ok: false, reason: 'ai_off' }
     if (!(await aiConfigured())) return { ok: false, reason: 'ai_off' }
     if (!(await checkAILimit(p.ownerId)).allowed) return { ok: false, reason: 'quota' }
-    const today = new Date(); today.setUTCHours(0, 0, 0, 0)
     const { count: turnsToday } = await db.from('ai_agent_actions').select('id', { count: 'exact', head: true })
-      .eq('user_id', p.ownerId).eq('contact_id', c.id).eq('kind', 'reply').gte('created_at', today.toISOString())
+      .eq('user_id', p.ownerId).eq('contact_id', c.id).eq('kind', 'reply').gte('created_at', await startOfDay(db, p.ownerId))
     if ((turnsToday || 0) >= cfg.max_turns_per_day) return { ok: false, reason: 'daily_cap' }
     if (!(await consumeQuota(p.ownerId, 'agent', access.limits.agent))) return { ok: false, reason: 'quota' }
 
@@ -499,8 +562,10 @@ export async function startAgentForContact(p: {
 
     const runId = randomUUID()
     const excerpt = goal ? `[journey] ${goal.slice(0, 480)}` : '[journey]'
-    const base = { user_id: p.ownerId, instance_id: cfgInstanceId, contact_id: c.id, run_id: runId, inbound_excerpt: excerpt }
-    const via = target ? { channel: target.channel, channel_account_id: target.accountId, channel_conversation_id: target.conversationId } : {}
+    const base = {
+      user_id: p.ownerId, instance_id: cfgInstanceId, contact_id: c.id, run_id: runId, inbound_excerpt: excerpt,
+      ...(target ? { via: { channel: target.channel, channel_account_id: target.accountId, channel_conversation_id: target.conversationId } } : {}),
+    }
     const turn = { userId: p.ownerId, instanceId: instanceId as string, instance, contactId: c.id, message: goal || 'follow up' }
     const ctxData = await buildContext(db, turn, cfg, plan, c, access, settings)
     // An opening message proposes no actions.
@@ -511,7 +576,8 @@ export async function startAgentForContact(p: {
       capabilities: ctxData.capabilities, qualify: false, kbContext: ctxData.kb?.context || '',
       products: ctxData.products, services: ctxData.services, fields: ctxData.fields, stages: [],
       hasOpenDeal: ctxData.hasOpenDeal, customerName: c.name || null, timezone: ctxData.tz,
-      nowIso: new Date().toISOString(), tone: ctxData.tone, history: ctxData.history, message: '', opening: true,
+      now: ctxData.now, tone: ctxData.tone, history: ctxData.history, message: '', opening: true,
+      handoffUpset: cfg.handoff_negative, handoffUnsure: cfg.handoff_low_confidence,
     })
     let decision: AgentDecision
     try {
@@ -520,15 +586,16 @@ export async function startAgentForContact(p: {
       decision = parseAgentDecision(out.text, {
         capabilities: ctxData.capabilities, maxDiscountPct: cfg.max_discount_pct, confidenceThreshold: cfg.confidence_threshold,
         handoffLowConfidence: cfg.handoff_low_confidence, allowedTopics: cfg.allowed_topics || [], blockedTopics: cfg.blocked_topics || [],
-        products: new Map(), slots: new Set(), fieldKeys: new Set(), stageIds: new Set(), hasOpenDeal: ctxData.hasOpenDeal,
-        groundingText: ctxData.grounding,
+        products: new Map(), slots: new Map(), fieldKeys: new Set(), stageIds: new Set(), hasOpenDeal: ctxData.hasOpenDeal,
+        groundingText: ctxData.grounding, prices: ctxData.prices,
       })
     } catch (e) {
       const msg = (e as Error)?.message || 'ai_error'
-      await log(db, [{ ...base, kind: 'blocked', status: 'failed', error: msg.slice(0, 200), payload: { journey: true, ...via } }])
+      await releaseQuota(p.ownerId, 'agent')
+      await log(db, [{ ...base, kind: 'blocked', status: 'failed', error: msg.slice(0, 200), payload: { journey: true } }])
       return { ok: false, reason: 'error', error: msg.slice(0, 200) }
     }
-    const meta = { topic: decision.topic, intent: decision.intent, language: decision.language, flags: decision.flags, journey: true, journey_id: p.journeyId || null, ...via }
+    const meta = { topic: decision.topic, intent: decision.intent, language: decision.language, flags: decision.flags, journey: true, journey_id: p.journeyId || null }
     if (decision.handoff) {
       // The checks rejected the opening: nothing is sent, a person takes over (the journey assigns the conversation).
       await log(db, [{ ...base, kind: 'blocked', status: 'skipped', reason: decision.handoff, payload: { ...meta, draft: decision.reply || null }, confidence: decision.confidence }])
@@ -545,7 +612,7 @@ export async function startAgentForContact(p: {
       })
       return { ok: true, sent: false, pendingReview: true, channel: ch, runId, messageId: null }
     }
-    const sent = await sendAiText({ userId: p.ownerId, instance, to: String(c.phone).replace(/\D/g, ''), text: reply, contactId: c.id })
+    const sent = await sendAiText({ userId: p.ownerId, instance, to: waAddress(c.phone), text: reply, contactId: c.id })
     await log(db, [{ ...base, kind: 'reply', status: sent.ok ? 'done' : 'failed', reply_text: reply, payload: meta, result: { message_id: sent.messageId }, confidence: decision.confidence, error: sent.error || null }])
     if (!sent.ok) return { ok: false, reason: 'send_failed', error: sent.error }
     await incrementAiUsage(p.ownerId, aiSettings.id, aiSettings.replies_this_month)

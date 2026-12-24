@@ -1,4 +1,5 @@
 // Shared pieces of the marketplace pages (account, partner, admin).
+import { symbolOrder } from '@/lib/symbol-order'
 import { useMemo } from 'react'
 import {
   ChartBarIcon, ChatBubbleLeftRightIcon, CreditCardIcon, CubeIcon, MegaphoneIcon, RocketLaunchIcon, ShoppingBagIcon, UsersIcon,
@@ -68,7 +69,7 @@ export function usePrice() {
   return (app: Pick<PublicApp, 'pricing_model' | 'price' | 'currency'>) => {
     if (app.pricing_model !== 'one_time') return t('free')
     let price: string
-    try { price = new Intl.NumberFormat(locale, { style: 'currency', currency: app.currency }).format(app.price) } catch { price = `${app.price.toFixed(2)} ${app.currency}` }
+    try { price = symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency: app.currency }).format(app.price)) } catch { price = `${app.price.toFixed(2)} ${app.currency}` }
     return t('one_time', { price })
   }
 }
@@ -77,7 +78,7 @@ export function useMoney() {
   const { locale } = useT(messages)
   return (n: number | string | null | undefined, currency: string) => {
     const v = Number(n) || 0
-    try { return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(v) } catch { return `${v.toFixed(2)} ${currency}` }
+    try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency }).format(v)) } catch { return `${v.toFixed(2)} ${currency}` }
   }
 }
 
@@ -85,9 +86,10 @@ export function useMoney() {
 export function useMktCodes(): Record<string, string> {
   const { t } = useT(messages)
   return useMemo(() => ({
-    already_installed: t('err_already_installed'), plan_limit: t('err_plan_limit'), consent_mismatch: t('err_consent_mismatch'),
+    already_installed: t('err_already_installed'), plan_limit: t('err_plan_limit'), quick_reply_limit: t('err_quick_reply_limit'), consent_mismatch: t('err_consent_mismatch'),
     partner_unreachable: t('err_partner_unreachable'), payments_unavailable: t('err_payments_unavailable'),
     not_installed: t('err_not_installed'), app_not_found: t('err_app_not_found'), own_app: t('err_own_app'), checkout_failed: t('err_checkout_failed'),
+    already_connected: t('err_already_connected'), reconnect_failed: t('err_reconnect_failed'), app_suspended: t('err_app_suspended'), already_paid: t('err_already_paid'),
   }), [t])
 }
 

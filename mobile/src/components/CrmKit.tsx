@@ -1,6 +1,7 @@
 // Shared pieces of the CRM parity screens (deals, orders, COD, tickets, appointments).
 import React, { useCallback, useRef, useState } from 'react'
-import { KeyboardAvoidingView, Modal, Platform, Pressable, TextInput, View, type KeyboardTypeOptions, type StyleProp, type ViewStyle } from 'react-native'
+import { KeyboardAvoidingView, Platform, Pressable, TextInput, View, type KeyboardTypeOptions, type StyleProp, type ViewStyle } from 'react-native'
+import { Modal } from '@/components/AppModal'
 import { router } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useI18n, type Key } from '@/i18n'
@@ -9,6 +10,7 @@ import { useErrorText } from '@/lib/useApi'
 import { C, F, R, shadow } from '@/lib/theme'
 import { Icon, type IconName } from './Icon'
 import { Btn, Empty, ErrorView, Ltr, T, Toggle } from './ui'
+import { latinDigits } from '@/lib/digits'
 
 // ── Locked / forbidden / not ready / error ───────────────────────────────────
 
@@ -17,7 +19,7 @@ export function GateView({ error, area, onRetry, notFound }: { error: unknown; a
   const { t } = useI18n()
   const errText = useErrorText()
   const kind = gateOf(error)
-  if (kind === 'plan') return <Empty icon="lock" title={t('gate_plan_title')} subtitle={t('gate_plan_sub', { area })} action={{ label: t('crm_see_plans'), onPress: () => router.push('/plans') }} />
+  if (kind === 'plan') return <Empty icon="lock" title={t('gate_plan_title')} subtitle={t('gate_plan_sub', { area })} action={{ label: t('crm_see_plans'), onPress: () => router.push('/setup/plans') }} />
   if (kind === 'forbidden') return <Empty icon="shield" title={t('gate_forbidden_title')} subtitle={t('gate_forbidden_sub', { area })} />
   if (kind === 'not_ready') return <Empty icon="clock" title={t('gate_not_ready_title')} subtitle={t('gate_not_ready_sub')} action={onRetry ? { label: t('retry'), onPress: onRetry } : undefined} />
   if (kind === 'not_found') return <Empty icon="search" title={t(notFound || 'gate_not_found')} />
@@ -194,7 +196,7 @@ export function usePrompt(): [React.ReactNode, (o: PromptOptions) => Promise<{ t
             <T w="bold" size={18} accessibilityRole="header">{opts.title}</T>
             {opts.message ? <T size={13.5} color={C.muted}>{opts.message}</T> : null}
             {!opts.noInput ? (
-              <TextInput value={text} onChangeText={setText} placeholder={opts.placeholder} placeholderTextColor="#8AA0A2" autoFocus
+              <TextInput value={text} onChangeText={v => setText(/-pad$|numeric/.test(opts.keyboardType || '') ? latinDigits(v) : v)} placeholder={opts.placeholder} placeholderTextColor="#8AA0A2" autoFocus
                 multiline={opts.multiline} keyboardType={opts.keyboardType} accessibilityLabel={opts.placeholder || opts.title} maxLength={opts.multiline ? 4000 : 300}
                 style={[{ minHeight: opts.multiline ? 96 : 50, borderRadius: 14, borderWidth: 1.5, borderColor: C.lineStrong, backgroundColor: C.surface2, paddingHorizontal: 14, paddingVertical: 12, fontFamily: F.regular, fontSize: 15, color: C.ink, textAlignVertical: opts.multiline ? 'top' : 'center', writingDirection: isRTL ? 'rtl' : 'ltr' }, Platform.OS === 'web' ? ({ textAlign: isRTL ? 'right' : 'left', outlineStyle: 'none' } as object) : null]} />
             ) : null}

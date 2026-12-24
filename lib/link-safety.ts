@@ -2,6 +2,7 @@
 // hygiene. Server-side only.
 import { createHash } from 'crypto'
 import { getJwtSecret } from './security'
+import type { supabaseAdmin } from './supabase'
 
 // Known URL shorteners: a short link to another short link hides the real
 // destination (a classic phishing pattern) and can loop.
@@ -69,6 +70,33 @@ export function isBotClick(method: string | undefined, userAgent: string | undef
   const ua = String(userAgent || '').trim()
   if (!ua) return true
   return BOT_UA.test(ua)
+}
+
+// ── Clicks per recipient ──────────────────────────────────────────────────────
+// Every recipient of a campaign gets the account's short links in its text with
+// their own `r` parameter, the contact's id. The short-link page stores that
+// contact's phone with the click. A link without it works as before. The host
+// does not matter: a white-label dashboard shows short links on its own domain.
+const SHORT_LINK = /(?<![\w.-])((?:https?:\/\/)?(?:[\w-]+(?:\.[\w-]+)+|localhost)(?::\d+)?\/l\/([\w-]{1,64}))(\?)?/gi
+
+/** The codes of the short links in a text that belong to the account. */
+export async function ownLinkCodes(db: ReturnType<typeof supabaseAdmin>, userId: string, text: string): Promise<Set<string>> {
+  const codes = Array.from(new Set(Array.from(text.matchAll(SHORT_LINK), m => m[2])))
+  if (!codes.length) return new Set()
+  const { data, error } = await db.from('tracked_links').select('short_code').eq('user_id', userId).in('short_code', codes)
+  if (error) throw new Error(`short links not loaded: ${error.message}`)
+  return new Set((data || []).map(l => l.short_code as string))
+}
+
+/** A campaign text for one recipient: the short links in `codes` name the contact. */
+export function linksForContact(text: string, contactId: string, codes: ReadonlySet<string>): string {
+  return text.replace(SHORT_LINK, (m, link, code, query) => (codes.has(code) ? `${link}?r=${contactId.replace(/-/g, '')}${query ? '&' : ''}` : m))
+}
+
+/** The contact id in the `r` parameter of a short link, or null. */
+export function linkContactId(r: unknown): string | null {
+  const m = typeof r === 'string' ? r.match(/^([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})/i) : null
+  return m ? m.slice(1).join('-') : null
 }
 
 /**

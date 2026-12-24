@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
@@ -9,10 +9,13 @@ import {
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
 import {
-  Badge, Button, Card, ConfirmDialog, DataTable, Dropdown, EmptyState, Field, Input, Modal, PageHeader, SearchInput, Select,
+  Badge, Button, Card, ConfirmDialog, DataTable, Dropdown, EmptyState, Field, Input, Modal, PageHeader, ParsedInput, SearchInput, Select,
   Skeleton, StatCard, Switch, Tabs, Textarea, cn,
 } from '@/components/ui'
-import { GrowthLoadState, SectionHeader, ViewOnlyNote, growthError, useGrowthSettings, useMoney, useSaveGrowthSettings } from '@/components/growth/shared'
+import { GrowthLoadState, NumberInput, SectionHeader, ViewOnlyNote, errorField, growthError, useDebounced, useGrowthSettings, useMoney, usePage, useSaveGrowthSettings, useSettingsForm } from '@/components/growth/shared'
+import { Pagination } from '@/components/commerce/shared'
+import { fromLocalInput, toLocalInput } from '@/components/crm/shared'
+import { digits } from '@/lib/growth/core/loyalty-core'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/growth/loyalty'
 import common from '@/locales/dashboard/growth/common'
@@ -26,7 +29,7 @@ interface Coupon { id: string; code: string; description: string | null; discoun
 interface Reward { id: string; name: string; description: string | null; points_cost: number; discount_type: 'percent' | 'fixed'; discount_value: number; valid_days: number; is_active: boolean }
 
 const KIND_TONE: Record<Kind, 'success' | 'violet' | 'neutral' | 'brand' | 'warning'> = { earn: 'success', redeem: 'violet', adjust: 'neutral', referral: 'brand', signup: 'brand', expire: 'warning' }
-const toLocalInput = (iso: string | null) => (iso ? new Date(iso).toISOString().slice(0, 16) : '')
+const PAGE = 50
 
 function couponState(c: Coupon): 'active' | 'paused' | 'expired' | 'used_up' {
   if (!c.is_active) return 'paused'
@@ -47,8 +50,17 @@ export default function LoyaltyPage() {
   const saveSettings = useSaveGrowthSettings()
   const currency = settingsQ.data?.settings.quotes.currency
   const overview = useQuery<{ stats: Record<string, number>; recent: Tx[] }>('growth-loyalty-overview', () => axios.get('/api/growth/loyalty/overview').then(r => r.data))
-  const members = useQuery<{ members: Member[] }>('growth-loyalty-members', () => axios.get('/api/growth/loyalty/members').then(r => r.data), { enabled: tab === 'members' })
-  const coupons = useQuery<{ coupons: Coupon[]; limit: number }>('growth-coupons', () => axios.get('/api/growth/loyalty/coupons').then(r => r.data), { enabled: tab === 'coupons' || tab === 'overview' })
+  const [memberSearch, setMemberSearch] = useState('')
+  const q = useDebounced(memberSearch.trim())
+  const [page, setPage] = usePage(q)
+  const memberParams = { page, limit: PAGE, ...(q && { q }) }
+  const members = useQuery<{ members: Member[]; total: number }>(['growth-loyalty-members', memberParams],
+    () => axios.get('/api/growth/loyalty/members', { params: memberParams }).then(r => r.data), { enabled: tab === 'members', keepPreviousData: true })
+  const [couponPage, setCouponPage] = useState(1)
+  const coupons = useQuery<{ coupons: Coupon[]; total: number; active: number; limit: number }>(['growth-coupons', couponPage],
+    () => axios.get('/api/growth/loyalty/coupons', { params: { page: couponPage, limit: PAGE } }).then(r => r.data), { enabled: tab === 'coupons', keepPreviousData: true })
+  // The last code of the last page was deleted.
+  useEffect(() => { if (couponPage > 1 && coupons.data && !coupons.data.coupons.length) setCouponPage(couponPage - 1) }, [coupons.data, couponPage])
   const rewards = useQuery<{ rewards: Reward[] }>('growth-rewards', () => axios.get('/api/growth/loyalty/rewards').then(r => r.data), { enabled: tab === 'rewards' || tab === 'overview' })
   const refreshAll = () => { qc.invalidateQueries('growth-loyalty-overview'); qc.invalidateQueries('growth-loyalty-members') }
   const { toggleCoupon, deleteCoupon, deleteReward } = useLoyaltyMutations()
@@ -61,22 +73,19 @@ export default function LoyaltyPage() {
   const [couponDelete, setCouponDelete] = useState<Coupon | null>(null)
   const [rewardForm, setRewardForm] = useState<Partial<Reward> & { _new?: boolean } | null>(null)
   const [rewardDelete, setRewardDelete] = useState<Reward | null>(null)
-  const [memberSearch, setMemberSearch] = useState('')
 
   const err = overview.error
   const program = settingsQ.data?.settings.loyalty
+  // The number customers send with "redeem" counts the active rewards only.
+  const activeRewards = (rewards.data?.rewards || []).filter(r => r.is_active)
+  const newReward = () => setRewardForm({ _new: true, discount_type: 'percent', valid_days: program?.reward_valid_days || 30, is_active: true })
   const rewardValue = (r: { discount_type: 'percent' | 'fixed'; discount_value: number }) => (r.discount_type === 'percent' ? `${fmtNumber(Number(r.discount_value))}%` : money(r.discount_value, currency))
-
-  const filteredMembers = useMemo(() => {
-    const q = memberSearch.trim().toLowerCase()
-    return (members.data?.members || []).filter(m => !q || (m.name || '').toLowerCase().includes(q) || m.phone.includes(q.replace(/\D/g, '') || '¤'))
-  }, [members.data, memberSearch])
 
   const headerActions = canEdit && !err ? (
     <div className="flex flex-wrap gap-2">
       <Button variant="secondary" icon={ShoppingBagIcon} onClick={() => setPurchaseOpen(true)}>{t('record_purchase')}</Button>
       {tab === 'coupons' && <Button icon={PlusIcon} onClick={() => setCouponForm({ _new: true, discount_type: 'percent', is_active: true })}>{t('new_coupon')}</Button>}
-      {tab === 'rewards' && <Button icon={PlusIcon} onClick={() => setRewardForm({ _new: true, discount_type: 'percent', valid_days: program?.reward_valid_days || 30, is_active: true })}>{t('new_reward')}</Button>}
+      {tab === 'rewards' && <Button icon={PlusIcon} onClick={newReward}>{t('new_reward')}</Button>}
     </div>
   ) : undefined
 
@@ -123,7 +132,7 @@ export default function LoyaltyPage() {
                           <li key={x.id} className="flex items-center gap-3 px-5 py-3 sm:px-6">
                             <Badge tone={KIND_TONE[x.kind]}>{t(`k_${x.kind}`)}</Badge>
                             <div className="min-w-0 flex-1">
-                              <p className="truncate text-sm font-medium text-ink">{x.account?.name || (x.account ? `+${x.account.phone}` : '—')}</p>
+                              <p className="truncate text-sm font-medium text-ink" dir="auto">{x.account?.name || (x.account ? `+${x.account.phone}` : '—')}</p>
                               <p className="truncate text-xs text-muted">{[x.order_ref?.replace(/^\w+:/, '#'), x.amount ? money(x.amount, currency) : null, x.note].filter(Boolean).join(' · ') || fmtRelative(x.created_at)}</p>
                             </div>
                             <div className="text-end">
@@ -145,7 +154,7 @@ export default function LoyaltyPage() {
                     {(rewards.data?.rewards || []).length > 0 && (
                       <div className="border-t border-line-soft px-5 py-4">
                         <ul className="flex flex-col gap-2 text-sm">
-                          {(rewards.data?.rewards || []).filter(r => r.is_active).slice(0, 4).map((r, i) => (
+                          {activeRewards.slice(0, 4).map((r, i) => (
                             <li key={r.id} className="flex items-center justify-between gap-3"><span className="truncate text-ink">{i + 1}. {r.name}</span><span className="shrink-0 text-xs font-semibold text-brand-ink">{tc('points', { n: fmtNumber(r.points_cost) })}</span></li>
                           ))}
                         </ul>
@@ -163,10 +172,10 @@ export default function LoyaltyPage() {
                   <SearchInput value={memberSearch} onChange={setMemberSearch} placeholder={t('members_search')} size="sm" wrapperClassName="w-full sm:w-72" aria-label={tc('search')} />
                 </div>
                 {members.error ? <GrowthLoadState error={members.error} feature="allow_loyalty" onRetry={() => members.refetch()} /> : (
-                  <DataTable<Member> rows={filteredMembers} loading={members.isLoading} rowKey={m => m.id} minWidth={760} caption={t('tab_members')} onRowClick={m => setHistoryFor(m)}
-                    empty={<EmptyState icon={UsersIcon} title={t('members_empty')} description={t('members_empty_desc')} action={canEdit ? <Button icon={ShoppingBagIcon} onClick={() => setPurchaseOpen(true)}>{t('record_purchase')}</Button> : undefined} />}
+                  <DataTable<Member> rows={members.data?.members} loading={members.isLoading} rowKey={m => m.id} minWidth={760} caption={t('tab_members')} onRowClick={m => setHistoryFor(m)}
+                    empty={q ? <EmptyState size="sm" icon={UsersIcon} title={t('members_no_results')} description={t('members_no_results_desc')} /> : <EmptyState icon={UsersIcon} title={t('members_empty')} description={t('members_empty_desc')} action={canEdit ? <Button icon={ShoppingBagIcon} onClick={() => setPurchaseOpen(true)}>{t('record_purchase')}</Button> : undefined} />}
                     columns={[
-                      { key: 'c', header: t('col_customer'), cell: m => <div className="min-w-0"><p className="truncate font-medium text-ink">{m.name || '—'}</p><p className="text-xs text-muted"><bdi dir="ltr">+{m.phone}</bdi></p></div> },
+                      { key: 'c', header: t('col_customer'), cell: m => <div className="min-w-0"><p className="truncate font-medium text-ink" dir="auto">{m.name || '—'}</p><p className="text-xs text-muted"><bdi dir="ltr">+{m.phone}</bdi></p></div> },
                       { key: 'b', header: t('col_balance'), align: 'end', cell: m => <span className="tabular text-base font-bold text-ink">{fmtNumber(m.points_balance)}</span> },
                       { key: 'l', header: t('col_lifetime'), align: 'end', hideBelow: 'md', cell: m => <span className="tabular text-muted">{fmtNumber(m.lifetime_points)}</span> },
                       { key: 'o', header: t('col_orders'), align: 'end', hideBelow: 'md', cell: m => <span className="tabular">{fmtNumber(m.orders_count)}</span> },
@@ -177,6 +186,7 @@ export default function LoyaltyPage() {
                       ) }] : []),
                     ]} />
                 )}
+                <Pagination page={page} total={members.data?.total || 0} limit={PAGE} onChange={setPage} />
               </Card>
             )}
 
@@ -187,7 +197,7 @@ export default function LoyaltyPage() {
                     <h2 className="text-base font-semibold text-ink">{t('tab_coupons')}</h2>
                     <p className="text-xs text-muted">{t('personal_codes')}</p>
                   </div>
-                  {coupons.data && coupons.data.limit > 0 && <Badge tone="neutral">{t('coupons_limit', { n: fmtNumber(coupons.data.coupons.filter(c => c.is_active).length), limit: fmtNumber(coupons.data.limit) })}</Badge>}
+                  {coupons.data && coupons.data.limit > 0 && <Badge tone="neutral">{t('coupons_limit', { n: fmtNumber(coupons.data.active), limit: fmtNumber(coupons.data.limit) })}</Badge>}
                 </div>
                 {coupons.error ? <GrowthLoadState error={coupons.error} feature="allow_loyalty" onRetry={() => coupons.refetch()} /> : (
                   <DataTable<Coupon> rows={coupons.data?.coupons} loading={coupons.isLoading} rowKey={c => c.id} minWidth={760} caption={t('tab_coupons')}
@@ -211,19 +221,20 @@ export default function LoyaltyPage() {
                       ) }] : []),
                     ]} />
                 )}
+                <Pagination page={couponPage} total={coupons.data?.total || 0} limit={PAGE} onChange={setCouponPage} />
               </Card>
             )}
 
             {tab === 'rewards' && (
               rewards.error ? <GrowthLoadState error={rewards.error} feature="allow_loyalty" onRetry={() => rewards.refetch()} /> : rewards.isLoading ? <Skeleton className="h-40 w-full" /> : (rewards.data?.rewards || []).length === 0 ? (
-                <Card><EmptyState icon={GiftIcon} title={t('rewards_empty')} description={t('rewards_empty_desc')} action={canEdit ? <Button icon={PlusIcon} onClick={() => setRewardForm({ _new: true, discount_type: 'percent', valid_days: 30, is_active: true })}>{t('new_reward')}</Button> : undefined} /></Card>
+                <Card><EmptyState icon={GiftIcon} title={t('rewards_empty')} description={t('rewards_empty_desc')} action={canEdit ? <Button icon={PlusIcon} onClick={newReward}>{t('new_reward')}</Button> : undefined} /></Card>
               ) : (
                 <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
-                  {(rewards.data?.rewards || []).map((r, i) => (
+                  {(rewards.data?.rewards || []).map(r => (
                     <Card key={r.id} className={cn('relative flex flex-col gap-3', !r.is_active && 'opacity-60')}>
                       <div className="flex items-start justify-between gap-3">
                         <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-gradient text-[#04282C]"><GiftIcon className="h-6 w-6" aria-hidden="true" /></span>
-                        <Badge tone="neutral">#{i + 1}</Badge>
+                        {r.is_active ? <Badge tone="neutral"><bdi dir="ltr">#{fmtNumber(activeRewards.indexOf(r) + 1)}</bdi></Badge> : <Badge tone="neutral" dot>{t('st_paused')}</Badge>}
                       </div>
                       <div>
                         <p className="font-semibold text-ink">{r.name}</p>
@@ -242,7 +253,7 @@ export default function LoyaltyPage() {
               )
             )}
 
-            {tab === 'settings' && program && <LoyaltySettingsForm value={program} canEdit={canEdit} saving={saveSettings.isLoading} onSave={v => saveSettings.mutate({ loyalty: v })} />}
+            {tab === 'settings' && settingsQ.data && <LoyaltySettingsForm settings={settingsQ.data.settings} canEdit={canEdit} />}
           </>
         )}
       </div>
@@ -277,22 +288,22 @@ function useLoyaltyMutations() {
   return { toggleCoupon, deleteCoupon, deleteReward }
 }
 
-function LoyaltySettingsForm({ value, canEdit, saving, onSave }: { value: GrowthSettings['loyalty']; canEdit: boolean; saving: boolean; onSave: (v: GrowthSettings['loyalty']) => void }) {
+const wordList = (s: string) => s.split(/[,\u060C]/).map(x => x.trim()).filter(Boolean)
+
+function LoyaltySettingsForm({ settings, canEdit }: { settings: GrowthSettings; canEdit: boolean }) {
   const { t } = useT(messages)
   const { t: tc } = useT(common)
-  const [f, setF] = useState(value)
-  const [extra, setExtra] = useState(value.extra_keywords.join(', '))
-  useEffect(() => { setF(value); setExtra(value.extra_keywords.join(', ')) }, [value])
-  const dirty = JSON.stringify(f) !== JSON.stringify(value) || extra !== value.extra_keywords.join(', ')
+  const { form, set, dirty, save, saving, error } = useSettingsForm(settings, ['loyalty'])
+  const f = form.loyalty, setF = (v: GrowthSettings['loyalty']) => set('loyalty', v)
   return (
     <Card padding="none">
-      <SectionHeader title={t('s_program')} icon={StarIcon} action={canEdit ? <Button size="sm" loading={saving} disabled={!dirty} onClick={() => onSave({ ...f, extra_keywords: extra.split(/[,\u060C]/).map(s => s.trim()).filter(Boolean) })}>{tc('save')}</Button> : undefined} />
+      <SectionHeader title={t('s_program')} icon={StarIcon} action={canEdit ? <Button size="sm" loading={saving} disabled={!dirty} onClick={() => save()}>{tc('save')}</Button> : undefined} />
       <fieldset disabled={!canEdit} className="grid gap-5 p-5 sm:grid-cols-2 sm:p-6">
         <div className="sm:col-span-2"><Switch checked={f.enabled} onChange={v => setF({ ...f, enabled: v })} label={t('s_enabled')} /></div>
         <Field label={t('s_rate')} hint={t('s_rate_hint')}><Input type="number" dir="ltr" min={0} step="any" value={f.points_per_unit} onChange={e => setF({ ...f, points_per_unit: Number(e.target.value) || 0 })} /></Field>
         <Field label={t('s_min')}><Input type="number" dir="ltr" min={0} step="any" value={f.min_order} onChange={e => setF({ ...f, min_order: Number(e.target.value) || 0 })} /></Field>
-        <Field label={t('s_valid')}><Input type="number" dir="ltr" min={1} max={365} value={f.reward_valid_days} onChange={e => setF({ ...f, reward_valid_days: Number(e.target.value) || 30 })} /></Field>
-        <Field label={t('s_extra')} hint={t('s_extra_hint')}><Input value={extra} onChange={e => setExtra(e.target.value)} /></Field>
+        <Field label={t('s_valid')}><NumberInput min={1} max={365} value={f.reward_valid_days} onChange={n => setF({ ...f, reward_valid_days: n })} /></Field>
+        <Field label={t('s_extra')} hint={t('s_extra_hint')} error={error('loyalty.extra_keywords')}><ParsedInput value={f.extra_keywords} format={v => v.join(', ')} parse={wordList} onChange={extra_keywords => setF({ ...f, extra_keywords })} /></Field>
         <div className="flex flex-col gap-4 sm:col-span-2">
           <Switch checked={f.notify_earned} onChange={v => setF({ ...f, notify_earned: v })} label={t('s_notify')} />
           <Switch checked={f.keywords_enabled} onChange={v => setF({ ...f, keywords_enabled: v })} label={t('s_keywords')} />
@@ -307,20 +318,27 @@ function PurchaseModal({ open, onClose, onDone }: { open: boolean; onClose: () =
   const { t: tc } = useT(common)
   const { t: tca } = useT(commonA)
   const [f, setF] = useState({ phone: '', name: '', amount: '', order_ref: '', coupon_code: '' })
-  useEffect(() => { if (open) setF({ phone: '', name: '', amount: '', order_ref: '', coupon_code: '' }) }, [open])
+  const [problem, setProblem] = useState<{ field: string; text: string } | null>(null)
+  useEffect(() => { if (open) { setF({ phone: '', name: '', amount: '', order_ref: '', coupon_code: '' }); setProblem(null) } }, [open])
+  const change = (field: keyof typeof f, v: string) => { setF({ ...f, [field]: v }); if (problem?.field === field) setProblem(null) }
+  const at = (field: keyof typeof f) => (problem?.field === field ? problem.text : undefined)
   const m = useMutation(() => axios.post('/api/growth/loyalty/members', { action: 'purchase', ...f }).then(r => r.data.result as { points_earned: number }), {
     onSuccess: r => { toast.success(r.points_earned ? t('purchase_done', { points: fmtNumber(r.points_earned) }) : t('purchase_done_nopoints')); onDone(); onClose() },
-    onError: (e: unknown) => void toast.error(growthError(e)),
+    onError: (e: unknown) => {
+      const field = errorField(e, { invalid_phone: 'phone', invalid_amount: 'amount' }), text = growthError(e)
+      setProblem(field ? { field, text } : null)
+      if (!field) toast.error(text)
+    },
   })
   return (
     <Modal open={open} onClose={onClose} icon={ShoppingBagIcon} title={t('record_purchase')} description={t('purchase_desc')}
-      footer={<><Button variant="secondary" onClick={onClose}>{tca('cancel')}</Button><Button type="submit" form="purchase-form" loading={m.isLoading} disabled={f.phone.replace(/\D/g, '').length < 7 || !(Number(f.amount) > 0)}>{t('record_purchase')}</Button></>}>
+      footer={<><Button variant="secondary" onClick={onClose}>{tca('cancel')}</Button><Button type="submit" form="purchase-form" loading={m.isLoading} disabled={digits(f.phone).length < 7 || !(Number(f.amount) > 0)}>{t('record_purchase')}</Button></>}>
       <form id="purchase-form" className="grid gap-4 sm:grid-cols-2" onSubmit={e => { e.preventDefault(); m.mutate() }}>
-        <Field label={t('f_phone')} hint={tc('phone_hint')} required className="sm:col-span-2"><Input dir="ltr" inputMode="tel" value={f.phone} placeholder={tc('phone_ph')} onChange={e => setF({ ...f, phone: e.target.value })} /></Field>
+        <Field label={t('f_phone')} hint={tc('phone_hint')} error={at('phone')} required className="sm:col-span-2"><Input dir="ltr" inputMode="tel" value={f.phone} placeholder={tc('phone_ph')} onChange={e => change('phone', e.target.value)} /></Field>
         <Field label={t('f_name')}><Input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></Field>
-        <Field label={t('f_amount')} required><Input type="number" dir="ltr" min={0} step="any" value={f.amount} onChange={e => setF({ ...f, amount: e.target.value })} /></Field>
-        <Field label={t('f_order_ref')}><Input dir="ltr" value={f.order_ref} onChange={e => setF({ ...f, order_ref: e.target.value })} /></Field>
-        <Field label={t('f_coupon_used')}><Input dir="ltr" value={f.coupon_code} onChange={e => setF({ ...f, coupon_code: e.target.value.toUpperCase() })} /></Field>
+        <Field label={t('f_amount')} error={at('amount')} required><Input type="number" dir="ltr" min={0} step="any" value={f.amount} onChange={e => change('amount', e.target.value)} /></Field>
+        <Field label={t('f_order_ref')} error={at('order_ref')}><Input dir="ltr" value={f.order_ref} maxLength={100} onChange={e => change('order_ref', e.target.value)} /></Field>
+        <Field label={t('f_coupon_used')} error={at('coupon_code')}><Input dir="ltr" value={f.coupon_code} maxLength={40} onChange={e => change('coupon_code', e.target.value.toUpperCase())} /></Field>
       </form>
     </Modal>
   )
@@ -381,12 +399,13 @@ function CouponModal({ value, onClose, onSaved }: { value: (Partial<Coupon> & { 
     setF({
       code: value.code || '', description: value.description || '', discount_type: value.discount_type || 'percent', discount_value: value.discount_value != null ? String(value.discount_value) : '',
       min_order: value.min_order ? String(value.min_order) : '', max_redemptions: value.max_redemptions ? String(value.max_redemptions) : '', per_customer_limit: value.per_customer_limit ? String(value.per_customer_limit) : '',
-      starts_at: toLocalInput(value.starts_at || null), expires_at: toLocalInput(value.expires_at || null), is_active: value.is_active !== false,
+      starts_at: toLocalInput(value.starts_at), expires_at: toLocalInput(value.expires_at), is_active: value.is_active !== false,
     })
   }, [value])
-  const iso = (v: unknown) => (typeof v === 'string' && v ? new Date(v).toISOString() : null)
+  // A time nobody changed is sent back as it was stored, with its seconds.
+  const when = (k: 'starts_at' | 'expires_at') => (f[k] === toLocalInput(value?.[k]) ? value?.[k] || null : fromLocalInput(String(f[k])))
   const m = useMutation(() => {
-    const body = { ...f, starts_at: iso(f.starts_at), expires_at: iso(f.expires_at) }
+    const body = { ...f, starts_at: when('starts_at'), expires_at: when('expires_at') }
     return value?._new || !value?.id ? axios.post('/api/growth/loyalty/coupons', body) : axios.put(`/api/growth/loyalty/coupons/${value.id}`, body)
   }, { onSuccess: () => { toast.success(t('coupon_saved')); onSaved(); onClose() }, onError: (e: unknown) => void toast.error(growthError(e)) })
   const s = (k: string) => (v: string | boolean) => setF(x => ({ ...x, [k]: v }))

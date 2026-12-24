@@ -1,9 +1,9 @@
 // POST /api/field/map/locate { contact_id, lat, lng } → pin set by hand
 // POST /api/field/map/locate { contact_id, address } → look the address up now
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { geocodeAddress, loadFieldSettings, setContactLocation } from '@/lib/field-team/geo'
+import { geocodeAddress, keepUnfoundAddress, loadFieldSettings, setContactLocation } from '@/lib/field-team/geo'
 import { normalizeAddress } from '@/lib/field-team/core/geocode'
-import { isValidPoint } from '@/lib/field-team/core/route'
+import { readPoint } from '@/lib/field-team/core/route'
 import { badRequest, body, ownContact, requireField, sendError, planLimitError } from '@/lib/field-team/server'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -15,11 +15,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const b = body(req)
     const contact = await ownContact(db, ownerId, b.contact_id)
     if (!contact) throw badRequest('invalid_contact', 'Customer not found', 'contact_id')
-    const lat = Number(b.lat), lng = Number(b.lng)
-    if (b.lat !== undefined && b.lng !== undefined) {
-      if (!isValidPoint({ lat, lng })) throw badRequest('invalid_point', 'Invalid location')
-      await setContactLocation(db, ownerId, contact.id, { lat, lng, address: normalizeAddress(b.address), source: 'manual' }, { force: true })
-      return res.status(200).json({ ok: true, status: 'ok', lat, lng })
+    if ([b.lat, b.lng].some(v => v !== undefined && v !== null && v !== '')) {
+      const p = readPoint(b.lat, b.lng)
+      if (!p) throw badRequest('invalid_point', 'Enter both coordinates, for example 24.7136 and 46.6753', 'lat')
+      await setContactLocation(db, ownerId, contact.id, { ...p, address: normalizeAddress(b.address), source: 'manual' }, { force: true })
+      return res.status(200).json({ ok: true, status: 'ok', ...p })
     }
     const address = normalizeAddress(b.address)
     if (!address) throw badRequest('invalid_address', 'Enter the street and city', 'address')
@@ -32,9 +32,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       await setContactLocation(db, ownerId, contact.id, { lat: g.hit.lat, lng: g.hit.lng, address, source: 'manual' }, { force: true })
       return res.status(200).json({ ok: true, status: 'ok', lat: g.hit.lat, lng: g.hit.lng, label: g.hit.label })
     }
-    await setContactLocation(db, ownerId, contact.id, { address, source: 'manual' }, { force: true })
-    await db.from('geo_locations').update({ status: g.status === 'not_found' ? 'not_found' : 'pending' }).eq('contact_id', contact.id)
-    return res.status(200).json({ ok: false, status: g.status })
+    const kept = await keepUnfoundAddress(db, ownerId, contact.id, address, g.status === 'not_found' ? 'not_found' : 'pending')
+    return res.status(200).json({ ok: false, status: g.status, kept })
   } catch (e) {
     return sendError(res, e, 'field/map/locate')
   }

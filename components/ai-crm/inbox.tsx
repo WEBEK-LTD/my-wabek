@@ -1,22 +1,24 @@
 // CRM AI layer of the inbox (pages/dashboard/chat.tsx): voice-note transcripts
 // and translations under the bubbles, live translation of the conversation,
 // sentiment / buying-intent badges and filters in the conversation list.
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
-import { ArrowPathIcon, LanguageIcon, MicrophoneIcon } from '@heroicons/react/24/outline'
-import { Button, Tooltip, cn } from '@/components/ui'
+import { ArrowPathIcon, LanguageIcon, MicrophoneIcon, PauseIcon } from '@heroicons/react/24/outline'
+import { Badge, Button, Tooltip, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
+import type { AiPause } from '@/lib/ai-crm/pause'
 import { useTranslation } from '@/hooks/useTranslation'
 import common from '@/locales/dashboard/ai-crm/common'
-import { IntentBadge, SentimentBadge, aiErrorCode, aiOn, useAiSettings } from './shared'
+import { IntentBadge, SentimentBadge, aiErrorCode, aiOn, useAiSettings, usePauseReason } from './shared'
 
 export interface Annotation {
   message_id: string; transcript: string | null; transcript_lang: string | null; transcript_status: string | null; audio_seconds: number | null
   translation: string | null; translation_lang: string | null; original_text: string | null; original_lang: string | null
 }
 interface InsightLite { sentiment: string | null; intent: string | null }
+interface TranslatePref { available: boolean; enabled: boolean; customer_lang: string | null }
 interface Msg { id: string; direction: string; type?: string; content?: string | null; media_url?: string | null }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -31,7 +33,7 @@ function useLangName() {
   }, [lang])
 }
 
-export function useInboxAi(p: { contactId: string | null | undefined; messages: Msg[]; conversations: { contact_id?: string | null }[]; canEdit: boolean }) {
+export function useInboxAi(p: { contactId: string | null | undefined; messages: Msg[]; conversations: { contact_id?: string | null; status?: string | null }[]; canEdit: boolean }) {
   const { t } = useT(common)
   const { lang } = useTranslation()
   const langName = useLangName()
@@ -43,8 +45,8 @@ export function useInboxAi(p: { contactId: string | null | undefined; messages: 
   const sentimentOn = aiOn(d, 'sentiment')
 
   // Translation preference of the open conversation
-  const pref = useQuery<{ available: boolean; enabled: boolean; customer_lang: string | null }>(['ai-translate-pref', p.contactId],
-    () => axios.get('/api/ai-crm/translate', { params: { contact_id: p.contactId } }).then(r => r.data),
+  const loadPref = (contactId: string | null | undefined): Promise<TranslatePref> => axios.get('/api/ai-crm/translate', { params: { contact_id: contactId } }).then(r => r.data)
+  const pref = useQuery<TranslatePref>(['ai-translate-pref', p.contactId], () => loadPref(p.contactId),
     { enabled: !!p.contactId && !!d && d.access.features.translation, retry: false, staleTime: 60_000 })
   const translating = !!pref.data?.enabled
 
@@ -56,32 +58,57 @@ export function useInboxAi(p: { contactId: string | null | undefined; messages: 
     { enabled: !!d && (transcriptionOn || translationOn) && ids.length > 0, retry: false, keepPreviousData: true, refetchInterval: 20_000 })
   const annotations = ann.data?.annotations || {}
 
-  // Inbound messages without a translation into the agent's language → translate (batched, cached server-side)
-  const [requested, setRequested] = useState<Set<string>>(new Set())
+  // Inbound messages without a translation into the agent's language → translate (batched, cached server-side).
+  // Each is asked for once; after a failure the messages on screen wait until translation is switched on again.
+  const requested = useRef(new Set<string>())
+  const skip = (list: string[]) => list.forEach(id => requested.current.add(`${lang}:${id}`))
   useEffect(() => {
     if (!translating || !ann.data) return
-    const todo = p.messages.filter(m => m.direction === 'inbound' && UUID.test(String(m.id)) && !requested.has(m.id)
+    const todo = p.messages.filter(m => m.direction === 'inbound' && UUID.test(String(m.id)) && !requested.current.has(`${lang}:${m.id}`)
       && !(annotations[m.id]?.translation && annotations[m.id]?.translation_lang === lang)
       && (isAudio(m) ? !!annotations[m.id]?.transcript : !!String(m.content || '').trim() && !/^\[[a-z]+\]$/i.test(String(m.content || '').trim())))
       .slice(-20).map(m => m.id)
     if (!todo.length) return
-    setRequested(prev => new Set([...Array.from(prev), ...todo]))
+    skip(todo)
     axios.post('/api/ai-crm/translate', { mode: 'inbound', message_ids: todo, target: lang })
-      .then(() => qc.invalidateQueries(['ai-annotations']))
-      .catch(e => { if (aiErrorCode(e) === 'quota_exceeded') toast.error(t('quota')) })
+      .then(r => {
+        qc.invalidateQueries(['ai-annotations'])
+        if (r.data.failed?.length) toast.error(t('translate_in_failed'))
+      })
+      .catch(e => {
+        skip(p.messages.map(m => m.id))
+        toast.error(aiErrorCode(e) === 'quota_exceeded' ? t('quota') : t('translate_in_failed'))
+      })
   }, [translating, ann.data, p.messages, lang]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Conversation list badges
-  const contactIds = useMemo(() => Array.from(new Set(p.conversations.map(c => c.contact_id).filter((x): x is string => !!x && UUID.test(x)))).slice(0, 100), [p.conversations])
-  const ins = useQuery<{ insights: Record<string, InsightLite> }>(['ai-insights-list', contactIds.join(',')],
-    () => axios.get('/api/ai-crm/insights', { params: { contact_ids: contactIds.join(',') } }).then(r => r.data),
-    { enabled: sentimentOn && contactIds.length > 0, retry: false, keepPreviousData: true, staleTime: 60_000 })
-  const insights = ins.data?.insights || {}
+  // Conversation list badges (sorted: a conversation that moves up is no new request)
+  const contactIds = useMemo(() => Array.from(new Set(p.conversations.map(c => c.contact_id).filter((x): x is string => !!x && UUID.test(x)))).sort(), [p.conversations])
+  const ins = useQuery<Record<string, InsightLite>>(['ai-insights-list', contactIds.join(',')], async () => {
+    // The API takes 100 contacts at a time.
+    const parts = Array.from({ length: Math.ceil(contactIds.length / 100) }, (_, i) => contactIds.slice(i * 100, i * 100 + 100))
+    const maps = await Promise.all(parts.map(ids => axios.get('/api/ai-crm/insights', { params: { contact_ids: ids.join(',') } }).then(r => r.data.insights)))
+    return Object.assign({}, ...maps)
+  }, { enabled: sentimentOn && contactIds.length > 0, retry: false, keepPreviousData: true, staleTime: 60_000 })
+  const insights = ins.data || {}
+
+  // AI paused for this customer (hand-off, or switched off by the team). Resolving the conversation can end it.
+  const status = p.conversations.filter(c => c.contact_id && c.contact_id === p.contactId).map(c => c.status).join()
+  const pause = useQuery<AiPause>(['ai-pause', p.contactId, status],
+    () => axios.get('/api/ai/opt-out', { params: { contact_id: p.contactId } }).then(r => r.data),
+    { enabled: !!p.contactId, retry: false, refetchInterval: 30_000 })
+  const resumeAi = async () => {
+    try {
+      await axios.post('/api/ai/opt-out', { contact_id: p.contactId, opted_out: false })
+      qc.setQueryData<AiPause>(['ai-pause', p.contactId, status], { opted_out: false, reason: null, until_resolved: false })
+      toast.success(t('ai_resumed'))
+    } catch { toast.error(t('failed')) }
+  }
 
   const toggleTranslation = async () => {
     if (!p.contactId) return
     try {
       const { data } = await axios.put('/api/ai-crm/translate', { contact_id: p.contactId, enabled: !translating })
+      requested.current.clear()
       qc.setQueryData(['ai-translate-pref', p.contactId], { available: true, enabled: data.enabled, customer_lang: data.customer_lang })
       if (data.enabled && !data.customer_lang) toast(t('translate_unknown'))
       else toast.success(data.enabled ? t('translate_on_toast', { lang: langName(data.customer_lang) }) : t('translate_off_toast'))
@@ -91,23 +118,30 @@ export function useInboxAi(p: { contactId: string | null | undefined; messages: 
   }
 
   /**
-   * The reply to send: translated to the customer's language when live
-   * translation is on. Null (and a toast) when translation fails — the caller
-   * then sends nothing and keeps the text in the composer.
+   * The reply to `contactId` (another conversation may be open when it is ready):
+   * translated to the customer's language when live translation is on. Null when
+   * translation fails, and `failed` gets the reason — the caller then sends
+   * nothing and keeps the text in the composer.
    */
-  const prepareOutgoing = async (text: string): Promise<{ text: string; original: string | null; lang: string | null } | null> => {
-    if (!translating || !p.contactId || !pref.data?.customer_lang || pref.data.customer_lang === lang) return { text, original: null, lang: null }
+  const prepareOutgoing = async (text: string, contactId: string, failed: (reason: string) => void): Promise<{ text: string; original: string | null; lang: string | null } | null> => {
+    const asTyped = { text, original: null, lang: null }
+    if (d && !d.access.features.translation) return asTyped
+    // Waits for the setting of a conversation that was opened a moment ago.
+    const to = await qc.fetchQuery(['ai-translate-pref', contactId], () => loadPref(contactId), { staleTime: Infinity }).catch(() => null)
+    if (!to?.enabled || !to.customer_lang || to.customer_lang === lang) return asTyped
     try {
-      const { data } = await axios.post('/api/ai-crm/translate', { mode: 'outbound', contact_id: p.contactId, text, target: pref.data.customer_lang })
+      const { data } = await axios.post('/api/ai-crm/translate', { mode: 'outbound', contact_id: contactId, text, target: to.customer_lang })
       return { text: String(data.text), original: text, lang: String(data.lang) }
     } catch (e) {
-      toast.error(aiErrorCode(e) === 'quota_exceeded' ? t('quota') : t('translate_failed'))
+      const code = aiErrorCode(e)
+      failed(t(code === 'quota_exceeded' ? 'quota' : code === 'too_long' ? 'translate_too_long' : 'translate_failed'))
       return null
     }
   }
-  const recordOriginal = (waMessageId: string | null | undefined, prepared: { original: string | null; lang: string | null }) => {
-    if (!waMessageId || !prepared.original || !prepared.lang) return
-    axios.post('/api/ai-crm/annotations', { wa_message_id: waMessageId, original: prepared.original, original_lang: lang, translation_lang: prepared.lang })
+  /** `sent`: the WhatsApp message id, or our own id of a message on another channel. */
+  const recordOriginal = (sent: { wa_message_id?: string; id?: string }, prepared: { original: string | null; lang: string | null }) => {
+    if (!(sent.wa_message_id || sent.id) || !prepared.original || !prepared.lang) return
+    axios.post('/api/ai-crm/annotations', { wa_message_id: sent.wa_message_id, message_id: sent.id, original: prepared.original, original_lang: lang, translation_lang: prepared.lang })
       .then(() => qc.invalidateQueries(['ai-annotations'])).catch(() => {})
   }
 
@@ -124,7 +158,7 @@ export function useInboxAi(p: { contactId: string | null | undefined; messages: 
   return {
     ready: !!d, transcriptionOn, translationAvailable: !!d?.access.features.translation && !!d?.settings.enabled && !!d?.settings.translation_enabled,
     translating, customerLang: pref.data?.customer_lang || null, annotations, insights, sentimentOn,
-    toggleTranslation, prepareOutgoing, recordOriginal, transcribe, canEdit: p.canEdit, langName,
+    toggleTranslation, prepareOutgoing, recordOriginal, transcribe, canEdit: p.canEdit, langName, pause: pause.data, resumeAi,
   }
 }
 
@@ -163,7 +197,7 @@ export function MessageAiExtra({ msg, ai }: { msg: Msg; ai: InboxAi }) {
       )
     }
   }
-  if (msg.direction === 'inbound' && ai.translating && a?.translation && a.translation_lang === lang) {
+  if (msg.direction === 'inbound' && ai.translating && a?.translation && a.translation_lang === lang && a.original_lang !== lang) {
     out.push(
       <div key="tl" className="mt-1.5 border-t border-dashed border-line pt-1.5">
         <p className="flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-wide text-violet"><LanguageIcon className="h-3 w-3" aria-hidden="true" />{a.original_lang ? t('translated_from', { lang: ai.langName(a.original_lang) }) : t('translation')}</p>
@@ -196,6 +230,23 @@ export function TranslateToggle({ ai }: { ai: InboxAi }) {
   )
 }
 
+/** Line under the conversation header while the AI is paused for the customer: why, and the way back. */
+export function AiPausedBar({ ai }: { ai: InboxAi }) {
+  const { t } = useT(common)
+  const reasonText = usePauseReason()
+  const [busy, setBusy] = useState(false)
+  if (!ai.pause?.opted_out) return null
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line-soft px-3 py-2 text-xs text-muted sm:px-4">
+      <Badge tone="violet" icon={PauseIcon}>{[t('ai_paused'), reasonText(ai.pause.reason)].filter(Boolean).join(' · ')}</Badge>
+      {ai.pause.until_resolved && <span>{t('ai_paused_resolve')}</span>}
+      {ai.canEdit && (
+        <Button size="xs" variant="secondary" loading={busy} onClick={async () => { setBusy(true); await ai.resumeAi(); setBusy(false) }} className="ms-auto">{t('ai_resume')}</Button>
+      )}
+    </div>
+  )
+}
+
 /** Small badges for a conversation row. */
 export function ConversationAiBadges({ ai, contactId }: { ai: InboxAi; contactId: string | null | undefined }) {
   const ins = contactId ? ai.insights[contactId] : null
@@ -209,18 +260,20 @@ export function ConversationAiBadges({ ai, contactId }: { ai: InboxAi; contactId
   )
 }
 
-/** "Unhappy" / "Hot leads" filters for the conversation list. */
-export function useAiInboxFilters(ai: InboxAi) {
+/** Values of the `ai` parameter of GET /api/inbox. */
+export type MoodFilter = '' | 'unhappy' | 'hot'
+
+/** "Unhappy" / "Hot leads" filters for the conversation list. The server applies them; `matches` checks a loaded row when it could not. */
+export function useAiInboxFilters(ai: InboxAi, mood: MoodFilter, setMood: (m: MoodFilter) => void) {
   const { t } = useT(common)
-  const [filter, setFilter] = useState<'' | 'negative' | 'hot'>('')
   const matches = (contactId: string | null | undefined) => {
-    if (!filter) return true
+    if (!mood || !ai.sentimentOn) return true
     const i = contactId ? ai.insights[contactId] : null
     if (!i) return false
-    return filter === 'negative' ? i.sentiment === 'negative' || i.sentiment === 'angry' : i.intent === 'high'
+    return mood === 'unhappy' ? i.sentiment === 'negative' || i.sentiment === 'angry' : i.intent === 'high'
   }
-  const chips = ai.sentimentOn ? ([['negative', t('filter_negative')], ['hot', t('filter_hot')]] as const).map(([id, label]) => ({
-    id, label, active: filter === id, onToggle: () => setFilter(f => (f === id ? '' : id)),
+  const chips = ai.sentimentOn ? ([['unhappy', t('filter_negative')], ['hot', t('filter_hot')]] as const).map(([id, label]) => ({
+    id, label, active: mood === id, onToggle: () => setMood(mood === id ? '' : id),
   })) : []
-  return { filter, matches, chips, clear: () => setFilter('') }
+  return { matches, chips }
 }

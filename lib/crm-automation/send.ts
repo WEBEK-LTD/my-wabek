@@ -8,6 +8,7 @@
 // with `outside_window` and the caller records it. WhatsApp Web numbers have
 // no window and no templates: the text (or the template's text) is sent.
 import { resolveProvider, smartSend, smartSendMedia, smartSendWAWeb, isInWindow } from '@/lib/wa-smart-send'
+import { waAddress } from '@/lib/channels/types'
 import type { DB } from './server'
 
 export interface SendInstance {
@@ -41,8 +42,9 @@ export async function sendToContact(p: {
   tag: { rule_id?: string; sequence_id?: string; step_id?: string }
 }): Promise<SendOutcome> {
   const inst = p.instance
-  if (!inst) return { ok: false, code: 'no_instance', error: 'No connected WhatsApp number' }
-  const to = String(p.phone || '').replace(/[^0-9]/g, '')
+  // Never from another account's number, whatever the caller passed.
+  if (!inst || inst.user_id !== p.ownerId) return { ok: false, code: 'no_instance', error: 'No connected WhatsApp number' }
+  const to = waAddress(p.phone)
   if (to.length < 7) return { ok: false, code: 'invalid_phone', error: 'Invalid phone number' }
   const m = p.msg
   const text = (m.kind === 'media' ? m.media?.caption : m.text) || ''
@@ -65,7 +67,7 @@ export async function sendToContact(p: {
     const tplOpts = tpl ? {
       templateNameOverride: tpl.name,
       templateLanguage: tpl.lang || 'en',
-      templateComponents: tplParams.length ? [{ type: 'body', parameters: tplParams.map(v => ({ type: 'text', text: (v || '-').slice(0, 1000) })) }] : [],
+      templateComponents: tplParams.length ? [{ type: 'body', parameters: tplParams.map(text => ({ type: 'text', text })) }] : [],
     } : {}
 
     if (m.kind === 'media' && m.media?.url) {

@@ -1,11 +1,14 @@
 // Frame of the customer-facing growth pages (quote, review, referral): the
 // account's brand (logo, name, colour), in the page's own language and
 // direction — not the visitor's dashboard language.
+import { symbolOrder } from '@/lib/symbol-order'
 import Head from 'next/head'
 import { useEffect, useState } from 'react'
 import { BuildingStorefrontIcon } from '@heroicons/react/24/outline'
 import { translate, localeFor } from '@/lib/i18n-local'
+import { currencyDecimals } from '@/lib/commerce/money'
 import messages from '@/locales/public/growth'
+import { inkOn } from '@/lib/portal/core'
 
 export interface PublicBrand { company: string; logo_url: string; color: string; address?: string; phone?: string; email?: string; website?: string; footer?: string; hide_powered_by?: boolean }
 export type PublicLang = 'en' | 'ar' | 'fr' | 'tr'
@@ -15,7 +18,8 @@ export function usePublicT(lang: PublicLang) {
   return {
     t: (k: keyof typeof messages.en, v?: Record<string, string | number>) => translate(messages, lang, k, v),
     money: (n: number, currency: string) => {
-      try { return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 2 }).format(Number(n) || 0) } catch { return `${(Number(n) || 0).toFixed(2)} ${currency}` }
+      const d = currencyDecimals(currency)
+      try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: d, maximumFractionDigits: d }).format(Number(n) || 0)) } catch { return `${(Number(n) || 0).toFixed(d)} ${currency}` }
     },
     date: (v: string | null | undefined) => {
       if (!v) return '—'
@@ -52,7 +56,7 @@ export function PublicShell({ brand, lang, title, children }: { brand: PublicBra
             // eslint-disable-next-line @next/next/no-img-element
             <img src={brand.logo_url} alt={brand.company} className="h-10 max-w-[160px] object-contain" onError={() => setLogoOk(false)} />
           ) : (
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl text-white" style={{ background: color }}><BuildingStorefrontIcon className="h-5 w-5" aria-hidden="true" /></span>
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl" style={{ background: color, color: inkOn(color) }}><BuildingStorefrontIcon className="h-5 w-5" aria-hidden="true" /></span>
           )}
           {brand?.company && <span className="truncate text-lg font-bold text-ink">{brand.company}</span>}
         </header>

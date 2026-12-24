@@ -6,13 +6,13 @@ import { ChatBubbleLeftRightIcon, CheckCircleIcon, UserIcon } from '@heroicons/r
 import { Button, Card, Field, Input, Select, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/whitelabel-migrate/importers'
-import { phoneFromParticipant, chatToNotes, type ParsedChat } from '@/lib/integrations/importers/whatsapp-chat'
+import { phoneFromParticipant, chatToNotes, newestNotes, type ParsedChat } from '@/lib/integrations/importers/whatsapp-chat'
 import { SectionHead } from '@/components/whitelabel-migrate/SectionHead'
 
 const OFFSETS = Array.from({ length: 27 }, (_, i) => (i - 12) * 60).concat([210, 270, 330, 345, 570]).sort((a, b) => a - b)
 const fmtOffset = (m: number) => `UTC${m < 0 ? '−' : '+'}${String(Math.floor(Math.abs(m) / 60)).padStart(2, '0')}:${String(Math.abs(m) % 60).padStart(2, '0')}`
 
-interface Summary { contact: 'new' | 'existing'; contact_name: string | null; notes: number; contact_id?: string }
+interface Summary { contact: 'new' | 'existing'; contact_name: string | null; notes: number; replaced: number; unchanged: number; contact_id?: string }
 
 export function WhatsAppChatImport({ chat, fileName, projectId, onDone, onError }: {
   chat: ParsedChat; fileName: string; projectId?: string | null
@@ -32,7 +32,10 @@ export function WhatsAppChatImport({ chat, fileName, projectId, onDone, onError 
   const first = chat.messages[0]?.at || ''
   const last = chat.messages[chat.messages.length - 1]?.at || ''
   const days = useMemo(() => new Set(chat.messages.map(m => m.at.slice(0, 10))).size, [chat])
-  const noteCount = useMemo(() => chatToNotes(chat.messages, { offsetMin: offset, heading: d => d }).length, [chat, offset])
+  // The notes are made here: a year of messages is too large for one request, its notes are not.
+  const notes = useMemo(() => newestNotes(chatToNotes(chat.messages, { offsetMin: offset, heading: d => t('chat_note_heading', { date: d }) })), [chat, offset, lang]) // eslint-disable-line react-hooks/exhaustive-deps
+  const keptFrom = notes[0]?.body.split('\n', 1)[0].match(/\d{4}-\d{2}-\d{2}/)?.[0] || ''
+  const shortened = (!!keptFrom && keptFrom > first.slice(0, 10)) || chat.shortened
 
   const pick = (p: string) => {
     setCustomer(p); setDry(null)
@@ -44,7 +47,7 @@ export function WhatsAppChatImport({ chat, fileName, projectId, onDone, onError 
     setBusy(dryRun ? 'check' : 'import'); onError(null)
     try {
       const r = await axios.post('/api/integrations/import/whatsapp-chat', {
-        messages: chat.messages, customer, phone, name, tag, tz_offset: offset, lang, file_name: fileName, dry_run: dryRun, project_id: projectId || undefined,
+        notes, messages: chat.messages.length, customer, phone, name, tag, lang, file_name: fileName, dry_run: dryRun, project_id: projectId || undefined,
       })
       if (dryRun) setDry(r.data)
       else { setDone(r.data); onDone() }
@@ -56,7 +59,7 @@ export function WhatsAppChatImport({ chat, fileName, projectId, onDone, onError 
     return (
       <Card className="text-center">
         <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-success-bg text-success"><CheckCircleIcon className="h-8 w-8" aria-hidden="true" /></span>
-        <h2 className="mt-4 text-xl font-bold text-ink">{t('chat_done', { n: fmtNumber(done.notes) })}</h2>
+        <h2 className="mt-4 text-xl font-bold text-ink">{done.notes ? t('chat_done', { n: fmtNumber(done.notes) }) : t('chat_nothing_new', { name: done.contact_name || phone })}</h2>
         {done.contact_id && <div className="mt-6"><Button variant="dark" icon={UserIcon} href={`/dashboard/crm/contacts/${done.contact_id}`}>{t('view_contact')}</Button></div>}
       </Card>
     )
@@ -91,14 +94,19 @@ export function WhatsAppChatImport({ chat, fileName, projectId, onDone, onError 
           </Field>
         </div>
       </div>
+      {shortened && <p className="mt-5 rounded-card bg-warning-bg p-3 text-sm text-warning">{t('chat_kept', { from: fmtDate(keptFrom), to: fmtDate(last.slice(0, 10)) })}</p>}
       {dry && (
-        <p role="status" className="mt-5 rounded-card bg-chip p-3 text-sm text-chip-ink">
-          {dry.contact === 'new' ? t('chat_dry_new', { n: fmtNumber(dry.notes) }) : t('chat_dry_existing', { n: fmtNumber(dry.notes), name: dry.contact_name || phone })}
-        </p>
+        <div role="status" className="mt-5 space-y-1 rounded-card bg-chip p-3 text-sm text-chip-ink">
+          {dry.contact === 'new' ? <p>{t('chat_dry_new', { n: fmtNumber(dry.notes) })}</p>
+            : dry.notes === 0 ? <p>{t('chat_nothing_new', { name: dry.contact_name || phone })}</p>
+              : <p>{t('chat_dry_existing', { n: fmtNumber(dry.notes), name: dry.contact_name || phone })}</p>}
+          {dry.replaced > 0 && <p>{t('chat_dry_replaced', { n: fmtNumber(dry.replaced) })}</p>}
+          {dry.notes > 0 && dry.unchanged > 0 && <p>{t('chat_dry_unchanged', { n: fmtNumber(dry.unchanged) })}</p>}
+        </div>
       )}
       <div className="mt-5 flex flex-col-reverse gap-3 border-t border-line-soft pt-5 sm:flex-row sm:justify-end">
         <Button variant="secondary" loading={busy === 'check'} disabled={!!busy || !phone.trim() || !customer} onClick={() => send(true)}>{t('chat_check')}</Button>
-        <Button loading={busy === 'import'} disabled={!!busy || !phone.trim() || !customer} onClick={() => send(false)}>{t('chat_import', { n: fmtNumber(noteCount) })}</Button>
+        <Button loading={busy === 'import'} disabled={!!busy || !phone.trim() || !customer || dry?.notes === 0} onClick={() => send(false)}>{dry ? t('chat_import', { n: fmtNumber(dry.notes) }) : t('chat_import_plain')}</Button>
       </div>
     </Card>
   )

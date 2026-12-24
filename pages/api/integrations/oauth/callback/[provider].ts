@@ -6,7 +6,7 @@ import { logAction } from '@/lib/middleware'
 import { getProvider } from '@/lib/integrations/registry'
 import { OAUTH_SPECS, STORE_CONNECTORS } from '@/lib/integrations/providers'
 import {
-  contextFor, encryptCredentials, errorCode, errorText, logEvent, newWebhookToken, oauthClientFor, type ConnectionRow,
+  canAddConnection, contextFor, encryptCredentials, errorCode, integrationGate, errorText, logEvent, newWebhookToken, oauthClientFor, type ConnectionRow,
 } from '@/lib/integrations/server'
 import { appBaseUrl } from '@/lib/integrations/engine'
 import { fetchHttp } from '@/lib/integrations/util'
@@ -45,9 +45,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (id && existing) {
       await db.from('integration_connections').update({
         credentials: encryptCredentials(id, got.credentials), settings: { ...(existing.settings || {}), ...settings },
-        status: 'connected', last_error: null, import_only: existing.import_only && state.io, updated_at: new Date().toISOString(),
+        status: 'connected', last_error: null, last_error_at: null, import_only: existing.import_only && state.io, updated_at: new Date().toISOString(),
       }).eq('id', id)
     } else {
+      if (!canAddConnection(await integrationGate(state.u, db))) return back('oauth_error=plan_limit', state.r)
       id = randomUUID()
       const { error } = await db.from('integration_connections').insert({
         id, user_id: state.u, provider: def.id, category: def.category, status: 'connected',

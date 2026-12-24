@@ -2,9 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/router'
 import { useQuery } from 'react-query'
 import axios from 'axios'
+import toast from 'react-hot-toast'
 import { CheckCircleIcon, ExclamationTriangleIcon, CalendarDaysIcon, ClockIcon, PlusIcon, LockClosedIcon } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
-import { Button, Card, EmptyState, PageHeader, Select, Skeleton, Tabs, cn } from '@/components/ui'
+import { Button, Card, EmptyState, Modal, PageHeader, Select, Skeleton, Tabs, cn } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
 import { Notice } from '@/components/settings/Shared'
 import { TaskModal } from '@/components/crm/TaskModal'
@@ -33,8 +34,11 @@ export default function TasksPage() {
   const [status, setStatus] = useState<'open' | 'done'>('open')
   const [editing, setEditing] = useState<TaskRowData | null>(null)
   const [creating, setCreating] = useState(false)
+  /** Without the right to edit, a task opens to be read, completed or snoozed. */
+  const [viewing, setViewing] = useState<string | null>(null)
+  const viewed = useQuery<TaskRowData>(['crm-tasks', 'one', viewing], () => axios.get(`/api/crm/tasks/${viewing}`).then(r => r.data.task), { enabled: !!viewing, retry: false })
   // Re-bucket every minute (a task becomes overdue while the page is open).
-  const [, setTick] = useState(0)
+  const [tick, setTick] = useState(0)
   useEffect(() => { const i = setInterval(() => setTick(x => x + 1), 60_000); return () => clearInterval(i) }, [])
 
   const { data, isLoading, isError, error, refetch } = useQuery<{ tasks: TaskRowData[]; me: string; can_edit: boolean }>(
@@ -49,10 +53,11 @@ export default function TasksPage() {
   // ?task=<id> (from a reminder notification) opens the task.
   useEffect(() => {
     const id = router.query.task
-    if (typeof id !== 'string' || !id) return
-    axios.get(`/api/crm/tasks/${id}`).then(r => setEditing(r.data.task)).catch(() => {})
+    if (typeof id !== 'string' || !id || !(data || isError)) return
+    if (canEdit) axios.get(`/api/crm/tasks/${id}`).then(r => setEditing(r.data.task)).catch(e => { toast.error(crmErrorText(e, tc)) })
+    else setViewing(id)
     router.replace('/dashboard/crm/tasks', undefined, { shallow: true })
-  }, [router.query.task]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [router.query.task, !!data, isError]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const groups = useMemo(() => {
     const now = new Date()
@@ -60,8 +65,9 @@ export default function TasksPage() {
     for (const task of tasks) by[taskBucket(task.due_at, now)].push(task)
     for (const k of Object.keys(by) as TaskBucket[]) by[k].sort(compareTasks)
     return by
-  }, [tasks])
+  }, [tasks, tick]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const open = (x: TaskRowData) => { if (canEdit) setEditing(x); else setViewing(x.id) }
   const count = (n: number) => (n === 1 ? t('one_task') : t('n_tasks', { n: fmtNumber(n) }))
   const isMineScope = scope === 'mine'
 
@@ -124,7 +130,7 @@ export default function TasksPage() {
         ) : status === 'done' ? (
           <Card padding="none">
             <ul className="divide-y divide-line-soft">
-              {tasks.map(task => <TaskRow key={task.id} task={task} me={myId} canEdit={canEdit} onEdit={x => canEdit && setEditing(x)} />)}
+              {tasks.map(task => <TaskRow key={task.id} task={task} me={myId} canEdit={canEdit} onEdit={open} />)}
             </ul>
           </Card>
         ) : (
@@ -136,7 +142,7 @@ export default function TasksPage() {
                 </h2>
                 <Card padding="none" className={cn(s.id === 'overdue' && 'border-danger/30')}>
                   <ul className="divide-y divide-line-soft">
-                    {groups[s.id].map(task => <TaskRow key={task.id} task={task} me={myId} canEdit={canEdit} onEdit={x => canEdit && setEditing(x)} />)}
+                    {groups[s.id].map(task => <TaskRow key={task.id} task={task} me={myId} canEdit={canEdit} onEdit={open} />)}
                   </ul>
                 </Card>
               </section>
@@ -145,6 +151,11 @@ export default function TasksPage() {
         )}
       </div>
 
+      <Modal open={!!viewing} onClose={() => setViewing(null)} title={tc('task_view')} icon={CheckCircleIcon} size="md"
+        footer={<Button variant="secondary" onClick={() => setViewing(null)}>{tc('close')}</Button>}>
+        {viewed.isError ? <LoadError size="sm" title={t('load_failed')} description={crmErrorText(viewed.error, tc)} onRetry={() => viewed.refetch()} />
+          : !viewed.data ? <Skeleton lines={3} /> : <ul className="-mx-4 sm:-mx-5"><TaskRow task={viewed.data} me={myId} canEdit={false} full onEdit={() => {}} /></ul>}
+      </Modal>
       <TaskModal open={creating || !!editing} task={editing} onClose={() => { setCreating(false); setEditing(null) }} />
     </DashboardLayout>
   )

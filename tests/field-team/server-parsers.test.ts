@@ -25,13 +25,15 @@ test('label sheet PDF: one page per sheet, Arabic product name, valid PDF', asyn
 })
 
 test('card input: phone digits, socials by network, bad email refused', () => {
-  const v = parseCardInput({ member_id: '11111111-1111-4111-8111-111111111111', full_name: ' Sara ', phone: '+966 50 000 0001', socials: { instagram: '@sara.sales' }, theme_color: 'nope' }, false)
+  const v = parseCardInput({ member_id: '11111111-1111-4111-8111-111111111111', full_name: ' Sara ', phone: '+966 50 000 0001', socials: { instagram: '@sara.sales' }, theme_color: '' }, false)
   assert.equal(v.full_name, 'Sara')
   assert.equal(v.phone, '966500000001')
   assert.deepEqual(v.socials, { instagram: 'https://www.instagram.com/sara.sales' })
   assert.equal(v.theme_color, '#12B5BE')
   assert.throws(() => parseCardInput({ email: 'not-an-email' }, true), (e: unknown) => e instanceof HttpError && e.code === 'invalid_email')
   assert.throws(() => parseCardInput({ socials: { linkedin: 'https://evil.example/x' } }, true), (e: unknown) => e instanceof HttpError && e.code === 'invalid_social')
+  assert.throws(() => parseCardInput({ theme_color: 'nope' }, true), (e: unknown) => e instanceof HttpError && e.code === 'invalid_color' && e.extra?.field === 'theme_color')
+  assert.throws(() => parseCardInput({ photo_url: 'http://x.example/a.png' }, true), (e: unknown) => e instanceof HttpError && e.code === 'invalid_photo_url')
   assert.throws(() => parseCardInput({ full_name: 'A' }, false), (e: unknown) => e instanceof HttpError && e.code === 'invalid_member')
 })
 

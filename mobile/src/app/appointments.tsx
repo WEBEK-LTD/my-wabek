@@ -4,6 +4,7 @@ import { router } from 'expo-router'
 import { useI18n, type Key } from '@/i18n'
 import { api } from '@/lib/api'
 import { useApi } from '@/lib/useApi'
+import { useFeatures } from '@/lib/features'
 import { useMoney } from '@/lib/money'
 import { C } from '@/lib/theme'
 import {
@@ -14,15 +15,19 @@ import { Badge, Btn, Empty, IconBtn, Loader, Ltr, Screen, T, TopBar, useToast } 
 import { Icon } from '@/components/Icon'
 import { showOptions } from '@/components/Crm'
 import { GateView, Stat, usePrompt, useRunner } from '@/components/CrmKit'
+import { dialDigits } from '@/lib/digits'
+import { usePhone } from '@/lib/usePhone'
 
 const ACTION_LABEL: Record<ApptAction, Key> = { confirm: 'appt_confirm', complete: 'appt_complete', no_show: 'appt_no_show', cancel: 'appt_cancel', resend: 'appt_resend' }
 const ACTION_DONE: Record<ApptAction, Key> = { confirm: 'appt_confirmed_toast', complete: 'appt_completed_toast', no_show: 'appt_no_show_toast', cancel: 'appt_cancelled_toast', resend: 'appt_resent_toast' }
 
 export default function Appointments() {
   const { t, fmtDate, fmtNumber } = useI18n()
+  const { who } = usePhone()
   const toast = useToast()
   const { busy, run } = useRunner(toast)
   const [prompt, ask] = usePrompt()
+  const canEdit = useFeatures().can({ perm: 'appointments', need: 'edit' })
   const [day, setDay] = useState(() => new Date())
   const range = useMemo(() => dayRange(day), [day])
   const list = useApi<{ appointments: Appointment[] }>('/api/appointments', { query: range, pollMs: 60000 })
@@ -47,9 +52,9 @@ export default function Appointments() {
     }
     await run(`${a.id}:${action}`, () => api(`/api/appointments/${a.id}`, { method: 'PATCH', body }), t(ACTION_DONE[action]), list.silentReload)
   }
-  const options = (a: Appointment) => showOptions(a.customer_name || t('appt_customer'), [
-    ...apptActions(a.status).map(x => ({ label: t(ACTION_LABEL[x]), destructive: x === 'cancel', run: () => void doAction(a, x) })),
-    ...(a.customer_phone ? [{ label: t('cx_call'), run: () => void Linking.openURL(`tel:+${a.customer_phone!.replace(/\D/g, '')}`) }] : []),
+  const options = (a: Appointment) => showOptions(who(a.customer_name, a.customer_phone, t('appt_customer')), [
+    ...(canEdit ? apptActions(a.status) : []).map(x => ({ label: t(ACTION_LABEL[x]), destructive: x === 'cancel', run: () => void doAction(a, x) })),
+    ...(dialDigits(a.customer_phone) ? [{ label: t('cx_call'), run: () => void Linking.openURL(`tel:+${dialDigits(a.customer_phone)}`) }] : []),
     ...(a.contact_id ? [{ label: t('task_open_customer'), run: () => router.push(`/contact/${a.contact_id}`) }] : []),
   ], t('cancel'))
 
@@ -81,7 +86,8 @@ export default function Appointments() {
           ) : undefined}
           renderItem={({ item }) => (
             <ApptCard a={item} state={isToday ? states[item.id] : 'later'} service={item.service_id ? serviceOf.get(item.service_id) : undefined} staff={item.staff_id ? staffOf.get(item.staff_id) : undefined}
-              busy={busy} onPrimary={(x) => void doAction(item, x)} onMore={() => options(item)} />
+              busy={busy} onPrimary={canEdit ? x => void doAction(item, x) : undefined}
+              onMore={(canEdit && apptActions(item.status).length) || dialDigits(item.customer_phone) || item.contact_id ? () => options(item) : undefined} />
           )}
           ListEmptyComponent={<Empty icon="calendar" title={isToday ? t('appt_empty_today') : t('appt_empty_day')} subtitle={t('appt_empty_sub')} />}
         />
@@ -91,10 +97,11 @@ export default function Appointments() {
   )
 }
 
-function ApptCard({ a, state, service, staff, busy, onPrimary, onMore }: { a: Appointment; state: TimeState; service?: ApptService; staff?: ApptStaff; busy: string | null; onPrimary: (x: ApptAction) => void; onMore: () => void }) {
+function ApptCard({ a, state, service, staff, busy, onPrimary, onMore }: { a: Appointment; state: TimeState; service?: ApptService; staff?: ApptStaff; busy: string | null; onPrimary?: (x: ApptAction) => void; onMore?: () => void }) {
   const { t, fmtTime } = useI18n()
   const money = useMoney()
-  const primary = primaryAction(a.status)
+  const { who } = usePhone()
+  const primary = onPrimary ? primaryAction(a.status) : null
   const accent = service?.color || C.teal
   const live = state === 'now' && a.status !== 'cancelled'
   const dim = a.status === 'cancelled' || a.status === 'no_show'
@@ -107,7 +114,7 @@ function ApptCard({ a, state, service, staff, busy, onPrimary, onMore }: { a: Ap
       </View>
       <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <T w="semibold" size={15} style={{ flex: 1 }} numberOfLines={1}>{a.customer_name || (a.customer_phone ? `+${a.customer_phone}` : t('appt_customer'))}</T>
+          <View style={{ flex: 1, minWidth: 0 }}><T w="semibold" size={15} style={{ alignSelf: 'flex-start', maxWidth: '100%' }} numberOfLines={1}>{who(a.customer_name, a.customer_phone, t('appt_customer'))}</T></View>
           {live ? <Badge label={t('appt_now')} tone="brand" dot /> : state === 'next' && a.status !== 'cancelled' ? <Badge label={t('appt_next')} tone="violet" /> : null}
         </View>
         {service || staff ? (
@@ -123,9 +130,9 @@ function ApptCard({ a, state, service, staff, busy, onPrimary, onMore }: { a: Ap
         <View style={{ flexDirection: 'row', gap: 8, marginTop: 2 }}>
           {primary ? (
             <Btn title={t(primary === 'confirm' ? 'appt_confirm' : 'appt_checkin')} icon={primary === 'confirm' ? 'check' : 'checkCircle'} variant="teal" size="sm" style={{ flex: 1 }}
-              loading={busy === `${a.id}:${primary}`} onPress={() => onPrimary(primary)} />
+              loading={busy === `${a.id}:${primary}`} onPress={() => onPrimary?.(primary)} />
           ) : <View style={{ flex: 1 }} />}
-          <IconBtn name="more" label={t('cx_more')} size={38} onPress={onMore} />
+          {onMore ? <IconBtn name="more" label={t('cx_more')} size={38} onPress={onMore} /> : null}
         </View>
       </View>
     </View>

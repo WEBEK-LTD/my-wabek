@@ -1,12 +1,14 @@
 // Plan / setup gate for the CRM scheduling screens + shared helpers.
 import React from 'react'
-import { useQuery } from 'react-query'
+import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
-import { CalendarDaysIcon, LockClosedIcon, SparklesIcon, WrenchScrewdriverIcon } from '@heroicons/react/24/outline'
+import toast from 'react-hot-toast'
+import { CalendarDaysIcon, GlobeAltIcon, LockClosedIcon, SparklesIcon, WrenchScrewdriverIcon } from '@heroicons/react/24/outline'
 import { Button, Card, Skeleton } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
 import { apiError } from '@/components/analytics/format'
 import { useT } from '@/lib/i18n-local'
+import { sendErrorText } from '@/lib/send-error-text'
 import common from '@/locales/dashboard/appointments/common'
 
 export interface SchedulingOverview {
@@ -26,13 +28,54 @@ export function useSchedulingOverview() {
 
 /** Message for an API error: our own code first, then the app-wide mapping. */
 export function useApiErrorText() {
-  const { t } = useT(common)
+  const { t, lang } = useT(common)
   return (e: unknown, fallback?: string) => {
-    const code = (e as { response?: { data?: { code?: string } } })?.response?.data?.code
+    const { code, reason } = (e as { response?: { data?: { code?: string; reason?: string | null } } })?.response?.data || {}
+    if (code === 'send_failed' && reason) return t('not_sent', { reason: sendErrorText(reason, lang) })
     const key = code ? (`err_${code}` as keyof typeof common.en) : null
     if (key && key in common.en) return t(key)
     return apiError(e, fallback)
   }
+}
+
+/** What became of the message to the customer; null = none was due. */
+export type Notified = { sent: boolean; error: string | null } | null | undefined
+
+/** One sentence when the customer's message was not sent, null when all is well. */
+export function useNotSentText() {
+  const { t, lang } = useT(common)
+  return (n: Notified) => (n && !n.sent ? t('not_sent', { reason: sendErrorText(n.error, lang) }) : null)
+}
+
+/** The fields the API refused (`invalid_fields` answers). */
+export const apiFields = (e: unknown): string[] => {
+  const f = (e as { response?: { data?: { fields?: unknown } } })?.response?.data?.fields
+  return Array.isArray(f) ? f.map(String) : []
+}
+
+/** Zone of this browser, when it says more than "UTC". */
+export function browserZone(): string | null {
+  try { const z = Intl.DateTimeFormat().resolvedOptions().timeZone; return z && !/^(Etc\/)?(UTC|GMT|Universal|Zulu)$/i.test(z) ? z : null } catch { return null }
+}
+
+/** New accounts start in UTC: offers the zone of this device, in one click. `onUse` = the page saves it itself. */
+export function TimeZoneHint({ timezone, onUse }: { timezone: string | undefined; onUse?: (zone: string) => void }) {
+  const { t } = useT(common)
+  const errText = useApiErrorText()
+  const qc = useQueryClient()
+  const zone = browserZone()
+  const save = useMutation((tz: string) => axios.put('/api/appointments/settings', { timezone: tz }), {
+    onSuccess: (_d, tz) => { qc.invalidateQueries(); toast.success(t('tz_saved', { zone: tz })) },
+    onError: (e: unknown) => void toast.error(errText(e)),
+  })
+  if ((timezone || 'UTC') !== 'UTC' || !zone) return null
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-warning/30 bg-warning-bg px-4 py-3">
+      <GlobeAltIcon className="h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
+      <p className="min-w-0 flex-1 basis-60 text-sm text-ink">{t('tz_hint', { zone })}</p>
+      <Button type="button" size="sm" variant="secondary" loading={save.isLoading} onClick={() => (onUse ? onUse(zone) : save.mutate(zone))}>{t('tz_use', { zone })}</Button>
+    </div>
+  )
 }
 
 function GateCard({ icon: Icon, title, desc, action }: { icon: React.ElementType; title: string; desc: string; action?: React.ReactNode }) {
@@ -67,7 +110,7 @@ export function SchedulingGate({ feature, children }: { feature: 'appointments' 
       </div>
     )
   }
-  if (q.isError || !q.data) return <Card><LoadError onRetry={() => q.refetch()} /></Card>
+  if (!q.data) return <Card><LoadError onRetry={() => q.refetch()} /></Card>
   const o = q.data
   if (!o.access[feature]) {
     return (

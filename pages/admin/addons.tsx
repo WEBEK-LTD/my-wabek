@@ -119,7 +119,7 @@ export default function AdminAddonsPage() {
       key: 'account', header: t('colAccount'),
       cell: r => (
         <div className="min-w-0">
-          <p className="max-w-[220px] truncate text-sm font-medium text-ink">{r.name || '—'}</p>
+          <p className="max-w-[220px] truncate text-sm font-medium text-ink" dir="auto">{r.name || '—'}</p>
           <p dir="ltr" className="max-w-[220px] truncate text-start text-xs text-muted">{r.email || r.user_id}</p>
         </div>
       ),

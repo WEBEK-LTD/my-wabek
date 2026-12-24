@@ -36,29 +36,41 @@ export function monthStart(d = new Date()): string {
 export const LANG_NAMES: Record<string, string> = {
   en: 'English', ar: 'Arabic', fr: 'French', tr: 'Turkish', es: 'Spanish', de: 'German', it: 'Italian', pt: 'Portuguese',
   ru: 'Russian', ur: 'Urdu', hi: 'Hindi', id: 'Indonesian', ms: 'Malay', fa: 'Persian', bn: 'Bengali', zh: 'Chinese', nl: 'Dutch',
+  pl: 'Polish', sv: 'Swedish', da: 'Danish', no: 'Norwegian', fi: 'Finnish', cs: 'Czech', hu: 'Hungarian', ro: 'Romanian', bg: 'Bulgarian', uk: 'Ukrainian',
+  sr: 'Serbian', hr: 'Croatian', el: 'Greek', he: 'Hebrew', ja: 'Japanese', ko: 'Korean', vi: 'Vietnamese', th: 'Thai', tl: 'Tagalog', sw: 'Swahili',
+  so: 'Somali', am: 'Amharic', ha: 'Hausa', ku: 'Kurdish', az: 'Azerbaijani', uz: 'Uzbek', kk: 'Kazakh', pa: 'Punjabi', ta: 'Tamil', te: 'Telugu', sq: 'Albanian', bs: 'Bosnian',
 }
 export const langName = (code: string | null | undefined) => LANG_NAMES[String(code || '').slice(0, 2).toLowerCase()] || 'the customer’s language'
 
-/** ISO 639-1 code (2 letters) or null. */
+/** ISO 639-1 code (2 letters) of a code ("tr", "pt-BR") or an English name ("turkish"), else null. */
 export function normLang(v: unknown): string | null {
   const s = String(v || '').trim().toLowerCase()
-  const m = s.match(/^[a-z]{2}/)
-  if (m) return m[0]
-  const byName = Object.entries(LANG_NAMES).find(([, n]) => n.toLowerCase() === s)
-  return byName ? byName[0] : null
+  const byName = Object.entries(LANG_NAMES).find(([, n]) => s === n.toLowerCase() || s.startsWith(`${n.toLowerCase()} `))
+  if (byName) return byName[0]
+  return s.match(/^([a-z]{2})(?:[-_][a-z0-9]{2,8})*$/)?.[1] || null
 }
 
-/** Cheap script-based guess (no model call). Null when unsure. */
+// Everyday words that (nearly) only one of the languages has.
+const COMMON_WORDS: Record<'en' | 'fr' | 'tr', Set<string>> = {
+  en: new Set(('the is are was were you your yours they we our what how when where who why which price prices cost want need have has had hello thanks thank please can could would will do does did don\'t '
+    + 'this that these those there here with without much many for from and but my it its i\'m i\'d i\'ll yes good morning evening delivery deliver shipping available buy order looking like know send tell about open close today tomorrow still any').split(' ')),
+  fr: new Set(('bonjour bonsoir salut merci combien prix quel quelle quels quelles je vous nous votre vos notre avez êtes suis voudrais veux peux pouvez livraison commande commander disponible pour avec sans est-ce où oui plaît plait '
+    + 'aujourd\'hui demain c\'est j\'ai taille acheter quand comment').split(' ')),
+  tr: new Set('merhaba selam teşekkür teşekkürler nasıl nasılsınız fiyat fiyatı fiyatlar ne kaç kadar lütfen evet hayır var yok mı mi mu mü ve için istiyorum sipariş kargo ücret ücreti nerede bir bu tamam günaydın'.split(' ')),
+}
+
+/** Cheap guess from the script and everyday words (no model call). Null when unsure: Latin letters alone say nothing. */
 export function guessLanguage(text: string): string | null {
   const s = String(text || '')
   const letters = s.replace(/[\s\d\p{P}\p{S}]/gu, '')
   if (letters.length < 2) return null
   const arabic = (letters.match(/[؀-ۿ]/g) || []).length
   if (arabic / letters.length > 0.5) return /[پچژگک]/.test(s) && !/[ة]/.test(s) ? 'fa' : 'ar'
-  if (/[ğışİŞĞ]/.test(s) || /\b(merhaba|teşekkür|nasıl|fiyat|lütfen|evet|hayır)\b/i.test(s)) return 'tr'
-  if (/[àâçéèêëîïôûùüÿœæ]/i.test(s) || /\b(bonjour|merci|combien|prix|oui|non|s'il vous plaît|je|vous)\b/i.test(s)) return 'fr'
-  if (/^[\x00-\x7F]+$/.test(s) && /[a-z]/i.test(s)) return 'en'
-  return null
+  if (/[ğışİŞĞ]/.test(s)) return 'tr'
+  const words = s.toLowerCase().replace(/[’`]/g, "'").match(/[\p{L}\p{N}]+(?:['-][\p{L}\p{N}]+)*/gu) || []
+  const share = (Object.entries(COMMON_WORDS) as ['en' | 'fr' | 'tr', Set<string>][])
+    .map(([lang, common]) => ({ lang, share: words.filter(w => common.has(w)).length / Math.max(1, words.length) })).sort((x, y) => y.share - x.share)
+  return share[0].share >= 0.25 && share[0].share > share[1].share ? share[0].lang : null
 }
 
 // ── Agent: working hours ──────────────────────────────────────────────────────
@@ -98,6 +110,15 @@ export function preHandoff(p: PreHandoffInput): HandoffReason | null {
   return null
 }
 
+const MOOD_MS = 6 * 3600_000
+
+/** The stored mood, unless it is old or a person of the team has answered since. */
+export function currentMood(ins: { sentiment?: string | null; analyzed_at?: string | null } | null | undefined, lastHumanReply: string | null, now = Date.now()): string | null {
+  const at = Date.parse(String(ins?.analyzed_at || ''))
+  if (Number.isFinite(at) && (now - at > MOOD_MS || at < Date.parse(lastHumanReply || ''))) return null
+  return ins?.sentiment || null
+}
+
 /** VIP: lifecycle stage `vip` or a `vip` tag. */
 export function isVipContact(c: { lifecycle_stage?: string | null; tags?: unknown } | null | undefined): boolean {
   if (!c) return false
@@ -131,14 +152,16 @@ export interface AgentContext {
   allowedTopics: string[]
   blockedTopics: string[]
   products: Map<string, { name: string; price: number; currency: string; in_stock: boolean }>
-  /** `${service_id}|${ISO start}` of the slots shown to the model. */
-  slots: Set<string>
+  /** `${service_id}|YYYY-MM-DD HH:MM` (business time, as shown to the model) → start of the free slot (ISO). */
+  slots: Map<string, string>
   /** Field keys the agent may fill (qualification fields). */
   fieldKeys: Set<string>
   stageIds: Set<string>
   hasOpenDeal: boolean
-  /** All text the reply may rely on (KB, catalog, services, slots): used for the unsupported-number check. */
+  /** All text the reply may rely on (KB, catalog, services, the conversation): used for the unsupported-number check. */
   groundingText: string
+  /** Prices of the products and services: totals of them are fine too. */
+  prices: number[]
 }
 
 export interface AgentDecision {
@@ -185,9 +208,10 @@ export function validateAction(raw: unknown, ctx: AgentContext): { ok: true; act
     }
     case 'book': {
       if (!c.can_book) return { ok: false, reason: 'capability_off' }
-      const key = `${String(a.service_id || '')}|${String(a.start || '')}`
-      if (!ctx.slots.has(key)) return { ok: false, reason: 'slot_not_offered' }
-      return { ok: true, action: { type: 'book', service_id: String(a.service_id), start: String(a.start) } }
+      const local = String(a.start || '').trim().match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::00)?$/) // no time zone: it is copied from the list
+      const start = local && ctx.slots.get(`${String(a.service_id || '')}|${local[1]} ${local[2]}`)
+      if (!start) return { ok: false, reason: 'slot_not_offered' }
+      return { ok: true, action: { type: 'book', service_id: String(a.service_id), start } }
     }
     case 'send_product': {
       if (!c.can_send_products) return { ok: false, reason: 'capability_off' }
@@ -240,16 +264,44 @@ const numVal = (s: string) => {
   return Number.isFinite(n) ? n : null
 }
 
-/** Prices / percentages in the reply that appear nowhere in the grounding text ("never promise what's not in KB/catalog"). */
-export function unsupportedAmounts(reply: string, grounding: string): string[] {
+const cents = (n: number) => Math.round(n * 100)
+
+/** Totals a customer may be told: 2–100 times a price, up to three known amounts together, and the same less a discount. */
+function totalsOf(prices: number[], amounts: number[], discounts: number[]): (v: number) => boolean {
+  const single = Array.from(new Set(prices.filter(p => p > 0).map(cents))).slice(0, 20)
+  const known = Array.from(new Set([...single, ...amounts.filter(a => a > 0).map(cents)])).slice(0, 40)
+  const multiple = (c: number) => single.some(p => c % p === 0 && c / p >= 2 && c / p <= 100)
+  const sums = new Set<number>()
+  // Several pieces of one product + another amount (delivery, a second product), or three amounts.
+  const lines = [...known, ...single.flatMap(p => Array.from({ length: 9 }, (_, i) => p * (i + 2)))]
+  for (const a of lines) for (const b of known) sums.add(a + b)
+  for (let i = 0; i < known.length; i++) for (let j = i + 1; j < known.length; j++) for (let k = j + 1; k < known.length; k++) sums.add(known[i] + known[j] + known[k])
+  const full = (c: number) => known.includes(c) || multiple(c) || sums.has(c)
+  const all = [...known, ...Array.from(sums), ...single.flatMap(p => Array.from({ length: 99 }, (_, i) => p * (i + 2)))]
+  return v => full(cents(v)) || discounts.some(d => d > 0 && d < 100 && all.some(c => {
+    const less = c * (1 - d / 100), saved = c * d / 100
+    return Math.abs(less - cents(v)) < 1 || Math.abs(saved - cents(v)) < 1
+  }))
+}
+
+/**
+ * Prices / percentages in the reply that appear nowhere in the grounding text and are no
+ * total of known prices ("never promise what's not in KB/catalog").
+ */
+export function unsupportedAmounts(reply: string, grounding: string, prices: number[] = []): string[] {
   const r = latinDigits(String(reply || ''))
+  const g = latinDigits(String(grounding || ''))
   const known = new Set<number>()
-  for (const m of latinDigits(String(grounding || '')).matchAll(/\d[\d.,]*/g)) { const v = numVal(m[0]); if (v !== null) known.add(v) }
+  for (const m of g.matchAll(/\d[\d.,]*/g)) { const v = numVal(m[0]); if (v !== null) known.add(v) }
+  const amountsIn = (text: string, percent: boolean) => [MONEY_AFTER, MONEY_BEFORE].flatMap(re => Array.from(text.matchAll(re)))
+    .filter(m => m[0].includes('%') === percent).flatMap(m => numVal(m[1]) ?? [])
+  let isTotal: ((v: number) => boolean) | null = null
+  const total = (v: number) => (isTotal ||= totalsOf(prices, amountsIn(g, false), amountsIn(r, true).filter(p => known.has(p))))(v)
   const out: string[] = []
   for (const re of [MONEY_AFTER, MONEY_BEFORE]) {
     for (const m of r.matchAll(re)) {
       const v = numVal(m[1])
-      if (v !== null && v !== 0 && !known.has(v)) out.push(m[0].trim())
+      if (v !== null && v !== 0 && !known.has(v) && (m[0].includes('%') || !total(v))) out.push(m[0].trim())
     }
   }
   return Array.from(new Set(out))
@@ -290,11 +342,9 @@ export function parseAgentDecision(rawText: string, ctx: AgentContext): AgentDec
 
   // Topics
   const blocked = ctx.blockedTopics.map(norm).filter(Boolean)
-  const allowed = ctx.allowedTopics.map(norm).filter(Boolean)
-  if (blocked.some(b => topic === b || topic.includes(b))) { handoff = handoff || 'blocked_topic'; flags.push('blocked_topic') }
-  else if (allowed.length && !['greeting', 'smalltalk', 'thanks'].includes(topic) && !allowed.some(a => topic === a || topic.includes(a))) {
-    handoff = handoff || 'out_of_scope'; flags.push('out_of_scope')
-  }
+  // The model judges the scope against the numbered lists (they may be in any language); the label is only a second look.
+  if (Number(j.blocked_topic) > 0 || blocked.some(b => topic === b || topic.includes(b))) { handoff = handoff || 'blocked_topic'; flags.push('blocked_topic') }
+  else if (ctx.allowedTopics.length && j.in_scope === false) { handoff = handoff || 'out_of_scope'; flags.push('out_of_scope') }
 
   // Actions
   const actions: AgentAction[] = []
@@ -311,7 +361,7 @@ export function parseAgentDecision(rawText: string, ctx: AgentContext): AgentDec
   // Claims in the reply
   const over = discountOverMax(reply, ctx.maxDiscountPct)
   if (over.length) { handoff = handoff || 'guardrail'; flags.push('discount_promise') }
-  const unsupported = unsupportedAmounts(reply, ctx.groundingText)
+  const unsupported = unsupportedAmounts(reply, ctx.groundingText, ctx.prices)
   if (unsupported.length) { confidence = Math.max(0, confidence - 0.35); flags.push('unsupported_amount') }
 
   if (!reply && !handoff) { handoff = 'low_confidence'; flags.push('empty_reply') }
@@ -322,6 +372,8 @@ export function parseAgentDecision(rawText: string, ctx: AgentContext): AgentDec
 }
 
 export type ReviewMode = 'auto' | 'review' | 'actions_review'
+/** A turn waits this long for a person; the conversation has moved on after that. */
+export const REVIEW_HOURS = 24
 /** Actions with consequences for the customer (money, bookings). */
 export const CONSEQUENTIAL: readonly AgentActionType[] = ['book', 'send_quote', 'payment_link']
 

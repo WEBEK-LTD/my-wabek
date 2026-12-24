@@ -132,6 +132,7 @@ test('2FA enforcement: members without 2FA get "new device" codes; owners and op
 test('SSO required: members are refused password sign-in, owners never', async () => {
   const o = user()
   const m = user({ sub_account_of: o.id })
+  tables.team_members.push({ id: randomUUID(), owner_id: o.id, user_id: m.id, status: 'active', role: 'agent', permissions: null })
   tables.governance_settings.push({ user_id: o.id, sso_enabled: true, sso_enforced: true })
   const plansBiz = plans.find(p => p.id === 'biz')!
   plansBiz.allow_sso = true

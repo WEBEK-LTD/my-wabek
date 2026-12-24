@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { useRouter } from 'next/router'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import axios from 'axios'
 import toast from 'react-hot-toast'
@@ -82,9 +83,25 @@ export default function SupportPage() {
   busyRef.current = sending || aiLoading
 
   useEffect(() => { loadTickets() }, [])
+  // Deep link from Billing → "Request this plan" / "Open a support request":
+  // /dashboard/support?new=1&topic=billing&subject=…&message=… opens a new, prefilled ticket.
+  const router = useRouter()
+  useEffect(() => {
+    if (!router.isReady || router.query.new !== '1') return
+    const one = (v: unknown) => (typeof v === 'string' ? v : '')
+    const subject = one(router.query.subject).slice(0, 300)
+    const body = one(router.query.message).slice(0, 4000)
+    if (subject) setNewSubject(router.query.topic === 'billing' && !subject.startsWith('[') ? `[Billing] ${subject}` : subject)
+    if (body) setNewBody(body)
+    setShowNew(true)
+    router.replace('/dashboard/support', undefined, { shallow: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router.isReady])
   useEffect(() => {
     if (activeTicket) { setMessages([]); setMessagesLoading(true); loadMessages(activeTicket.id).finally(() => setMessagesLoading(false)) }
-  }, [activeTicket])
+    // Only another ticket is loaded anew; a new status of this one changes nothing here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTicket?.id])
 
   // Poll for WA status updates every 5s when ticket is open
   useEffect(() => {
@@ -94,9 +111,11 @@ export default function SupportPage() {
     }, 5000)
     return () => clearInterval(interval)
   }, [activeTicket?.id])
+  // Down to the newest message when there is one; the poll itself must not move what is being read.
+  const lastId = messages[messages.length - 1]?.id
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-  }, [messages])
+    if (lastId) bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }, [lastId])
 
   async function loadTickets() {
     try {
@@ -108,11 +127,17 @@ export default function SupportPage() {
     setTicketsLoading(false)
   }
 
+  function setStatus(ticketId: string, status: Ticket['status']) {
+    setTickets(ts => (ts.some(x => x.id === ticketId && x.status !== status) ? ts.map(x => (x.id === ticketId ? { ...x, status } : x)) : ts))
+    setActiveTicket(a => (a?.id === ticketId && a.status !== status ? { ...a, status } : a))
+  }
+
   async function loadMessages(ticketId: string) {
     try {
       const r = await axios.get(`/api/support/messages?ticket_id=${ticketId}`)
       if (activeIdRef.current !== ticketId) return
       setMessages(r.data.messages || [])
+      if (r.data.status) setStatus(ticketId, r.data.status)
     } catch {}
   }
 
@@ -130,20 +155,23 @@ export default function SupportPage() {
   }
 
   async function sendMessage() {
-    if (!newMsg.trim() || !activeTicket) return
+    if (!newMsg.trim() || !activeTicket || busyRef.current) return
+    busyRef.current = true // at once: a second Enter comes before the next render
     const ticketId = activeTicket.id
     setSending(true)
     try {
       const r = await axios.post('/api/support/messages', { ticket_id: activeTicket.id, content: newMsg })
       if (activeIdRef.current === ticketId) setMessages(m => [...m, r.data.message])
       setNewMsg('')
-      setTickets(ts => ts.map(tk => tk.id === ticketId ? { ...tk, status: 'open', updated_at: new Date().toISOString() } : tk))
+      setTickets(ts => ts.map(tk => tk.id === ticketId ? { ...tk, updated_at: new Date().toISOString() } : tk))
+      setStatus(ticketId, 'open')
     } catch (e: any) { toast.error(apiError(e, t('sendError'))) }
     setSending(false)
   }
 
   async function askAI() {
-    if (!newMsg.trim() || !activeTicket) return
+    if (!newMsg.trim() || !activeTicket || busyRef.current) return
+    busyRef.current = true
     const ticketId = activeTicket.id
     setAiLoading(true)
     const userMsg = { id: Date.now().toString(), ticket_id: activeTicket.id, sender_type: 'user' as const, content: newMsg, created_at: new Date().toISOString() }
@@ -170,7 +198,7 @@ export default function SupportPage() {
 
   const activeCfg = activeTicket ? STATUS_CFG[activeTicket.status] : null
   const activeStatus = activeCfg ? { ...activeCfg, label: t(activeCfg.label) } : null
-  const canReply = activeTicket && activeTicket.status !== 'resolved' && activeTicket.status !== 'closed'
+  const canReply = activeTicket && activeTicket.status !== 'closed'
 
   return (
     <DashboardLayout title={t('pageTitle')}>
@@ -227,7 +255,7 @@ export default function SupportPage() {
                         <button type="button" onClick={() => setActiveTicket(tk)} aria-current={selected || undefined}
                           className={cn('w-full rounded-xl px-3 py-3 text-start transition', selected ? 'bg-chip/60 ring-1 ring-brand-teal/30' : 'hover:bg-surface-2')}>
                           <div className="flex items-start justify-between gap-2">
-                            <p className="min-w-0 truncate text-sm font-medium text-ink"><span className="text-muted tabular">#{tk.ticket_number}</span> · {tk.subject}</p>
+                            <p className="flex min-w-0 gap-1 text-sm font-medium text-ink"><span className="shrink-0 text-muted tabular"><bdi>#{tk.ticket_number}</bdi> ·</span><span dir="auto" className="min-w-0 truncate">{tk.subject}</span></p>
                             <Badge tone={st.tone} size="sm" className="shrink-0">{st.label}</Badge>
                           </div>
                           <p className="mt-1 text-xs text-muted">{t('lastUpdate', { date: fmtDate(tk.updated_at) })}</p>
@@ -246,7 +274,7 @@ export default function SupportPage() {
               <header className="flex items-center gap-3 border-b border-line-soft px-4 py-3.5 sm:px-5">
                 <Button size="icon-sm" variant="ghost" icon={ArrowRightIcon} aria-label={t('backToTickets')} className="lg:hidden ltr:rotate-180" onClick={() => setActiveTicket(null)} />
                 <div className="min-w-0 flex-1">
-                  <h2 className="truncate text-sm font-semibold text-ink"><span className="text-muted tabular">#{activeTicket.ticket_number}</span> · {activeTicket.subject}</h2>
+                  <h2 className="flex min-w-0 gap-1 text-sm font-semibold text-ink"><span className="shrink-0 text-muted tabular"><bdi>#{activeTicket.ticket_number}</bdi> ·</span><span dir="auto" className="min-w-0 truncate">{activeTicket.subject}</span></h2>
                   <p className="text-xs text-muted">{t('openedOn', { date: fmtDate(activeTicket.created_at) })}</p>
                 </div>
                 {activeStatus && <Badge tone={activeStatus.tone} dot>{activeStatus.label}</Badge>}
@@ -293,6 +321,7 @@ export default function SupportPage() {
 
               {canReply ? (
                 <div className="border-t border-line-soft p-3 sm:p-4">
+                  {activeTicket.status === 'resolved' && <p className="mb-3 rounded-xl bg-success-bg px-3 py-2 text-xs text-success">{t('resolvedReopen')}</p>}
                   {!online && (
                     <p className="mb-3 flex items-start gap-2 rounded-xl bg-warning-bg px-3 py-2 text-xs text-warning">
                       <ClockIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -319,7 +348,7 @@ export default function SupportPage() {
                 </div>
               ) : (
                 <div className="border-t border-line-soft p-4 text-center text-sm text-muted">
-                  {activeTicket.status === 'closed' ? t('ticketIsClosed') : t('ticketIsResolved')}{' '}
+                  {t('ticketIsClosed')}{' '}
                   <button type="button" className="font-medium text-link hover:text-link-hover" onClick={() => setShowNew(true)}>{t('openNewTicket')}</button> {t('ifMoreHelp')}
                 </div>
               )}

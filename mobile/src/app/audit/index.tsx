@@ -1,5 +1,5 @@
 // Audit trail: who changed what, read-only, with search, record type and period filters (crm/governance).
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { Alert, FlatList, RefreshControl, View } from 'react-native'
 import { useI18n } from '@/i18n'
 import { useOpsT, type OpsKey } from '@/i18n/ops'
@@ -11,6 +11,7 @@ import { C } from '@/lib/theme'
 import { Card, Chips, Empty, Loader, Screen, TopBar } from '@/components/ui'
 import { GateView, SearchBox, useDebounced } from '@/components/CrmKit'
 import { Guard, MoreButton, Row } from '@/components/ops/OpsKit'
+import { useMorePages } from '@/lib/paged'
 
 type Entity = 'all' | 'deal' | 'contact' | 'task' | 'ticket' | 'order' | 'settings' | 'team' | 'security' | 'session'
 const ENTITIES: Entity[] = ['all', 'deal', 'contact', 'task', 'ticket', 'order', 'settings', 'team', 'security', 'session']
@@ -36,21 +37,11 @@ function Body() {
   const [period, setPeriod] = useState<Period>('30')
   const filters = useMemo(() => ({ q, entity: entity === 'all' ? undefined : entity, from: period === 'all' ? undefined : daysAgo(Number(period)) }), [q, entity, period])
   const first = useApi<AuditAnswer>('/api/governance/audit', { query: auditQuery({ ...filters, page: 1 }) })
-  const [extra, setExtra] = useState<AuditEvent[]>([])
-  const [page, setPage] = useState(1)
-  const [more, setMore] = useState(false)
-  useEffect(() => { setExtra([]); setPage(1) }, [first.data])
-
-  const events = [...(first.data?.events || []), ...extra]
   const total = first.data?.total ?? 0
-  const loadMore = async () => {
-    if (more || events.length >= total) return
-    setMore(true)
-    try {
-      const r = await api<AuditAnswer>('/api/governance/audit', { query: auditQuery({ ...filters, page: page + 1 }) })
-      setExtra(x => [...x, ...r.events]); setPage(p => p + 1)
-    } catch { /* tap again */ } finally { setMore(false) }
-  }
+  const list = useMorePages<AuditAnswer>(JSON.stringify(filters), first.data, (_, page) => api<AuditAnswer>('/api/governance/audit', { query: auditQuery({ ...filters, page }) }))
+  const events = list.all.flatMap(p => p.events).filter((e, i, all) => all.findIndex(x => x.id === e.id) === i)
+  const more = list.loading
+  const loadMore = () => { if (events.length < total) void list.loadMore() }
   const who = (e: AuditEvent) => e.actor_label || first.data?.people.find(p => p.id === e.actor_id)?.name || o('au_system')
   const details = (e: AuditEvent) => Alert.alert(e.summary || e.action, [
     `${o('au_by')}: ${who(e)}`,

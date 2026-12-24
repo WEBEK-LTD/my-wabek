@@ -1,7 +1,8 @@
-// Run: node --test tests/growth/*.test.mts  (Node 22.18+: TypeScript types are stripped)
+// Run: node --import ./scripts/ts-test-loader.mjs --test tests/growth/*.test.mts  (Node 22.18+: TypeScript types are stripped)
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { computeQuoteTotals, formatQuoteNumber, isExpired, sanitizeItems } from '../../lib/growth/core/quote-math.ts'
+import { computeQuoteTotals, formatQuoteNumber, isExpired, quoteFigures, sanitizeItems } from '../../lib/growth/core/quote-math.ts'
+import { cartReport } from '../../lib/growth/core/cart-report.ts'
 import { checkCoupon, normalizeCode, parseLoyaltyCommand, pointsForPurchase, randomCouponCode } from '../../lib/growth/core/loyalty-core.ts'
 import {
   daysUntil, isBirthdayToday, isInactive, nextCartReminderAt, parseMonthDay, partsInZone, reviewRoute, sanitizeCartSteps,
@@ -38,6 +39,14 @@ test('quote totals: fixed discount never exceeds subtotal; bad input ignored', (
   assert.equal(computeQuoteTotals([{ name: 'neg', qty: -3, unit_price: -5 }]).total, 0)
 })
 
+test('quote totals: the decimals of the currency, tax rounded once', () => {
+  const tnd = computeQuoteTotals([{ name: 'Oil', qty: 3, unit_price: 0.125, tax_pct: 19 }], 'fixed', 0.05, 'TND')
+  assert.deepEqual([tnd.subtotal, tnd.discount_total, tnd.tax_total, tnd.total], [0.375, 0.05, 0.062, 0.387])
+  const line = { name: 'A', qty: 1, unit_price: 0.1, tax_pct: 15 } // 0.015 each, 0.045 together
+  const three = computeQuoteTotals([line, line, line])
+  assert.deepEqual([three.tax_total, three.total], [0.05, 0.35])
+})
+
 test('quote number and expiry', () => {
   assert.equal(formatQuoteNumber('Q-', 7), 'Q-0007')
   assert.equal(formatQuoteNumber('عرض-', 12345), 'عرض-12345')
@@ -45,6 +54,31 @@ test('quote number and expiry', () => {
   assert.equal(isExpired('2026-01-01', new Date('2026-01-01T20:00:00Z')), false)
   assert.equal(isExpired('2026-01-01', new Date('2026-01-02T00:00:01Z')), true)
   assert.equal(isExpired(null), false)
+})
+
+test('quote figures: every quote in one status, money per currency', () => {
+  const q = (status: string, currency: string, total: unknown, valid_until: string | null = null, view_count = 0) => ({ status, currency, total, valid_until, view_count })
+  const f = quoteFigures([
+    q('sent', 'SAR', 500, '2026-12-09', 2), q('sent', 'SAR', '1000.10', '2026-12-10'), q('viewed', 'USD', 1000, null, 3),
+    q('accepted', 'SAR', 0.1, '2026-01-01', 1), q('accepted', 'SAR', 0.2), q('draft', 'SAR', 70, null, 4),
+  ], new Date('2026-12-10T12:00:00Z'))
+  assert.deepEqual(f.by_status, { expired: 1, sent: 1, viewed: 1, accepted: 2, draft: 1 })
+  assert.deepEqual([f.total, f.sent, f.viewed], [6, 5, 3])
+  assert.deepEqual(f.by_currency, [{ currency: 'SAR', quotes: 5, open_value: 1000.1, accepted_value: 0.3 }, { currency: 'USD', quotes: 1, open_value: 1000, accepted_value: 0 }])
+})
+
+test('cart report: currencies are never added up, a cart without one counts in the main one', () => {
+  const g = (source: string, currency: string | null, carts: number, value: number, recovered = 0, revenue = 0) => ({ source, currency, carts, value, recovered, revenue, reminded: carts / 2, reminders: carts, open: 1 })
+  const { stats, daily } = cartReport({
+    groups: [g('woocommerce', 'USD', 10, 900, 1, 80), g('wix', 'SAR', 60, 6000, 20, 2000.5), g('api', null, 10, 100, 2, 50)],
+    daily: [{ day: '2026-12-01', currency: 'SAR', revenue: 1000 }, { day: '2026-12-01', currency: null, revenue: 50 }, { day: '2026-12-01', currency: 'USD', revenue: 80 }, { day: '2026-12-02', currency: 'SAR', revenue: 1000.5 }],
+  })
+  assert.deepEqual(stats.revenue_by_currency, [{ currency: 'SAR', value: 2050.5 }, { currency: 'USD', value: 80 }])
+  assert.deepEqual(stats.abandoned_by_currency, [{ currency: 'SAR', value: 6100 }, { currency: 'USD', value: 900 }])
+  assert.deepEqual([stats.abandoned, stats.reminded, stats.recovered, stats.recovery_rate, stats.open], [80, 40, 23, 57.5, 3])
+  assert.deepEqual(stats.by_source.map(s => [s.source, s.carts, s.revenue_by_currency.map(a => a.value)]), [['woocommerce', 10, [0, 80]], ['wix', 60, [2000.5, 0]], ['api', 10, [50, 0]]])
+  assert.deepEqual(daily, [{ date: '2026-12-01', revenue: 1050 }, { date: '2026-12-02', revenue: 1000.5 }])
+  assert.deepEqual(cartReport({ groups: [], daily: [] }).stats.revenue_by_currency, [{ currency: null, value: 0 }])
 })
 
 test('coupon codes and checks', () => {
@@ -84,6 +118,16 @@ test('loyalty keywords (en / ar / tr / fr, Arabic digits)', () => {
   assert.equal(parseLoyaltyCommand('hello'), null)
   assert.deepEqual(parseLoyaltyCommand('stars', { balance: ['Stars'] }), { kind: 'balance' })
 })
+
+test('loyalty: the words an account added mean "balance", however they are written', () => {
+  const own = { balance: ['Stars', 'نجومي', 'مكافأة 5', ' '] }
+  for (const m of ['stars', 'STARS!', ' Stars ', 'نُجُومي', 'نجومى؟', 'مكافاه ٥', 'مـكافأة ۵']) assert.deepEqual(parseLoyaltyCommand(m, own), { kind: 'balance' }, m)
+  for (const m of ['my stars are gone', 'star', 'مكافأة 6', '!']) assert.equal(parseLoyaltyCommand(m, own), null, m)
+  assert.equal(parseLoyaltyCommand('stars'), null)
+  assert.deepEqual(parseLoyaltyCommand('مُكافآت', own), { kind: 'rewards' })
+  assert.deepEqual(parseLoyaltyCommand('استبدال #٢', own), { kind: 'redeem', index: 2 })
+})
+
 
 test('cart reminder schedule', () => {
   const steps = sanitizeCartSteps([{ delay_minutes: 60 }, { delay_minutes: 30 }, { delay_minutes: 1440 }, { delay_minutes: 4320 }, { delay_minutes: 9000 }])
@@ -137,4 +181,41 @@ test('bidi runs for the quote PDF', async () => {
   assert.deepEqual(bidiRuns('-166.73', true), [{ text: '-166.73', rtl: false }])
   // Arabic-Indic digits become Latin digits; bidi marks are dropped.
   assert.deepEqual(bidiRuns('‏١٢٣'), [{ text: '123', rtl: false }])
+})
+
+test('empty placeholders leave no gap', () => {
+  const none = { name: '', points: 5, link: 'https://x.co/a.b?c=1' }
+  assert.equal(renderTemplate('Hello {{name}}, you have {{points}} points.', none), 'Hello, you have 5 points.')
+  assert.equal(renderTemplate('Thank you, {{name}}! Bye.', none), 'Thank you! Bye.')
+  assert.equal(renderTemplate('شكرًا يا {{name}}! رصيدك {{points}}، نراك.', none), 'شكرًا! رصيدك 5، نراك.')
+  assert.equal(renderTemplate('{{name}}, look: {{link}}', none), 'look: https://x.co/a.b?c=1')
+  assert.equal(renderTemplate('Quote ({{total}}). Valid until {{valid_until}}. Open {{link}}', none), 'Quote. Open https://x.co/a.b?c=1')
+  assert.equal(renderTemplate('In your cart:\n{{items}}\n\nOrder: {{link}}', none), 'In your cart.\n\nOrder: https://x.co/a.b?c=1')
+  // Nothing changes when the values are there, whatever they contain.
+  assert.equal(renderTemplate('Hi {{name}}! Until {{expires}}.', { name: 'A. {{b}}', expires: '2027-01-02' }), 'Hi A. {{b}}! Until 2027-01-02.')
+})
+
+test('a keyword is answered in its own language, a word of two languages in the customer’s', async () => {
+  const { commandLang } = await import('../../lib/growth/core/loyalty-core.ts')
+  assert.deepEqual(['mes points', 'cadeaux', 'échanger 2'].map(w => commandLang(w, 'en')), ['fr', 'fr', 'fr'])
+  assert.deepEqual(['bakiye', 'odul', 'kullan 1'].map(w => commandLang(w, 'en')), ['tr', 'tr', 'tr'])
+  assert.deepEqual([commandLang('points', 'fr'), commandLang('points', 'en'), commandLang('points', 'ar'), commandLang('نقاط', 'fr'), commandLang('stars', 'tr')], ['fr', 'en', 'en', 'ar', 'tr'])
+})
+
+test('digits: only of phone numbers; made-up order numbers are not shown', async () => {
+  const { digits, madeUpRef, shownEntry } = await import('../../lib/growth/core/loyalty-core.ts')
+  assert.deepEqual(['+20 100-555', '٠١٠٠', '123456789012345@lid', '966500000001@s.whatsapp.net', 'x-ig-17841400', null].map(digits), ['20100555', '0100', '', '966500000001', '', ''])
+  assert.deepEqual([madeUpRef('a-1'), 'manual:1734950000000', 'manual:77', 'woocommerce:5'].map(order_ref => shownEntry({ order_ref }).order_ref), [null, null, 'manual:77', 'woocommerce:5'])
+})
+
+test('cart plan: order of the reminders, the end, and a late reminder', async () => {
+  const { cartReminderAfter, cartStepsProblem } = await import('../../lib/growth/core/schedule.ts')
+  const steps = (...m: number[]) => m.map(delay_minutes => ({ delay_minutes, message: {} }))
+  assert.equal(cartStepsProblem(steps(60, 1440), 7), null)
+  assert.deepEqual(cartStepsProblem(steps(60, 1440, 1440), 7), { code: 'cart_steps_order', step: 3 })
+  assert.deepEqual(cartStepsProblem(steps(60, 7 * 1440), 7), { code: 'cart_step_after_stop', step: 2 })
+  const at = (s: string) => new Date(`2026-01-0${s}:00Z`), next = (now: string, step = 0) => cartReminderAfter(at('1T10:00'), step, steps(60, 1440, 4320), 3, at(now))?.toISOString()
+  assert.equal(next('1T11:05'), '2026-01-02T10:00:00.000Z') // on time: as planned
+  assert.equal(next('2T09:00'), '2026-01-03T08:00:00.000Z') // 22 hours late: the same pause again
+  assert.equal(next('5T09:00', 2), undefined)
 })

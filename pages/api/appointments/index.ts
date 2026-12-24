@@ -1,10 +1,11 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { ALL_STATUSES } from '@/lib/appointments/core'
 import {
-  appointmentOut, bookAppointment, check, ensureSettings, isUuid, requireScheduling, sendError, str,
+  appointmentOut, bookAppointment, ensureSettings, isUuid, loadSettings, requireScheduling, sendError, sendingOut, str, type AppointmentRow,
 } from '@/lib/appointments/server'
-import { applyBranch, branchScope } from '@/lib/crm-branches/scope'
-import { recordScopeFor, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
+import { selectAll } from '@/lib/reports/server'
+import { applyBranch } from '@/lib/crm-branches/scope'
+import { applyAccess, newContactFields, recordAccess } from '@/lib/governance/scope'
 
 /**
  * GET  /api/appointments?from=ISO&to=ISO&staff_id=&status=&q=   calendar range (max 62 days)
@@ -21,15 +22,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       let q = db.from('appointments').select('*').eq('user_id', userId)
         .gte('starts_at', new Date(from).toISOString()).lt('starts_at', new Date(to).toISOString())
       if (isUuid(req.query.staff_id)) q = q.eq('staff_id', req.query.staff_id)
-      q = applyScope(q, await recordScopeFor(user), SCOPE_COLUMNS.appointment) // governance #99
-      // &branch=<id>|none; members assigned to branches see their branches only (crm/insights-b2b)
-      q = applyBranch(q, await branchScope(db, userId, user), isUuid(req.query.branch) || String(req.query.branch) === 'none' ? String(req.query.branch) : null)
+      q = applyAccess(q, await recordAccess(user), 'appointment')
+      q = applyBranch(q, null, isUuid(req.query.branch) || String(req.query.branch) === 'none' ? String(req.query.branch) : null) // &branch=<id>|none
       const statuses = String(req.query.status || '').split(',').filter(s => (ALL_STATUSES as readonly string[]).includes(s))
       if (statuses.length) q = q.in('status', statuses)
       const search = str(req.query.q, 60).replace(/[%,()]/g, '')
       if (search) q = q.or(`customer_name.ilike.%${search}%,customer_phone.ilike.%${search.replace(/[^0-9]/g, '') || search}%`)
-      const rows = (check(await q.order('starts_at').limit(2000)) || []) as never[]
-      return res.status(200).json({ appointments: rows.map(appointmentOut) })
+      const [rows, settings] = await Promise.all([selectAll<AppointmentRow>(q.order('starts_at').order('id'), 20_000), loadSettings(db, userId)])
+      return res.status(200).json({ appointments: rows.map(a => appointmentOut(a, settings)) })
     }
     if (req.method === 'POST') {
       const b = (req.body || {}) as Record<string, unknown>
@@ -38,11 +38,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const r = await bookAppointment(db, userId, settings, access, {
         serviceId: b.service_id, staffId: isUuid(b.staff_id) ? b.staff_id : null, startsAt: String(b.starts_at || ''),
         name: str(b.name, 120), phone: String(b.phone || ''), email: str(b.email, 200) || null, notes: str(b.notes, 2000) || null,
-        source: 'dashboard', createdBy: user.actualUserId || user.userId, override: b.override === true,
+        source: 'dashboard', createdBy: user.actualUserId || user.userId, newContact: newContactFields(await recordAccess(user)), override: b.override === true,
         requestDeposit: b.request_deposit === true, notify: b.notify !== false,
       })
       if (!r.ok) return res.status(r.code === 'slot_taken' ? 409 : 400).json({ error: r.error, code: r.code })
-      return res.status(201).json({ appointment: appointmentOut(r.appointment), pay_url: r.payUrl || null, risk: r.risk })
+      return res.status(201).json({ appointment: appointmentOut(r.appointment, settings), pay_url: r.payUrl || null, risk: r.risk, notified: sendingOut(r.notified) })
     }
     return res.status(405).json({ error: 'Method not allowed' })
   } catch (e) {

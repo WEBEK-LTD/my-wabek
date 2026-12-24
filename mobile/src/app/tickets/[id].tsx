@@ -6,6 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient'
 import { useI18n, type Key } from '@/i18n'
 import { api } from '@/lib/api'
 import { useApi } from '@/lib/useApi'
+import { useFeatures } from '@/lib/features'
 import { C, F, shadow } from '@/lib/theme'
 import { PRIORITY_TONE, TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TONE, isClosed, slaState, threadKind, type TicketDetail, type TicketEvent } from '@/lib/helpdesk'
 import { Card, IconBtn, Loader, Ltr, Screen, T, TopBar, useToast } from '@/components/ui'
@@ -14,6 +15,7 @@ import { showOptions } from '@/components/Crm'
 import { GateView, InfoRow, PillButton, useRunner } from '@/components/CrmKit'
 import { useKbSheet } from '@/components/ops/KbSheet' // track M4: knowledge base in the reply box
 import { useOpsT } from '@/i18n/ops' // track M4
+import { usePhone } from '@/lib/usePhone'
 
 type Mode = 'reply' | 'note'
 
@@ -27,6 +29,8 @@ export default function TicketScreen() {
   const [text, setText] = useState('')
   const [kbSheet, openKb, kbOn] = useKbSheet() // track M4
   const o = useOpsT() // track M4
+  const { who } = usePhone()
+  const canEdit = useFeatures().can({ feature: 'allow_helpdesk', perm: 'support', need: 'edit' })
 
   const x = d.data?.ticket
   if (d.loading && !x) return <Screen><TopBar title={t('tk_ticket')} /><Loader /></Screen>
@@ -34,7 +38,9 @@ export default function TicketScreen() {
 
   const { people, categories, me } = d.data
   const nameOf = (uid: string | null) => (!uid ? t('unassigned') : uid === me ? t('you') : people.find(p => p.id === uid)?.name || '—')
-  const contact = x.contact ? x.contact.name || (x.contact.phone ? `+${x.contact.phone}` : '') : ''
+  // Instagram, Messenger, Telegram and e-mail customers carry a placeholder ("x-ig-…"): no number to send to.
+  const phone = /^\+?\d/.test(x.contact?.phone || '') ? x.contact!.phone!.replace(/^\+/, '') : ''
+  const contact = who(x.contact?.name, x.contact?.phone, '')
   const sla = slaState(x)
   const closed = isClosed(x.status)
 
@@ -51,7 +57,7 @@ export default function TicketScreen() {
     ...(x.category_id ? [{ label: t('tk_no_category'), run: () => void patch('category', { category_id: null }, t('tk_updated')) }] : []),
   ], t('cancel'))
 
-  const sendToCustomer = mode === 'reply' && !!x.contact_id
+  const sendToCustomer = mode === 'reply' && !!phone
   const send = () => run('send', async () => {
     const r = await api<{ sent: boolean; send_error: string | null }>(`/api/crm/tickets/${x.id}/comments`, { method: 'POST', body: { body: text.trim(), internal: mode === 'note', send_to_customer: sendToCustomer } })
     setText('')
@@ -76,7 +82,7 @@ export default function TicketScreen() {
   return (
     <Screen>
       <TopBar title={t('tk_ticket')} subtitle={[`#${x.number}`, x.category?.name].filter(Boolean).join(' · ')}
-        right={closed
+        right={!canEdit ? undefined : closed
           ? <IconBtn name="refresh" label={t('tk_reopen')} size={40} onPress={() => void setStatus('open')} />
           : <IconBtn name="checkCircle" label={t('tk_resolve')} tone="teal" size={40} onPress={() => void setStatus('resolved')} />} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -85,16 +91,16 @@ export default function TicketScreen() {
           <Card style={{ gap: 12 }}>
             <T w="bold" size={18} selectable>{x.subject}</T>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              <PillButton label={t(`tk_st_${x.status}` as Key)} tone={TICKET_TONE[x.status]} icon="flag" onPress={pickStatus} />
-              <PillButton label={t(`prio_${x.priority}` as Key)} tone={PRIORITY_TONE[x.priority]} icon="alert" onPress={pickPriority} />
+              <PillButton label={t(`tk_st_${x.status}` as Key)} tone={TICKET_TONE[x.status]} icon="flag" onPress={canEdit ? pickStatus : undefined} />
+              <PillButton label={t(`prio_${x.priority}` as Key)} tone={PRIORITY_TONE[x.priority]} icon="alert" onPress={canEdit ? pickPriority : undefined} />
               {sla.state && sla.due ? (
                 <PillButton label={sla.state === 'breached' ? t('tk_sla_breached') : t('tk_sla_due', { when: fmtRelativeFuture(sla.due, fmtDate, fmtTime) })} tone={sla.state === 'breached' ? 'danger' : sla.state === 'due_soon' ? 'warning' : 'neutral'} icon="clock" />
               ) : null}
             </View>
             <View>
               <InfoRow icon="user" label={t('task_customer')} value={contact || '—'} onPress={x.contact ? () => router.push(`/contact/${x.contact!.id}`) : undefined} />
-              <InfoRow icon="users" label={t('task_assignee')} value={nameOf(x.assignee_id)} onPress={pickAssignee} />
-              <InfoRow icon="grid" label={t('tk_category')} value={x.category?.name || t('tk_no_category')} onPress={categories.length ? pickCategory : undefined} />
+              <InfoRow icon="users" label={t('task_assignee')} value={nameOf(x.assignee_id)} onPress={canEdit ? pickAssignee : undefined} />
+              <InfoRow icon="grid" label={t('tk_category')} value={x.category?.name || t('tk_no_category')} onPress={canEdit && categories.length ? pickCategory : undefined} />
               <InfoRow icon="clock" label={t('tk_opened')} value={`${fmtDate(x.created_at)} · ${fmtTime(x.created_at)}`} last />
             </View>
           </Card>
@@ -145,15 +151,15 @@ export default function TicketScreen() {
           </View>
         </ScrollView>
 
-        <SafeAreaView edges={['bottom']} style={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: 10, gap: 8, borderTopWidth: 1, borderTopColor: C.line, backgroundColor: C.surface }}>
+        {canEdit ? <SafeAreaView edges={['bottom']} style={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: 10, gap: 8, borderTopWidth: 1, borderTopColor: C.line, backgroundColor: C.surface }}>
           <View style={{ flexDirection: 'row', gap: 6 }}>
             {(['reply', 'note'] as Mode[]).map(m => {
               const on = m === mode
               return (
                 <Pressable key={m} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => setMode(m)}
                   style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 30, paddingHorizontal: 11, borderRadius: 10, backgroundColor: on ? (m === 'note' ? C.warningBg : C.chip) : 'transparent' }}>
-                  <Icon name={m === 'note' ? 'lock' : 'whatsapp'} size={13} color={on ? (m === 'note' ? C.warning : C.chipInk) : C.muted} />
-                  <T w={on ? 'semibold' : 'medium'} size={12.5} color={on ? (m === 'note' ? C.warning : C.chipInk) : C.muted}>{m === 'note' ? t('tk_mode_note') : x.contact_id ? t('tk_mode_reply') : t('tk_mode_comment')}</T>
+                  <Icon name={m === 'note' ? 'lock' : phone ? 'whatsapp' : 'note'} size={13} color={on ? (m === 'note' ? C.warning : C.chipInk) : C.muted} />
+                  <T w={on ? 'semibold' : 'medium'} size={12.5} color={on ? (m === 'note' ? C.warning : C.chipInk) : C.muted}>{m === 'note' ? t('tk_mode_note') : phone ? t('tk_mode_reply') : t('tk_mode_comment')}</T>
                 </Pressable>
               )
             })}
@@ -179,7 +185,7 @@ export default function TicketScreen() {
               </LinearGradient>
             </Pressable>
           </View>
-        </SafeAreaView>
+        </SafeAreaView> : null}
       </KeyboardAvoidingView>
     </Screen>
   )

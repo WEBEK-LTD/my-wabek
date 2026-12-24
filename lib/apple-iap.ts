@@ -6,19 +6,20 @@
 // (applySubscriptionState), with the subscription id `apple:<originalTransactionId>`.
 //
 // Product ids: com.webek.wabek.<plan>.<monthly|yearly>, plan = starter | pro | business
-// (matched to plans.name). Every product has a 3-day free trial (set in App Store Connect).
+// (matched to plans.code). Every product has a 3-day free trial (set in App Store Connect).
 import { X509Certificate, createPublicKey } from 'crypto'
 import { compactVerify, decodeProtectedHeader } from 'jose'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { applySubscriptionState, type BillingCycle } from './stripe'
+import { STORE_PLANS, appleProductIds, parseAppleProductId, type StorePlan } from './store-iap/products'
+import { planByCode } from './plan-codes'
 
 export const APPLE_BUNDLE_ID = process.env.APNS_BUNDLE_ID || 'com.webek.wabek'
-export const IAP_PLANS = ['starter', 'pro', 'business'] as const
-export type IapPlan = (typeof IAP_PLANS)[number]
+export const IAP_PLANS = STORE_PLANS
+export type IapPlan = StorePlan
 // Business yearly isn't sold on iPhone: Apple's highest subscription price ($1,000/year)
-// is below the website's yearly Business price.
-export const IAP_PRODUCT_IDS = IAP_PLANS.flatMap(p => [`${APPLE_BUNDLE_ID}.${p}.monthly`, `${APPLE_BUNDLE_ID}.${p}.yearly`])
-  .filter(id => id !== `${APPLE_BUNDLE_ID}.business.yearly`)
+// is below the website's yearly Business price. Product list: lib/store-iap/products.ts.
+export const IAP_PRODUCT_IDS = appleProductIds(APPLE_BUNDLE_ID)
 
 // SHA-256 of "Apple Root CA - G3" (https://www.apple.com/certificateauthority/).
 const APPLE_ROOT_G3_SHA256 = '63:34:3A:BF:B8:9A:6A:03:EB:B5:7E:9B:3F:5F:A7:BE:7C:4F:5C:75:6F:30:17:B3:A8:C4:88:C3:65:3E:91:79'
@@ -82,16 +83,13 @@ export interface AppleTransaction {
 }
 
 export function parseProductId(productId: string): { plan: IapPlan; cycle: BillingCycle } | null {
-  const m = new RegExp(`^${APPLE_BUNDLE_ID.replace(/\./g, '\\.')}\\.(starter|pro|business)\\.(monthly|yearly)$`).exec(productId || '')
-  return m ? { plan: m[1] as IapPlan, cycle: m[2] as BillingCycle } : null
+  return parseAppleProductId(productId, APPLE_BUNDLE_ID)
 }
 
 type DB = SupabaseClient
 
-async function planIdFor(db: DB, plan: IapPlan): Promise<string | null> {
-  const { data } = await db.from('plans').select('id, name, is_active').ilike('name', plan)
-  const row = (data || []).find(p => p.is_active !== false) || (data || [])[0]
-  return row?.id || null
+export async function planIdFor(db: DB, plan: IapPlan): Promise<string | null> {
+  return (await planByCode(db, plan))?.id || null
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i

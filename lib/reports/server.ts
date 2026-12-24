@@ -149,7 +149,11 @@ export async function getSettings(db: DB, ownerId: string): Promise<ReportSettin
   return { user_id: ownerId, ...SETTINGS_DEFAULTS, ...(data || {}) } as ReportSettings
 }
 
-export interface Money { currency: string; conv: Converter; base: string; ratesUpdatedAt: string | null }
+export interface Money {
+  currency: string; conv: Converter; base: string; ratesUpdatedAt: string | null
+  /** Converter to another currency than the report's, with the same rates. */
+  to: (currency: string) => Converter
+}
 
 /** Report currency and converter (commerce base currency + its exchange rates). */
 export async function moneyFor(db: DB, ownerId: string, settings?: ReportSettings): Promise<Money> {
@@ -157,7 +161,8 @@ export async function moneyFor(db: DB, ownerId: string, settings?: ReportSetting
   const cs = soft(await db.from('commerce_settings').select('base_currency, fx_rates, fx_updated_at').eq('user_id', ownerId).maybeSingle(), null as null | { base_currency: string; fx_rates: Record<string, unknown>; fx_updated_at: string | null })
   const base = cs?.base_currency || 'USD'
   const currency = s.report_currency || base
-  return { currency, base, conv: makeConverter(currency, base, cs?.fx_rates || {}), ratesUpdatedAt: cs?.fx_updated_at || null }
+  const to = (c: string) => makeConverter(c, base, cs?.fx_rates || {})
+  return { currency, base, conv: to(currency), to, ratesUpdatedAt: cs?.fx_updated_at || null }
 }
 
 /** The account's time zone (users.timezone), validated. */

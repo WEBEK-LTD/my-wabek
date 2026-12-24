@@ -68,7 +68,7 @@
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_FROM_NAME` | البريد (OTP fallback). |
 | `OTP_EXPIRY_MINUTES`, `NEXT_PUBLIC_OTP_EXPIRY` | `10` افتراضياً. |
 | `ADMIN_EMAIL` | استقبال تذاكر الدعم / نموذج التواصل. |
-| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Web push. |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Web push. Optional: Admin → Settings → Integrations → **Create new keys** makes and saves them. |
 | `NETLIFY_API_TOKEN`, `NETLIFY_SITE_ID`, `NEXT_PUBLIC_NETLIFY_URL` | نطاقات white-label. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google Search Console (admin). |
 | `NEXT_PUBLIC_APP_NAME` | اسم التطبيق. |
@@ -151,6 +151,28 @@ NEXT_PUBLIC_SUPABASE_URL=https://<project>.supabase.co SUPABASE_SERVICE_ROLE_KEY
 - **032**: أعمدة القالب ولغته ومتغيراته في `campaigns`، وأعمدة التوقيع والحالة في `zapier_hooks`، وجدول `webhook_deliveries` لإعادة محاولة الـ webhooks الصادرة (مقفول على الخادم فقط).
 
 بعد التشغيل: تحقق من الـ NOTICEs (تكرارات custom_domain / subscriptions / inbound / Wix).
+
+### ٣.١ مقارنة قاعدة البيانات الحية بالـ migrations (قبل كل إصدار)
+
+```bash
+DATABASE_URL_A='<القاعدة الحية، قراءة فقط تكفي>' DATABASE_URL_B='<قاعدة فارغة طُبّقت عليها كل الـ migrations>' \
+  node scripts/schema-compare.mjs
+```
+
+يقرأ تعريفات الجداول والأعمدة والفهارس والدوال فقط، دون أي بيانات، ويطبع كل فرق. `CREATE TABLE IF NOT EXISTS` لا يضيف
+أعمدة إلى جدول موجود، فقد تنجح الـ migration وتظل القاعدة ناقصة؛ هذا الفحص يكشف ذلك قبل أن يصل الكود الجديد إليها.
+
+### ٣.٢ الاختبارات
+
+`npm run test:all` يشغّل كل الاختبارات في `tests/` و`lib/commerce/__tests__`.
+
+### ٣.٣ نقل الصور والملفات القديمة خارج جدول الرسائل (مرة واحدة، بعد نسخة احتياطية)
+
+```bash
+NEXT_PUBLIC_SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… node scripts/move-inline-media.mjs
+```
+
+يعدّ ويفحص فقط. أضف `--go` للنقل الفعلي؛ يكتب قائمة يمكن الرجوع بها عبر `--undo`، ويمكن إيقافه وتشغيله من جديد.
 
 ---
 

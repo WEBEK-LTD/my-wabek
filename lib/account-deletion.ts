@@ -2,14 +2,16 @@
 // /api/mobile/delete-account). The owner confirms with their password
 // (accounts created with Google / Apple / … without a password: the active
 // session is the proof); the account is suspended immediately, every session
-// is revoked, app push tokens are removed and the admins are told to complete
-// the deletion (subscription, data). Team members cannot delete the owner's
-// account.
+// is revoked, app push tokens are removed, campaigns stop and the admins are
+// told to complete the deletion (subscription, data). Team members cannot
+// delete the owner's account.
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { comparePassword, bumpTokenVersion, type JWTPayload } from './auth'
+import { comparePassword, hasPassword, bumpTokenVersion, type JWTPayload } from './auth'
 import { supabaseAdmin } from './supabase'
 import { hitRateLimit, logAction, getClientIp } from './middleware'
 import { sendAdminPush } from './mobile-push'
+import { insertCodedNotification } from './notification-codes'
+import { stopSuspendedAccount } from './account-state'
 
 export async function handleAccountDeletion(
   req: NextApiRequest,
@@ -43,7 +45,7 @@ export async function handleAccountDeletion(
     res.status(404).json({ error: 'Account not found', code: 'not_found' })
     return
   }
-  if (row.password_hash && !(await comparePassword(String(password ?? ''), row.password_hash))) {
+  if (hasPassword(row.password_hash) && !(await comparePassword(String(password ?? ''), row.password_hash))) {
     res.status(400).json({ error: 'Wrong password', code: 'wrong_password' })
     return
   }
@@ -59,21 +61,20 @@ export async function handleAccountDeletion(
     return
   }
   await bumpTokenVersion(user.userId)
-  const { error: tokErr } = await db.from('mobile_push_tokens').delete().eq('user_id', user.userId)
-  if (tokErr && !/mobile_push_tokens/.test(tokErr.message || '')) console.error('[delete-account] push tokens:', tokErr.message)
+  await stopSuspendedAccount(user.userId)
 
   const { data: admins } = await db.from('users').select('id').eq('role', 'admin').limit(20)
   if (admins?.length) {
     const where = source === 'web' ? 'the dashboard' : 'the mobile app'
-    const { error: nErr } = await db.from('notifications').insert(admins.map(a => ({
-      user_id: a.id,
+    await insertCodedNotification({
+      userId: admins.map(a => a.id as string),
       type: 'warning',
+      code: 'account_deletion',
+      params: { email: row.email },
       title: 'Account deletion requested',
       body: `${row.email} asked to delete their account from ${where}. Cancel billing and remove the data.`,
       link: `/admin/users?search=${encodeURIComponent(row.email)}`,
-      is_read: false,
-    })))
-    if (nErr) console.error('[delete-account] admin notification failed:', nErr.message)
+    })
   }
   await sendAdminPush('deletion_request', { email: row.email })
   await logAction({ userId: user.userId, action: 'account_deletion_requested', details: { source }, ipAddress: getClientIp(req) })

@@ -86,8 +86,9 @@ function Body() {
     setBusy(true)
     try {
       // The registration page's own endpoint is the one that claims the serial for the customer.
+      // The sign-in goes along: staff at a counter share one address and may register more per hour.
       const r = await api<{ product_name: string; expires_on: string; already?: boolean }>(`/api/public/warranty/${slug}`, {
-        method: 'POST', auth: false, body: { name: name.trim(), phone: phone.trim(), serial_number: info.serial, consent: true },
+        method: 'POST', body: { name: name.trim(), phone: phone.trim(), serial_number: info.serial, consent: true },
       })
       setDone({ product: r.product_name, until: r.expires_on })
       setInfo({ ...info, status: 'registered' })

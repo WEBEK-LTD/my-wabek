@@ -6,6 +6,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { memberCan, requireAuth, type JWTPayload, type MemberArea } from '@/lib/auth'
 import { getUserPlanOrThrow } from '@/lib/middleware'
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
+import type { MessageFilter } from '@/lib/governance/scope'
 import { AI_FEATURES, FEATURE_PLAN, monthStart, underLimit, type AiFeature, type ExtractMode } from './core'
 import { aiComplete, aiConfigured, AiUnavailable, type CompleteInput, type CompleteOutput } from './provider'
 
@@ -131,18 +132,34 @@ export async function consumeQuota(ownerId: string, f: AiFeature, limit: number,
   return data === true
 }
 
+/** Gives units back when no usable answer came (ai_release_quota, migration 424). */
+export async function releaseQuota(ownerId: string, f: AiFeature, amount = 1): Promise<void> {
+  const { error } = await supabaseAdmin().rpc('ai_release_quota', { p_user: ownerId, p_feature: f, p_amount: amount })
+  if (!error) return
+  if (isMissingDbObject(error)) warnMissingOnce('ai_release_quota()', error)
+  else console.error('[ai-crm] giving quota back failed:', (error as { message?: string }).message)
+}
+
 export async function addTokens(ownerId: string, f: AiFeature, out: Pick<CompleteOutput, 'inputTokens' | 'outputTokens'>): Promise<void> {
   const { error } = await supabaseAdmin().rpc('ai_add_tokens', { p_user: ownerId, p_feature: f, p_in: out.inputTokens | 0, p_out: out.outputTokens | 0 })
   if (error && !isMissingDbObject(error)) console.error('[ai-crm] token metering failed:', (error as { message?: string }).message)
 }
 
-/** One metered model call: quota first (refused → AiError quota_exceeded), tokens recorded after. */
+/**
+ * One metered model call: quota first (refused → AiError quota_exceeded, given
+ * back when the call fails), tokens recorded after.
+ */
 export async function meteredComplete(ownerId: string, f: AiFeature, access: Access, input: CompleteInput): Promise<CompleteOutput> {
   if (!(await aiConfigured())) throw new AiUnavailable()
   if (!(await consumeQuota(ownerId, f, access.limits[f]))) throw new AiError('quota_exceeded', 429, 'Monthly AI limit reached for this feature')
-  const out = await aiComplete(input)
-  await addTokens(ownerId, f, out)
-  return out
+  try {
+    const out = await aiComplete(input)
+    await addTokens(ownerId, f, out)
+    return out
+  } catch (e) {
+    await releaseQuota(ownerId, f)
+    throw e
+  }
 }
 
 export interface UsageRow { feature: AiFeature; used: number; limit: number; input_tokens: number; output_tokens: number }
@@ -207,12 +224,13 @@ export async function ownContact(db: DB, ownerId: string, id: string, select = '
   return data as Record<string, any> | null // eslint-disable-line @typescript-eslint/no-explicit-any
 }
 
-/** Recent messages of a contact (oldest first), optionally on one number. */
-export async function recentMessages(db: DB, ownerId: string, contactId: string, opts: { limit?: number; instanceId?: string | null; since?: string | null } = {}) {
+/** Recent messages of a contact (oldest first), optionally on one number or only the threads its reader may see. */
+export async function recentMessages(db: DB, ownerId: string, contactId: string, opts: { limit?: number; instanceId?: string | null; since?: string | null; threads?: MessageFilter | null } = {}) {
   let q = db.from('messages').select('id, direction, content, type, created_at, meta, instance_id')
     .eq('user_id', ownerId).eq('contact_id', contactId).order('created_at', { ascending: false }).limit(Math.min(opts.limit || 40, 200))
   if (opts.instanceId) q = q.eq('instance_id', opts.instanceId)
   if (opts.since) q = q.gte('created_at', opts.since)
+  if (opts.threads) q = opts.threads(q)
   const { data, error } = await q
   if (error) throw error
   return ((data || []) as { id: string; direction: string; content: string | null; type: string; created_at: string; meta: Record<string, unknown> | null; instance_id: string | null }[]).reverse()

@@ -2,7 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { bodyOf, govFail, requireGov } from '@/lib/governance/server'
 import { loadGov, saveGov, publicSettings } from '@/lib/governance/settings'
-import { ipAllowed, normalizeAllowlist } from '@/lib/governance/ip'
+import { MAX_ALLOWLIST_ENTRIES, ipAllowed, normalizeAllowlist } from '@/lib/governance/ip'
 import { requestIp } from '@/lib/governance/guard'
 import { auditChange } from '@/lib/governance/audit'
 
@@ -30,6 +30,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
       if (b.ip_allowlist !== undefined) {
         const n = normalizeAllowlist(b.ip_allowlist)
+        if (!n.ok && n.tooMany) return res.status(400).json({ error: `You can add up to ${MAX_ALLOWLIST_ENTRIES} addresses.`, code: 'too_many_ips', invalid: String(MAX_ALLOWLIST_ENTRIES) })
         if (!n.ok) return res.status(400).json({ error: `Invalid IP address or range: ${n.invalid}`, code: 'invalid_ip', invalid: n.invalid })
         patch.ip_allowlist = n.list
       }

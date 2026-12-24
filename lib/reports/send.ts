@@ -49,10 +49,10 @@ export async function sendWhatsApp(p: {
       ...(tpl ? {
         templateNameOverride: tpl.name as string,
         templateLanguage: tpl.lang || 'en',
-        // WhatsApp template parameters cannot contain new lines or tabs.
-        templateComponents: [{ type: 'body', parameters: tpl.params.map(v => ({ type: 'text', text: (v || '-').replace(/[\n\t]+/g, ' ').replace(/ {4,}/g, '   ').slice(0, 1000) })) }],
+        templateComponents: [{ type: 'body', parameters: tpl.params.map(text => ({ type: 'text', text })) }],
       } : {}),
     })
+    if (!tpl && r.error === 'outside_window') return { status: 'skipped', error: 'no_template' }
     if (r.error) return { status: 'failed', error: String(r.error).slice(0, 200) }
     if (!tpl && r.method === 'template') return { status: 'skipped', error: 'no_template' }
     return { status: 'sent' }
@@ -70,8 +70,8 @@ export async function sendBell(p: { personId: string; code: NotificationCode; pa
 
 export async function sendPush(p: { ownerId: string; personId: string; kind: 'morning_brief' | 'weekly_report'; vars: Record<string, string | number> }): Promise<ChannelResult> {
   try {
-    await sendMobilePush(p.ownerId, p.kind, p.vars, { screen: p.kind }, { onlyUserId: p.personId })
-    return { status: 'sent' }
+    const { devices, sent } = await sendMobilePush(p.ownerId, p.kind, p.vars, { screen: p.kind }, { onlyUserId: p.personId })
+    return sent ? { status: 'sent' } : devices ? { status: 'failed', error: 'push_failed' } : { status: 'skipped', error: 'no_device' }
   } catch (e) { return { status: 'failed', error: (e as Error).message?.slice(0, 200) } }
 }
 

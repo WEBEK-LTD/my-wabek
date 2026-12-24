@@ -2,7 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import {
-  buttonEdge, conditionEdge, evaluateCondition, firstEdge, flowTriggerKind, flowTriggerMatches, matchButton, nodeMessageText, renderFlowText,
+  BUTTONS_REPEATED, buttonsOutcome, conditionEdge, evaluateCondition, firstEdge, flowTriggerKind, flowTriggerMatches, nodeMessageText, renderFlowText,
 } from '@/lib/chatbot-engine'
 
 interface FlowNode {
@@ -64,7 +64,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const stateVars: Record<string, unknown> = {}
   if (rawState && typeof rawState === 'object' && rawState.variables && typeof rawState.variables === 'object') {
     for (const [k, v] of Object.entries(rawState.variables as Record<string, unknown>).slice(0, 50)) {
-      if (/^[\w.-]{1,60}$/.test(k) && (typeof v === 'string' || typeof v === 'number')) stateVars[k] = String(v).slice(0, 1000)
+      if (/^[\p{L}\p{M}\p{N}_. -]{1,60}$/u.test(k) && (typeof v === 'string' || typeof v === 'number')) stateVars[k] = String(v).slice(0, 1000)
     }
   }
   const variables: Record<string, unknown> = { name: 'Test User', phone: '+1234567890', ...stateVars }
@@ -79,7 +79,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (text.trim()) responses.push(renderFlowText(text, variables))
   }
   const reply = (state: { node_id: string } | null) => {
-    const response = responses.length ? responses.join('\n\n') : '(Flow triggered but produced no message — check that your nodes are connected and have text)'
+    // Tagging and assigning are results too: nothing is wrong with a step that ends there.
+    const acted = triggeredNodes.some(x => /^(Assign to|Tag): /.test(x))
+    const response = responses.length ? responses.join('\n\n') : acted ? '(No reply to this message; the steps below ran)' : '(Flow triggered but produced no message — check that your nodes are connected and have text)'
     return res.status(200).json({
       response,
       triggered_nodes: triggeredNodes,
@@ -100,14 +102,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       triggeredNodes.push(`Answer saved as {{${varName}}}`)
       current = byId(firstEdge(edges, paused.id)?.target)
     } else {
-      const buttons = (paused.data?.buttons as Array<{ id?: string; text: string }>) || []
-      const matched = matchButton(buttons, message)
+      const out = buttonsOutcome(edges, paused, message, variables)
+      const matched = 'matched' in out ? out.matched : undefined
       triggeredNodes.push(matched ? `Button: ${matched.text}` : 'Button: (no match)')
-      current = byId(buttonEdge(edges, paused.id, matched)?.target)
-      if (!current) {
-        // The engine re-sends the buttons and keeps waiting.
+      if ('repeat' in out) {
         say(paused)
+        variables[BUTTONS_REPEATED] = paused.id
         return reply({ node_id: paused.id })
+      }
+      delete variables[BUTTONS_REPEATED]
+      if ('go' in out) current = byId(out.go.target)
+      if (!current) {
+        triggeredNodes.push('End')
+        return res.status(200).json({ response: matched ? '(The flow stops here)' : '(The flow stops here and the team answers)', triggered_nodes: triggeredNodes, triggered: true, flow_name: flowName, state: null })
       }
     }
     if (!current) return reply(null)

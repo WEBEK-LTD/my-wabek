@@ -28,7 +28,7 @@ Each store connection can send these WhatsApp messages. Turn each one on or off 
 | Message | Sent when |
 |---|---|
 | Order received | A new order arrives |
-| Cash-on-delivery confirmation | A new unpaid cash-on-delivery order from Salla, Zid, Shopify or ikas is handed to the COD confirmation bot (**CRM → COD confirmation**) instead of "Order received". The customer confirms or cancels on WhatsApp, and the answer is sent back to the store. Turn this off per store in **Settings** |
+| Cash-on-delivery confirmation | A new unpaid cash-on-delivery order from Salla, Zid, Shopify or ikas is handed to the COD confirmation bot (**CRM → COD confirmation**) instead of "Order received". The customer confirms or cancels on WhatsApp, and the answer is sent back to the store. An order you cancel, mark as paid or ship in the store before the customer answers is not asked about again. Turn this off per store in **Settings** |
 | Order shipped | The order is marked shipped, with the tracking number and link |
 | Order delivered | The order is marked delivered |
 | Order cancelled | An existing order is cancelled |
@@ -36,7 +36,9 @@ Each store connection can send these WhatsApp messages. Turn each one on or off 
 
 Placeholders such as `{{customer_name}}`, `{{order_number}}`, `{{total}}`, `{{tracking_url}}` and `{{checkout_url}}` are filled in for each order. A line whose link or number is empty for an order is left out.
 
-After connecting, run **Initial import** on the **Overview** tab to bring in existing customers, orders and products. Imported orders never trigger WhatsApp messages. Customers with a phone number become WABEK contacts tagged with the store's name (you can turn this off in **Settings**).
+After connecting, run **Initial import** on the **Overview** tab to bring in existing customers, orders and products. Imported orders never trigger WhatsApp messages, and neither does an older order that WABEK sees for the first time because somebody edited it in the store: messages are sent for orders of the last two days and for changes to orders WABEK already has. Customers with a phone number become WABEK contacts tagged with the store's name (you can turn this off in **Settings**). The import saves its place all the time: if you leave the page, **Continue import** goes on from there. A list your keys may not read (for example products) is skipped, and the page says so.
+
+If your number is an official WhatsApp (Cloud API) number, WhatsApp only delivers these messages outside the 24-hour window as approved templates. Choose a template for each message at the bottom of the **WhatsApp messages** tab.
 
 ### Salla
 
@@ -94,14 +96,15 @@ WABEK checks open shipments about once an hour. Bosta also pushes delivery updat
 | Yurtiçi Kargo | Web-service username and password from your Yurtiçi Kargo account manager |
 | MNG Kargo | Client ID and client secret from the MNG Kargo API portal, plus your customer number and password |
 
-Set your sender name, phone and address under **Settings → Advanced** on the carrier connection.
+For Aramex and SMSA, set your sender name, phone and address under **Settings → Advanced** on the carrier connection. Bosta, Yurtiçi Kargo and MNG Kargo use the address in your account with them.
 
 ## Accounting and e-invoicing
 
 Accounting connections (Business plan) can:
 
 - **Sync customers**: customers are created or matched by phone number and email.
-- **Create invoices from orders**: automatically when an order is paid or confirmed, or when it is delivered (**Settings → Create invoices automatically**), or by hand from **Synced data → Orders → Invoice**.
+- **Create invoices from orders**: automatically when an order is paid or confirmed, or when it is delivered (**Settings → Create invoices automatically**), or by hand from **Synced data → Orders → Invoice**. Each order gets one invoice per accounting system. If the system cannot be reached or refuses WABEK's keys, WABEK tries again for three days.
+- **Keep the amounts equal**: the invoice asks for what the customer paid. Discounts are taken off the items, delivery and other charges get their own lines, and VAT is taken as included. If the accounting system still comes out at another total (for example because of its own tax setup), the difference is shown next to the invoice.
 - **Create invoices from won deals**: see [Won deals](#won-deals).
 - **Bring payment status back**: open invoices are checked about once an hour and shown as Unpaid, Partly paid, Paid or Void.
 
@@ -132,7 +135,7 @@ When the provider returns an e-invoice status (for example "reported" or "cleare
 
 Odoo and Zoho CRM connections (Business plan) offer:
 
-- **Two-way contact sync**: WABEK contacts are sent to the CRM, and CRM contacts are brought into WABEK, every 10 minutes (or **Sync contacts now**). Contacts are matched by phone number, then email.
+- **Two-way contact sync**: WABEK contacts are sent to the CRM, and CRM contacts are brought into WABEK, every 10 minutes (or **Sync contacts now**). Contacts are matched by phone number, then email. A name that is already in the CRM is never replaced by the one in WABEK; WABEK only fills in what is missing there.
 - **Won deals**: when a deal is won, WABEK can create a sale order (or, in Odoo, an invoice). Deals marked *Closed Won* in Zoho CRM are picked up too.
 
 | Provider | How to connect |
@@ -140,11 +143,11 @@ Odoo and Zoho CRM connections (Business plan) offer:
 | Odoo (Online, Odoo.sh or self-hosted on a public https address) | Your Odoo URL, database name, login email and an API key (**Preferences → Account security → New API key**) |
 | Zoho CRM | Choose your Zoho data centre, then **Continue to Zoho** and approve access |
 
-Zoho CRM can also be connected on the Starter plan for contact import only: see [Import contacts](#import-contacts).
+Zoho CRM can also be connected on the Starter plan for contact import only: see [Import contacts](#import-contacts). When your plan includes CRM connectors, click **Turn on sync** on that connection to start the two-way sync.
 
 ### Won deals
 
-Set **When a deal is won** on a CRM or accounting connection's **Settings** tab. When a deal is won in WABEK (or reported through the API, see [CRM connectors API](/docs/api/integrations)), WABEK creates one sale order or invoice per connection. A deal is never processed twice for the same connection.
+Set **When a deal is won** on a CRM or accounting connection's **Settings** tab. When a deal is won in WABEK (or reported through the API, see [CRM connectors API](/docs/api/integrations)), WABEK creates one sale order or invoice per connection. A deal is never processed twice for the same connection. An order or invoice needs a customer: a deal without a contact creates none, and the connection's **Activity** says so.
 
 ## Import contacts
 
@@ -156,17 +159,18 @@ Set **When a deal is won** on a CRM or accounting connection's **Settings** tab.
 
 The import runs in three steps:
 
-1. **Map columns**: choose what each column holds (phone, full name, first and last name, email, tags, company, or a custom field). Choose a country code for numbers written without one.
-2. **Check duplicates**: before anything is saved, WABEK shows how many rows are new contacts, already exist (same phone number), share an email with another contact, are repeated in the file, or are invalid.
-3. **Import**: choose what happens to contacts that already exist: *Fill in blanks* (default), *Overwrite*, or *Skip*.
+1. **Map columns**: choose what each column holds (phone, full name, first and last name, email, tags, company, or a custom field: an existing one or a new one). Check the country code for numbers written without one.
+2. **Check duplicates**: before anything is saved, WABEK shows how many rows are new contacts, already exist (same phone number), share an email with another contact, are repeated in the file, or are invalid. Numbers without a country code and numbers that Excel shortened (such as `9.66501E+11`) are invalid. A row whose email address is not valid is imported without it.
+3. **Import**: choose what happens to contacts that already exist: *Fill in blanks* (default), *Overwrite*, or *Skip*. The rows are sent in parts; if the connection drops, click **Continue import** and saved contacts are not added twice.
 
-New contacts count toward your plan's contact limit; rows over the limit are skipped and reported.
+New contacts count toward your plan's contact limit; rows over the limit are skipped and reported. The result lists every reason a row was left out, with the first rows it applies to.
 
 ## Troubleshooting
 
 | Symptom | What to check |
 |---|---|
-| The connection shows **Needs attention** | The provider rejected WABEK's keys (changed, revoked or expired). Disconnect and connect again |
+| The connection shows **Needs attention** | The provider rejected WABEK's keys (changed, revoked or expired). WABEK tries again every hour and still handles the orders the store sends. If the keys were changed, click **Connect again** on the **Overview** tab: settings, messages and synced data are kept |
+| **The provider refused part of the last sync** | The keys work but lack a permission (scope). Add it at the provider; the rest keeps working meanwhile |
 | No messages are sent for new orders | A WhatsApp number is connected; the message is turned on; the order has a phone number; for Trendyol, no messages are sent by design |
 | Webhooks do not arrive (Shopify, Zid, ikas) | Click **Register webhooks again** on the **Overview** tab |
 | An action fails with "This provider is not enabled on this WABEK server yet" | The provider's sign-in app is not configured for your WABEK server. Contact support |

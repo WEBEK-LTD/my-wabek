@@ -4,6 +4,7 @@ import { audienceFromQuery, memberRef, pageParams, pagination, stringList } from
 import { audienceComplete, cleanAudience } from '@/lib/email-marketing/core'
 import { LIFECYCLE_STAGES, RFM_BUCKETS, resolveAudience, suppress } from '@/lib/email-marketing/server'
 import { normEmail } from '@/lib/channels/email-transport'
+import { apiRecordAccess, ownAudience, recordVisible } from '@/lib/governance/scope'
 
 // Email marketing audience. A campaign's audience is the account's contacts with a
 // valid email who did not opt out, are not blocked and are not on the suppression
@@ -21,11 +22,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!g) return
   const { db, ownerId } = g
   try {
+    const access = await apiRecordAccess(g.auth)
     if (req.method === 'GET') {
       const spec = cleanAudience(audienceFromQuery(req.query), LIFECYCLE_STAGES, RFM_BUCKETS)
       if (!audienceComplete(spec)) return res.status(400).json({ error: 'Choose a segment, tags, stages or RFM buckets for this audience type', code: 'incomplete_audience' })
       const { page, limit } = pageParams(req.query)
-      const people = await resolveAudience(db, ownerId, spec)
+      const people = await resolveAudience(db, ownerId, ownAudience(access, spec))
       return res.status(200).json({
         audience: spec,
         members: people.slice((page - 1) * limit, page * limit),
@@ -38,7 +40,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!ref) return res.status(400).json({ error: 'contact_id, email or phone required', code: 'invalid_target' })
     if ('email' in ref && !normEmail(ref.email)) return res.status(400).json({ error: 'Invalid email', code: 'invalid_email' })
     const tags = stringList(src.tags, 20)
-    const contact = await findMemberContact(db, ownerId, ref)
+    const found = await findMemberContact(db, ownerId, ref)
+    const contact = found && await recordVisible(access, 'contact', found.id) ? found : null
 
     if (req.method === 'DELETE') {
       if (tags.length) {

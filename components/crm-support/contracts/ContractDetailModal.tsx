@@ -104,6 +104,8 @@ export default function ContractDetailModal({ id, canEdit, onClose, onChanged, o
                   {c.status === 'signed'
                     ? <><Info label={t('d_signed_at')} value={fmtDateTime(c.signed_at)} /><Info label={t('d_method')} value={c.signature_method === 'type' ? t('d_method_type') : t('d_method_draw')} /></>
                     : c.expires_at ? <Info label={t('d_expires')} value={fmtDateTime(c.expires_at)} /> : null}
+                  {c.status === 'draft' && <Info label={t('nc_expires')} value={t('nc_days', { n: String(c.send_days || 14) })} />}
+                  {c.status === 'draft' && c.send_message && <div className="col-span-2 min-w-0"><p className="text-[11px] text-muted">{t('d_message')}</p><p className="whitespace-pre-wrap break-words text-sm text-ink" dir="auto">{c.send_message}</p></div>}
                   {c.declined_reason && <div className="col-span-2"><Info label={t('d_declined_reason')} value={c.declined_reason} /></div>}
                 </div>
                 <div>

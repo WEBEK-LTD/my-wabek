@@ -6,7 +6,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { accountPeople, dbFail, isUuid, requireCrm, str } from '@/lib/crm-support/server'
 import { TICKET_SELECT, parsePriority, parseStatus, updateTicket, type UpdateTicketInput } from '@/lib/crm-support/tickets'
 import { outOfScope } from '@/lib/governance/scope'
-import { auditChange, governDelete, snapshotRecord } from '@/lib/governance/audit'
+import { auditChange, deleteFailed, governDelete, snapshotRecord } from '@/lib/governance/audit'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const caller = await requireCrm(req, res, 'allow_helpdesk')
@@ -53,7 +53,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (req.method === 'DELETE') {
-    await governDelete(req, caller.user, 'ticket', id) // recycle bin + audit (governance)
+    if (!(await governDelete(req, caller.user, 'ticket', id))) return deleteFailed(res) // recycle bin + audit (governance)
     const { data, error } = await db.from('helpdesk_tickets').delete().eq('id', id).eq('user_id', ownerId).select('id')
     if (error) return dbFail(res, 'tickets.delete', error)
     if (!data?.length) return res.status(404).json({ error: 'Ticket not found' })

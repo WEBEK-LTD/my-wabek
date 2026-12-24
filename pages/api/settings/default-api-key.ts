@@ -5,6 +5,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { hashApiKey } from '@/lib/api-key-auth'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { logAction, getClientIp } from '@/lib/middleware'
+import { audit } from '@/lib/governance/audit'
 
 // The account's default API key (users.api_key) — the ACCOUNT OWNER only: it
 // is a full-access key (it can even link a Wix store), it cannot be scoped,
@@ -35,7 +36,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   res.setHeader('Cache-Control', 'no-store')
 
   if (req.method === 'GET') {
-    const { data } = await db.from('users').select('api_key').eq('id', user.userId).maybeSingle()
+    const { data, error } = await db.from('users').select('api_key').eq('id', user.userId).maybeSingle()
+    if (error) return res.status(500).json({ error: 'Could not load the key' })
     const stored = String(data?.api_key || '')
     const disabled = stored.startsWith('wbk_disabled:')
     const hashed = !disabled && stored.includes(':')
@@ -60,6 +62,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return res.status(500).json({ error: 'Could not disable the key' })
       }
       await logAction({ userId: user.actualUserId || user.userId, action: 'default_api_key_disabled', resource: 'user', resourceId: user.userId, ipAddress: getClientIp(req) })
+      await audit(req, user, { action: 'disable', entity_type: 'api_key', summary: 'default key' })
       return res.status(200).json({ success: true, disabled: true })
     }
 
@@ -80,6 +83,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(500).json({ error: 'Could not rotate the key' })
     }
     await logAction({ userId: user.actualUserId || user.userId, action: 'default_api_key_rotated', resource: 'user', resourceId: user.userId, ipAddress: getClientIp(req) })
+    await audit(req, user, { action: 'create', entity_type: 'api_key', summary: 'default key' })
     return res.status(200).json({ api_key: key, prefix, hashed })
   }
 

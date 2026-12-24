@@ -3,14 +3,19 @@
 // member's section levels from /api/auth/me. Screens and hub cards use `can()` to
 // hide what the plan or the member's role doesn't include; the server still
 // enforces everything (lib/gate.ts handles a 403 that slips through).
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { AppState } from 'react-native'
 import { api } from './api'
-import { useAuth } from './auth'
+import { FEATURES_FILE, useAuth } from './auth'
+import { readJson, writeJson } from './disk'
+import { storeKey } from './field/queue'
+import { useWhileFailing } from './useWhileFailing'
 
 export type Level = 'none' | 'view' | 'edit'
 type Features = Record<string, unknown>
 
 interface FeaturesValue {
+  /** The plan is known: the server's answer, or the last one kept on this phone. Until then nothing is shown as locked. */
   ready: boolean
   features: Features
   /** true when the plan has a feature flag (allow_*) — any of them when given a list. */
@@ -30,22 +35,43 @@ export function FeaturesProvider({ children }: { children: React.ReactNode }) {
   const { status, me } = useAuth()
   const [features, setFeatures] = useState<Features>({})
   const [ready, setReady] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const key = storeKey(me)
+  const keyRef = useRef(key)
+  keyRef.current = key
 
-  const refresh = useCallback(async () => {
-    try {
-      const r = await api<{ features?: Features }>('/api/billing/plan-features')
-      setFeatures(r.features || {})
-    } catch {
-      /* offline / transient: keep what we had; the server still gates every call */
-    } finally {
-      setReady(true)
-    }
+  const load = useCallback(async () => {
+    const mine = keyRef.current
+    const r = await api<{ features?: Features }>('/api/billing/plan-features')
+    if (!r.features) throw new Error('no features')
+    if (keyRef.current !== mine) return
+    setFeatures(r.features)
+    setReady(true)
+    setFailed(false)
+    if (mine) writeJson(FEATURES_FILE, { key: mine, features: r.features })
   }, [])
+  /** Offline or a passing error: what is known stays, and it is asked again until it works. */
+  const refresh = useCallback(() => load().catch(() => setFailed(true)), [load])
+  useWhileFailing(status === 'signedIn' && failed, load)
+
+  // Another person or account: its own last known plan, never the one before.
+  useEffect(() => {
+    const kept = key ? readJson<{ key: string; features: Features } | null>(FEATURES_FILE, null) : null
+    const known = kept && kept.key === key ? kept.features : null
+    setFeatures(known || {})
+    setReady(!!known)
+  }, [key])
 
   useEffect(() => {
     if (status === 'signedIn') void refresh()
-    if (status === 'signedOut') { setFeatures({}); setReady(false) }
-  }, [status, me?.plan_id, refresh])
+    if (status === 'signedOut') setFailed(false)
+  }, [status, key, me?.plan_id, refresh])
+
+  useEffect(() => {
+    if (status !== 'signedIn') return
+    const sub = AppState.addEventListener('change', s => { if (s === 'active') void refresh() })
+    return () => sub.remove()
+  }, [status, refresh])
 
   const value = useMemo<FeaturesValue>(() => {
     const m = me as unknown as { sub_account_of?: string | null; member_role?: string | null; member_permissions?: Record<string, Level> | null } | null

@@ -1,16 +1,17 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { ActivityIndicator, FlatList, RefreshControl, Share, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useI18n } from '@/i18n'
 import { useGT } from '@/i18n/growth'
 import { api } from '@/lib/api'
-import { useApi } from '@/lib/useApi'
+import { useApi, useErrorText } from '@/lib/useApi'
 import { C } from '@/lib/theme'
 import { submissionsCsv } from '@/lib/growth/core'
 import type { LeadSubmission } from '@/lib/growth/types'
-import { Btn, Empty, IconBtn, Loader, Screen, T, TopBar } from '@/components/ui'
+import { Btn, Empty, IconBtn, Loader, Screen, T, TopBar, useToast } from '@/components/ui'
 import { GateView } from '@/components/CrmKit'
 import { Guard } from '@/components/GrowthKit'
+import { useMorePages } from '@/lib/paged'
 
 interface Answer { submissions: LeadSubmission[]; next_before: string | null }
 
@@ -29,32 +30,38 @@ function Body({ title }: { title: string }) {
   const { fmtDate, fmtTime } = useI18n()
   const gt = useGT()
   const d = useApi<Answer>(id ? `/api/lead-capture/forms/${id}/submissions` : null, { query: { limit: 50 } })
-  const [more, setMore] = React.useState<LeadSubmission[]>([])
-  const [next, setNext] = React.useState<string | null | undefined>(undefined)
-  const [loadingMore, setLoadingMore] = React.useState(false)
-  React.useEffect(() => { setMore([]); setNext(undefined) }, [d.data])
-  const cursor = next === undefined ? d.data?.next_before : next
-  const rows = [...(d.data?.submissions || []), ...more]
-
-  const loadMore = async () => {
-    if (!cursor || loadingMore) return
-    setLoadingMore(true)
+  const list = useMorePages<Answer>(String(id), d.data, last => (last.next_before ? api<Answer>(`/api/lead-capture/forms/${id}/submissions`, { query: { limit: 50, before: last.next_before } }) : null))
+  const rows = list.all.flatMap(p => p.submissions)
+  const cursor = list.all[list.all.length - 1]?.next_before
+  const loadingMore = list.loading
+  const { loadMore } = list
+  const toast = useToast()
+  const errText = useErrorText()
+  const [collecting, setCollecting] = useState(false)
+  // The file holds every submission, not only the ones scrolled to.
+  const shareCsv = async () => {
+    if (collecting) return
+    setCollecting(true)
     try {
-      const r = await api<Answer>(`/api/lead-capture/forms/${id}/submissions`, { query: { limit: 50, before: cursor } })
-      setMore(m => [...m, ...r.submissions]); setNext(r.next_before)
-    } catch { /* next scroll retries */ } finally { setLoadingMore(false) }
+      const all = [...rows]
+      for (let before = cursor; before;) {
+        const p = await api<Answer>(`/api/lead-capture/forms/${id}/submissions`, { query: { limit: 100, before } })
+        all.push(...p.submissions)
+        before = p.next_before !== before ? p.next_before : null
+      }
+      await Share.share({ title: `${title}.csv`, message: submissionsCsv(all) }).catch(() => undefined)
+    } catch (e) { toast(errText(e), 'error') } finally { setCollecting(false) }
   }
-  const shareCsv = () => void Share.share({ title: `${title}.csv`, message: submissionsCsv(rows) }).catch(() => undefined)
 
   if (d.error && !d.data) return <><TopBar title={title} /><GateView error={d.error} area={gt('gr_leads')} onRetry={d.reload} /></>
   return (
     <View style={{ flex: 1 }}>
-      <TopBar title={title} subtitle={gt('gr_ld_submissions')} right={rows.length ? <IconBtn name="download" label={gt('gr_ld_share_csv')} size={40} onPress={shareCsv} /> : undefined} />
+      <TopBar title={title} subtitle={gt('gr_ld_submissions')} right={collecting ? <ActivityIndicator color={C.teal} /> : rows.length ? <IconBtn name="download" label={gt('gr_ld_share_csv')} size={40} onPress={() => void shareCsv()} /> : undefined} />
       <FlatList
         data={rows}
         keyExtractor={s => s.id}
         contentContainerStyle={{ paddingBottom: 40, flexGrow: 1 }}
-        refreshControl={<RefreshControl refreshing={d.refreshing} onRefresh={d.refresh} tintColor={C.teal} />}
+        refreshControl={<RefreshControl refreshing={d.refreshing} onRefresh={() => { list.reset(); void d.refresh() }} tintColor={C.teal} />}
         onEndReachedThreshold={0.4}
         onEndReached={() => void loadMore()}
         ListHeaderComponent={d.loading && !d.data ? <Loader /> : undefined}

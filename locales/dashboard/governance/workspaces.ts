@@ -3,6 +3,8 @@ import { defineMessages } from '@/lib/i18n-local'
 
 export default defineMessages({
   en: {
+    member_title: 'This page is for the account owner',
+    member_desc: 'Only the owner of an account can manage client workspaces or accept an invitation from an agency. Sign in with the owner’s account.',
     page_title: 'Workspaces', title: 'Workspaces & agency',
     description: 'Manage your clients’ WABEK accounts from one login. Each workspace keeps its own data, numbers and billing; clients choose what you may do and can remove access at any time.',
     clients_title: 'Client workspaces', clients_desc: 'Accounts that gave you access. Open one to work in it; every visit is recorded in both audit trails.',
@@ -11,6 +13,8 @@ export default defineMessages({
     clients_empty_title: 'No client workspaces yet', clients_empty_desc: 'Invite a client by email. Once they accept, you can switch into their workspace from the top bar.',
     pending_title: 'Invitations sent', pending_empty: 'No pending invitations', expires: 'Expires {when}', withdraw: 'Withdraw',
     locked_title: 'Agency mode is on the Business plan', locked_desc: 'Upgrade to manage client workspaces from one login.', upgrade: 'See plans',
+    expired: 'Expired. Send a new invitation.',
+    a_declined: 'Invitation declined',
     limit: '{used} of {max} workspaces',
     agencies_title: 'Agencies with access to your workspace', agencies_desc: 'They work in your account like a team member with the access you chose.',
     agencies_empty: 'No agency has access to your workspace.', access_level: 'Access',
@@ -27,6 +31,8 @@ export default defineMessages({
     sw_label: 'Workspace', sw_own: 'Your workspace', sw_clients: 'Client workspaces', sw_manage: 'Manage workspaces', sw_in_client: 'Client workspace', sw_back: 'Back to your workspace', sw_switching: 'Switching…',
   },
   ar: {
+    member_title: 'هذه الصفحة لمالك الحساب',
+    member_desc: 'مالك الحساب وحده يدير مساحات عمل العملاء ويقبل دعوات الوكالات. سجّل الدخول بحساب المالك.',
     page_title: 'مساحات العمل', title: 'مساحات العمل والوكالة',
     description: 'أدِر حسابات WABEK لعملائك من تسجيل دخول واحد. لكل مساحة بياناتها وأرقامها وفوترتها؛ يحدد العملاء ما يمكنك فعله ويمكنهم إلغاء الوصول في أي وقت.',
     clients_title: 'مساحات العملاء', clients_desc: 'الحسابات التي منحتك الوصول. افتح أيًّا منها للعمل فيه؛ تُسجَّل كل زيارة في سجلي التدقيق.',
@@ -35,6 +41,8 @@ export default defineMessages({
     clients_empty_title: 'لا توجد مساحات عملاء بعد', clients_empty_desc: 'ادعُ عميلًا عبر البريد. بعد قبوله يمكنك الانتقال إلى مساحته من الشريط العلوي.',
     pending_title: 'الدعوات المرسلة', pending_empty: 'لا توجد دعوات معلّقة', expires: 'تنتهي {when}', withdraw: 'سحب',
     locked_title: 'وضع الوكالة متاح في باقة الأعمال', locked_desc: 'رقِّ باقتك لإدارة مساحات العملاء من تسجيل دخول واحد.', upgrade: 'عرض الباقات',
+    expired: 'انتهت الصلاحية. أرسل دعوة جديدة.',
+    a_declined: 'تم رفض الدعوة',
     limit: '{used} من {max} مساحات',
     agencies_title: 'وكالات لديها وصول إلى مساحتك', agencies_desc: 'تعمل في حسابك كعضو في الفريق بالصلاحية التي اخترتها.',
     agencies_empty: 'لا توجد وكالة لديها وصول إلى مساحتك.', access_level: 'الصلاحية',
@@ -51,6 +59,8 @@ export default defineMessages({
     sw_label: 'مساحة العمل', sw_own: 'مساحتك', sw_clients: 'مساحات العملاء', sw_manage: 'إدارة المساحات', sw_in_client: 'مساحة عميل', sw_back: 'العودة إلى مساحتك', sw_switching: 'جارٍ التبديل…',
   },
   fr: {
+    member_title: 'Cette page est réservée au propriétaire du compte',
+    member_desc: 'Seul le propriétaire d’un compte peut gérer les espaces clients ou accepter l’invitation d’une agence. Connectez-vous avec son compte.',
     page_title: 'Espaces de travail', title: 'Espaces de travail et agence',
     description: 'Gérez les comptes WABEK de vos clients avec une seule connexion. Chaque espace garde ses données, numéros et facturation ; le client choisit vos droits et peut les retirer à tout moment.',
     clients_title: 'Espaces clients', clients_desc: 'Comptes qui vous ont donné accès. Ouvrez-en un pour y travailler ; chaque visite figure dans les deux journaux d’audit.',
@@ -59,6 +69,8 @@ export default defineMessages({
     clients_empty_title: 'Aucun espace client', clients_empty_desc: 'Invitez un client par e-mail. Une fois accepté, passez dans son espace depuis la barre du haut.',
     pending_title: 'Invitations envoyées', pending_empty: 'Aucune invitation en attente', expires: 'Expire {when}', withdraw: 'Retirer',
     locked_title: 'Le mode agence est inclus dans l’offre Business', locked_desc: 'Passez à Business pour gérer les espaces clients avec une seule connexion.', upgrade: 'Voir les offres',
+    expired: 'Expirée. Envoyez une nouvelle invitation.',
+    a_declined: 'Invitation refusée',
     limit: '{used} sur {max} espaces',
     agencies_title: 'Agences ayant accès à votre espace', agencies_desc: 'Elles travaillent dans votre compte comme un membre, avec les droits choisis.',
     agencies_empty: 'Aucune agence n’a accès à votre espace.', access_level: 'Accès',
@@ -75,6 +87,8 @@ export default defineMessages({
     sw_label: 'Espace', sw_own: 'Votre espace', sw_clients: 'Espaces clients', sw_manage: 'Gérer les espaces', sw_in_client: 'Espace client', sw_back: 'Revenir à votre espace', sw_switching: 'Changement…',
   },
   tr: {
+    member_title: 'Bu sayfa hesap sahibi içindir',
+    member_desc: 'Müşteri çalışma alanlarını yalnızca hesap sahibi yönetebilir ve ajans davetini kabul edebilir. Hesap sahibinin hesabıyla giriş yapın.',
     page_title: 'Çalışma alanları', title: 'Çalışma alanları ve ajans',
     description: 'Müşterilerinizin WABEK hesaplarını tek girişle yönetin. Her alanın kendi verisi, numaraları ve faturası vardır; müşteriler yetkinizi seçer ve istediği zaman kaldırabilir.',
     clients_title: 'Müşteri çalışma alanları', clients_desc: 'Size erişim veren hesaplar. Çalışmak için birini açın; her ziyaret iki denetim kaydına da yazılır.',
@@ -83,6 +97,8 @@ export default defineMessages({
     clients_empty_title: 'Henüz müşteri alanı yok', clients_empty_desc: 'Bir müşteriyi e-postayla davet edin. Kabul ettiğinde üst çubuktan alanına geçebilirsiniz.',
     pending_title: 'Gönderilen davetler', pending_empty: 'Bekleyen davet yok', expires: '{when} sona erer', withdraw: 'Geri çek',
     locked_title: 'Ajans modu Business paketinde', locked_desc: 'Müşteri alanlarını tek girişle yönetmek için yükseltin.', upgrade: 'Paketleri gör',
+    expired: 'Süresi doldu. Yeni bir davet gönderin.',
+    a_declined: 'Davet reddedildi',
     limit: '{used} / {max} alan',
     agencies_title: 'Alanınıza erişimi olan ajanslar', agencies_desc: 'Hesabınızda seçtiğiniz yetkiyle bir ekip üyesi gibi çalışırlar.',
     agencies_empty: 'Alanınıza erişimi olan ajans yok.', access_level: 'Erişim',

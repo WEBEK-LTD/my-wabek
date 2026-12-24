@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import { useRouter } from 'next/router'
 import AdminLayout from '@/components/layout/AdminLayout'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
@@ -15,6 +16,7 @@ import { useApiError, useAdminT } from '@/components/admin/i18n'
 import { ErrorState, Pagination } from '@/components/admin/shared'
 import { UserDrawer } from '@/components/admin/users/UserDrawer'
 import type { AdminPlanRef, AdminUser, UserUpdateBody } from '@/components/admin/users/types'
+import { useUserNoteText } from '@/components/admin/users/notes'
 import messages from '@/locales/admin/users'
 import impMessages from '@/locales/admin/impersonation'
 import { ImpersonateDialog, impersonateBlockReason, type ImpersonateTarget } from '@/components/admin/impersonation/ImpersonateDialog'
@@ -30,6 +32,8 @@ function useDebounced<T>(value: T, delay = 400) {
 export default function AdminUsersPage() {
   const { t, fmtDate, fmtNumber, tn } = useAdminT(messages)
   const apiError = useApiError()
+  const noteText = useUserNoteText()
+  const router = useRouter()
   const qc = useQueryClient()
   const me = useAuthStore(s => s.user)
   const [rawSearch, setRawSearch] = useState('')
@@ -44,6 +48,11 @@ export default function AdminUsersPage() {
   const [impTarget, setImpTarget] = useState<ImpersonateTarget | null>(null)
   const { t: ti } = useAdminT(impMessages)
 
+  // Links in notices open the page with the person searched for (lib/account-deletion.ts).
+  useEffect(() => {
+    const v = router.query.search
+    if (router.isReady && typeof v === 'string') setRawSearch(v)
+  }, [router.isReady, router.query.search])
   useEffect(() => { setPage(1) }, [search, planF, statusF, roleF])
   const filtering = planF !== 'all' || statusF !== 'all' || roleF !== 'all'
   const limit = PAGE
@@ -74,12 +83,7 @@ export default function AdminUsersPage() {
         qc.invalidateQueries('admin-users')
         qc.invalidateQueries(['admin-user-detail', vars.id])
         toast.success(vars.label)
-        const NOTE_TEXT: Record<string, string> = {
-          apple_expiry_unchanged: t('noteAppleExpiryUnchanged'),
-          stripe_subscription_cancelled: t('noteStripeSubscriptionCancelled'),
-          stripe_expiry_unchanged: t('noteStripeExpiryUnchanged'),
-        }
-        for (const n of res?.notes || []) toast(NOTE_TEXT[n] || n)
+        for (const n of res?.notes || []) toast(noteText(n))
         if (res?.user && selected?.id === vars.id) {
           const merged = { ...selected, ...res.user } as AdminUser
           merged.plans = merged.plan_id ? (plans.find(p => p.id === merged.plan_id) || selected.plans || null) : null
@@ -108,7 +112,7 @@ export default function AdminUsersPage() {
         <div className="flex min-w-0 items-center gap-3">
           <Avatar name={u.name || u.email} size="sm" />
           <div className="min-w-0">
-            <p className="max-w-[220px] truncate font-medium text-ink">{u.name || '—'}</p>
+            <p className="max-w-[220px] truncate font-medium text-ink" dir="auto">{u.name || '—'}</p>
             <p dir="ltr" className="max-w-[220px] truncate text-start text-xs text-muted">{u.email}</p>
           </div>
         </div>
@@ -121,7 +125,7 @@ export default function AdminUsersPage() {
       cell: u => <Badge tone={u.role === 'admin' ? 'violet' : 'neutral'} icon={u.role === 'admin' ? ShieldCheckIcon : undefined}>{u.role === 'admin' ? t('admin') : t('user2')}</Badge>,
     },
     { key: 'status', header: t('status'), cell: u => <StatusPill status={u.is_active !== false ? 'active' : 'blocked'}>{u.is_active !== false ? t('active') : t('suspended')}</StatusPill> },
-    { key: 'joined', header: t('joined'), hideBelow: 'lg', cell: u => <span className="tabular text-xs text-muted">{fmtDate(u.created_at)}</span> },
+    { key: 'joined', header: t('joined'), hideBelow: 'lg', cell: u => <span className="tabular whitespace-nowrap text-xs text-muted">{fmtDate(u.created_at)}</span> },
     {
       key: 'actions', header: <span className="sr-only">{t('actions')}</span>, align: 'end',
       cell: u => (

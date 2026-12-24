@@ -27,7 +27,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(200).json({
       brand: await publicBrand(row.user_id, settings),
       language: row.language, name: row.name, rating: row.rating, feedback_sent: !!row.feedback,
-      google_url: row.rating && reviewRoute(row.rating, settings.reviews.threshold) === 'google' ? settings.reviews.google_review_url : null,
+      // Everybody who rated may go to Google; the route only decides what the page asks first.
+      route: row.rating ? reviewRoute(row.rating, settings.reviews.threshold) : null,
+      google_url: row.rating ? settings.reviews.google_review_url || null : null,
     })
   }
   const body = (req.body || {}) as Record<string, unknown>

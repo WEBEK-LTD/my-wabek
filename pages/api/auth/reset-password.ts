@@ -4,6 +4,7 @@ import { hashPassword, bumpTokenVersion } from '@/lib/auth'
 import { authRateLimitAsync } from '@/lib/middleware'
 import { passwordTokenExpired, passwordTokenPurpose } from '@/lib/auth-flows'
 import crypto from 'crypto'
+import { newPasswordProblem } from '@/lib/password-rule'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
@@ -13,8 +14,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (typeof token !== 'string' || typeof password !== 'string' || !token || !password) {
     return res.status(400).json({ error: 'Token and password required' })
   }
-  if (password.length < 8) return res.status(400).json({ error: 'Password too short' })
-  if (password.length > 256) return res.status(400).json({ error: 'Password too long' })
+  // Before the link is used up: it still works for a better password.
+  const problem = await newPasswordProblem(password)
+  if (problem) return res.status(400).json(problem)
 
   try {
     const db = supabaseAdmin()

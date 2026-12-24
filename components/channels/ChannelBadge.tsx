@@ -53,7 +53,8 @@ export function ChannelBadge({ channel, account, size = 'sm', className }: { cha
     <span className={cn('inline-flex max-w-full items-center gap-1 truncate rounded-full font-medium',
       size === 'xs' ? 'px-2 py-0.5 text-[10.5px]' : 'px-2.5 py-1 text-xs', CHANNEL_TINT[channel], className)}>
       <Icon className={size === 'xs' ? 'h-3 w-3 shrink-0' : 'h-3.5 w-3.5 shrink-0'} aria-hidden="true" />
-      <span className="truncate">{t(channelLabelKey(channel))}{account ? <span className="opacity-80"> · <bdi>{account}</bdi></span> : null}</span>
+      <span className="shrink-0 truncate">{t(channelLabelKey(channel))}{account ? <span className="opacity-80"> ·</span> : null}</span>
+      {account ? <span className="min-w-0 truncate opacity-80" dir="auto">{account}</span> : null}
     </span>
   )
 }

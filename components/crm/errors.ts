@@ -17,6 +17,7 @@ export function useCrmErrorText() {
       case 'crm_disabled': return t('err_crm_disabled')
       case 'stage_limit': return t('err_stage_limit', { n: typeof d.max === 'number' ? d.max : 20 })
       case 'last_stage': return t('err_last_pipeline')
+      case 'hidden_deals': return t('err_hidden_deals', { n: typeof d.hidden === 'number' ? fmtNumber(d.hidden) : '' })
       case 'unavailable': return t('err_unavailable')
       case 'member_forbidden': return t('err_forbidden')
       case 'invalid': return t('err_invalid')

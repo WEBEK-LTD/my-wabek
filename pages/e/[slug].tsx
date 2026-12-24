@@ -3,7 +3,7 @@ import { useRouter } from 'next/router'
 import axios from 'axios'
 import { CalendarDaysIcon, MapPinIcon, TicketIcon, UsersIcon, InformationCircleIcon } from '@heroicons/react/24/outline'
 import { Card, Field, Input } from '@/components/ui'
-import { AccentButton, PublicLoading, PublicNotice, PublicShell, RetryButton, httpStatus, usePublicError, usePublicFormat } from '@/components/appointments/PublicShell'
+import { AccentButton, AccentLink, PublicLoading, PublicNotice, PublicShell, RetryButton, httpStatus, isPhoneError, ownTicket, usePublicError, usePublicFormat } from '@/components/appointments/PublicShell'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/appointments'
 
@@ -25,6 +25,9 @@ export default function EventPage() {
   const [form, setForm] = useState({ name: '', phone: '', email: '', website: '' })
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [phoneError, setPhoneError] = useState(false)
+  const [already, setAlready] = useState<{ sent: boolean } | null>(null)
+  const [mine, setMine] = useState<{ code: string; name: string } | null>(null)
   const url = `/api/public/events/${encodeURIComponent(slug)}`
   const f = usePublicFormat(data?.business.timezone)
 
@@ -34,16 +37,28 @@ export default function EventPage() {
     axios.get(url).then(r => { setData(r.data); setState('ready') }).catch(e => setState(httpStatus(e) === 404 ? 'not_found' : 'error'))
   }, [slug, url])
   useEffect(() => { load() }, [load])
+  // Registered from this device before: offer the ticket.
+  useEffect(() => {
+    const code = slug ? ownTicket.get(`event:${slug}`) : null
+    if (!code) return
+    axios.get(`/api/public/events/ticket/${encodeURIComponent(code)}`)
+      .then(r => { if (r.data.ticket.status === 'cancelled') ownTicket.forget(`event:${slug}`); else setMine({ code: r.data.ticket.code, name: r.data.ticket.name }) })
+      .catch(e => { if (httpStatus(e) === 404) ownTicket.forget(`event:${slug}`) })
+  }, [slug])
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    setSending(true); setError(null)
+    setSending(true); setError(null); setPhoneError(false); setAlready(null)
     try {
       const r = await axios.post(url, { name: form.name, phone: form.phone, email: form.email || undefined, website: form.website })
+      if (r.data.already) { setAlready({ sent: !!r.data.sent }); setSending(false); return }
+      ownTicket.set(`event:${slug}`, r.data.code)
       if (r.data.pay_url) window.location.href = r.data.pay_url
       else router.push(`/e/t/${r.data.code}?new=1`)
     } catch (err) {
-      setError(errText(err)); setSending(false)
+      if (isPhoneError(err)) setPhoneError(true)
+      else setError(errText(err))
+      setSending(false)
       if (httpStatus(err) === 409) load()
     }
   }
@@ -77,7 +92,7 @@ export default function EventPage() {
               {ev.venue && (
                 <div className="flex items-start gap-3">
                   <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface text-[var(--accent)] shadow-card"><MapPinIcon className="h-5 w-5" aria-hidden="true" /></span>
-                  <div><dt className="text-xs text-muted">{t('ev_where')}</dt><dd className="font-medium text-ink">{ev.venue}</dd></div>
+                  <div><dt className="text-xs text-muted">{t('ev_where')}</dt><dd className="font-medium text-ink"><bdi>{ev.venue}</bdi></dd></div>
                 </div>
               )}
             </dl>
@@ -99,17 +114,24 @@ export default function EventPage() {
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-surface-3 px-3 py-1 text-xs font-medium text-ink"><UsersIcon className="h-4 w-4" aria-hidden="true" />{t('ev_seats_left', { n: f.number(ev.seats_left) })}</span>
                 )}
               </div>
+              {mine && (
+                <div className="mb-5 flex flex-col gap-3 rounded-2xl bg-surface-2 p-4">
+                  <p className="text-sm font-medium text-ink">{t('ev_yours', { name: mine.name })}</p>
+                  <AccentLink href={`/e/t/${mine.code}`} className="h-10 px-5 text-sm">{t('ev_open_yours')}</AccentLink>
+                </div>
+              )}
               {blocked ? (
                 <p className="flex items-start gap-2 rounded-xl bg-surface-2 px-4 py-3 text-sm text-body"><InformationCircleIcon className="h-5 w-5 shrink-0 text-muted" aria-hidden="true" />{blocked}</p>
               ) : (
                 <form onSubmit={submit} className="flex flex-col gap-4">
                   <h2 className="text-base font-semibold text-ink">{t('ev_register_title')}</h2>
                   <Field label={t('name')} required><Input value={form.name} onChange={e => setForm(v => ({ ...v, name: e.target.value }))} autoComplete="name" maxLength={120} required /></Field>
-                  <Field label={t('phone')} hint={t('ev_ticket_note')} required>
+                  <Field label={t('phone')} hint={t('ev_ticket_note')} error={phoneError ? t('err_invalid_phone') : undefined} required>
                     <Input type="tel" dir="ltr" inputMode="tel" value={form.phone} onChange={e => setForm(v => ({ ...v, phone: e.target.value }))} autoComplete="tel" placeholder="+" required />
                   </Field>
                   <Field label={`${t('email')} (${t('optional')})`}><Input type="email" dir="ltr" value={form.email} onChange={e => setForm(v => ({ ...v, email: e.target.value }))} autoComplete="email" maxLength={200} /></Field>
                   <input type="text" name="website" tabIndex={-1} autoComplete="off" value={form.website} onChange={e => setForm(v => ({ ...v, website: e.target.value }))} className="hidden" aria-hidden="true" />
+                  {already && <p role="status" className="rounded-xl bg-surface-2 px-4 py-3 text-sm text-ink">{t(already.sent ? 'ev_already_sent' : 'ev_already')}</p>}
                   {error && <p role="alert" className="rounded-xl bg-danger-bg px-4 py-3 text-sm text-danger">{error}</p>}
                   <AccentButton type="submit" loading={sending} className="w-full"><TicketIcon className="h-5 w-5" aria-hidden="true" />{paid ? t('ev_register_pay', { amount: f.money(ev.price, ev.currency) }) : t('ev_register')}</AccentButton>
                 </form>

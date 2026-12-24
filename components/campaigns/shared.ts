@@ -2,7 +2,10 @@
 import { useAuthStore } from '@/lib/store'
 import type { Tone } from '@/components/ui'
 import { getStoredLang } from '@/lib/i18n'
-import { localeFor, translate, useT } from '@/lib/i18n-local'
+import { localeFor, translate } from '@/lib/i18n-local'
+import { apiCodeMessage } from '@/lib/api-error-text'
+import { usePermissions } from '@/components/layout/usePermissions'
+import { failureReason } from '@/lib/message-logs/reasons'
 import common from '@/locales/dashboard/common-a'
 
 /* ── Numbers ──────────────────────────────────────────────── */
@@ -40,21 +43,14 @@ const fmtN = (n: unknown) => {
 export type TeamArea = 'campaigns' | 'contacts' | 'integrations'
 
 /**
- * Mirrors the server rule in lib/auth.ts (memberCan): owners and team admins
- * may write everywhere, agents only in contacts / inbox, viewers nowhere.
- * Used to hide write actions up front; the API still enforces it (403
- * `member_forbidden`), which friendlyError() explains.
+ * The person's own level per section decides, not the role name: a member with
+ * the Marketing preset is stored as an agent and may edit campaigns. Used to
+ * hide write actions up front; the API enforces the same rule (lib/auth.ts
+ * memberCan, 403 `member_forbidden`), which friendlyError() explains.
  */
 export function useTeamRole() {
-  const role = useAuthStore(s => s.user?.member_role) || null
-  const { t } = useT(common)
-  const canWrite = (area: TeamArea) => {
-    if (!role || role === 'admin') return true
-    if (role === 'agent') return area === 'contacts'
-    return false
-  }
-  const roleLabel = role === 'viewer' ? t('role_viewer') : role === 'agent' ? t('role_agent') : role === 'admin' ? t('role_admin') : t('role_owner')
-  return { role, canWrite, roleLabel }
+  const { me, can } = usePermissions()
+  return { role: me?.member_role || null, canWrite: (area: TeamArea) => can(area, 'edit') }
 }
 
 /* ── API errors → the UI language ─────────────────────────── */
@@ -78,6 +74,7 @@ const KNOWN: Array<[RegExp, CommonKey | ((m: RegExpMatchArray) => string)]> = [
   [/^HTTP (\d{3})$/i, m => tc('err_http_status', { code: m[1] })],
   [/outside the 24-hour/i, 'err_outside_window'],
   [/^Failed to load/i, 'err_failed_to_load'],
+  [/^(Something went wrong|Import failed)/i, 'err_unexpected'],
   [/^Recipient has opted out$/i, 'err_opted_out'],
   [/^Recipient is blocked$/i, 'err_blocked'],
   [/^Monthly message limit reached/i, 'err_month_limit'],
@@ -92,6 +89,7 @@ const KNOWN: Array<[RegExp, CommonKey | ((m: RegExpMatchArray) => string)]> = [
   [/^Media URL not allowed$/i, 'err_media_not_allowed'],
   [/^Media send failed$/i, 'err_media_failed'],
   [/^Analytics is not available on your current plan$/i, 'err_feature_not_in_plan'],
+  [/^Sending was cut off$|^WA Web server did not answer$/i, 'err_cut_off'],
 ]
 
 /** Known server message → translated text; unknown messages are returned as-is. */
@@ -103,7 +101,7 @@ export function translateServerMessage(msg: string): string {
   return msg
 }
 
-export interface ApiErrBody { error?: string; message?: string; detail?: string; code?: string; upgrade_required?: boolean; limit?: number }
+export interface ApiErrBody { error?: string; message?: string; detail?: string; code?: string; field?: string; upgrade_required?: boolean; limit?: number; placeholders?: string[] }
 
 export function errorBody(e: unknown): ApiErrBody | undefined {
   return (e as { response?: { data?: ApiErrBody } })?.response?.data
@@ -117,11 +115,15 @@ export function isMemberForbidden(e: unknown) {
   return errorBody(e)?.code === 'member_forbidden'
 }
 
+/** Placeholder names as they are written in a text: {{date}}, {{link}}. */
+export const placeholderList = (names: string[] | null | undefined) => (names || []).map(n => `{{${n}}}`).join(', ')
+
 /** Translated message for a known API error `code`, or null. */
 export function knownCodeMessage(d: ApiErrBody | undefined): string | null {
   if (!d?.code) return null
   switch (d.code) {
     case 'member_forbidden': return tc('err_member_forbidden')
+    case 'instance_forbidden': return apiCodeMessage(d, currentLang())
     case 'plan_no_api': return tc('err_plan_no_api')
     case 'plan_limit': return typeof d.limit === 'number' && d.limit > 0 ? tc('err_plan_limit_n', { n: fmtN(d.limit) }) : tc('err_plan_limit')
     case 'outside_window': return tc('err_outside_window')
@@ -129,10 +131,18 @@ export function knownCodeMessage(d: ApiErrBody | undefined): string | null {
     case 'opted_out': return tc('err_opted_out')
     case 'blocked': return tc('err_blocked')
     case 'no_instance': return tc('err_no_instance')
+    case 'number_removed': return tc('err_number_removed')
     case 'campaign_busy': return tc('err_campaign_busy')
     case 'count_failed': return tc('err_count_failed')
+    case 'audience_not_open': case 'too_many_hooks': case 'ai_daily_limit': return apiCodeMessage(d, currentLang())
     case 'plan_feature': return tc('err_feature_not_in_plan')
     case 'invalid_phone': return tc('err_invalid_phone')
+    case 'audience_required': return tc('err_audience_required')
+    case 'segment_not_found': return tc('err_segment_not_found')
+    case 'segment_without_rules': return tc('err_segment_without_rules')
+    case 'scheduled_in_past': return tc('err_scheduled_in_past')
+    case 'open_placeholders': return tc('err_open_placeholders', { list: placeholderList(d.placeholders) })
+    case 'gate_failed': return tc('err_gate_failed')
     default: return null
   }
 }
@@ -211,6 +221,25 @@ export function isCampaignActive(c: CampaignLike | null | undefined): boolean {
   return c.status === 'scheduled' && (!!c.meta?.queued_reason || (!!c.scheduled_at && Date.parse(c.scheduled_at) <= Date.now()))
 }
 
+const HOLD_REASONS = ['instance_disconnected', 'sender_refused', 'late_start', 'error', 'audience_required', 'open_placeholders'] as const
+const NUMBER_REASONS = ['disconnected', 'wa_web_unreachable', 'token_expired']
+
+/**
+ * Why a campaign that should be sending is not: paused by the system
+ * (`hold_<meta.paused_reason>`), or its number / the sending is down right now
+ * and the scheduler tries again every minute (meta.down_since). The keys are
+ * texts of locales/dashboard/campaign-components.ts.
+ */
+export function campaignTrouble(c: CampaignLike): `hold_${typeof HOLD_REASONS[number]}` | 'wait_number' | 'wait_retry' | null {
+  const meta = c.meta || {}
+  if (c.status === 'paused') {
+    const reason = HOLD_REASONS.find(r => r === meta.paused_reason)
+    return reason ? `hold_${reason}` : null
+  }
+  if (!meta.down_since || !isCampaignActive(c)) return null
+  return !meta.down_reason || NUMBER_REASONS.includes(meta.down_reason) ? 'wait_number' : 'wait_retry'
+}
+
 /**
  * Delivered count for rates and funnels — ONE rule everywhere (campaign
  * list, report, analytics, home): a read message was also delivered, so
@@ -237,8 +266,9 @@ const MESSAGE_STATUS: Record<string, { key: CommonKey; tone: Tone }> = {
   received:  { key: 'ms_received', tone: 'neutral' },
 }
 
-/** Message status label + tone; pass the `t` of useT(common). */
-export const messageStatus = (s: string | null | undefined, t: Translator) => {
+/** Message status label + tone; pass the `t` of useT(common), and the failure code if known. */
+export const messageStatus = (s: string | null | undefined, t: Translator, code?: unknown) => {
+  if (s === 'failed' && failureReason(code) === 'not_confirmed') return { label: t('ms_not_confirmed'), tone: 'warning' as Tone }
   const st = MESSAGE_STATUS[s || '']
   return st ? { label: t(st.key), tone: st.tone } : { label: s || '—', tone: 'neutral' as Tone }
 }
@@ -251,12 +281,23 @@ export const DELIVERY_COLORS = {
   failed: '#F28B9B',
 }
 
+/** Why a started campaign waits or stops (`code` of the answer, lib/number-health/server/campaign-gate.ts). */
+const WAIT_TEXT = { warmup_cap: 'start_warmup_cap', budget_cap: 'start_budget_cap', ab_wait: 'start_ab_wait', deferred: 'start_deferred' } as const
+const fmtWhen = (iso: unknown) => {
+  const d = new Date(String(iso || ''))
+  if (Number.isNaN(d.getTime())) return '—'
+  try { return d.toLocaleString(localeFor(currentLang()), { dateStyle: 'medium', timeStyle: 'short' }) } catch { return d.toLocaleString() }
+}
+
 /** Result of POST /api/campaigns/[id] {action:'start'} → toast text + tone. */
 export function startResultMessage(data: any): { ok: boolean; text: string } {
   if (!data) return { ok: true, text: tc('start_started') }
   if (data.code === 'plan_limit' && data.status === 'paused') return { ok: false, text: tc('start_plan_limit', { offset: fmtN(data.offset), total: fmtN(data.total) }) }
-  if (data.success === false) return { ok: false, text: data.error === 'Campaign stopped due to an internal error' ? tc('err_campaign_internal_stop') : friendlyError({ response: { data } }) }
+  if (data.success === false) return { ok: false, text: friendlyError({ response: { data } }) }
   if (data.queued) return { ok: true, text: tc('start_queued') }
+  if (data.code === 'waiting') return { ok: false, text: tc('start_waiting') }
+  const wait = WAIT_TEXT[data.code as keyof typeof WAIT_TEXT]
+  if (wait) return { ok: data.code !== 'budget_cap', text: tc(wait, { time: fmtWhen(data.resume_at) }) }
   if (data.message === 'No contacts found') return { ok: true, text: tc('start_no_contacts') }
   if (data.done) return { ok: true, text: data.failed ? tc('start_done_failed', { sent: fmtN(data.sent), failed: fmtN(data.failed) }) : tc('start_done', { sent: fmtN(data.sent) }) }
   if (data.status === 'paused') return { ok: true, text: tc('start_paused', { offset: fmtN(data.offset), total: fmtN(data.total) }) }

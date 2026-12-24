@@ -64,6 +64,7 @@ export default function OwnStripeCard({ paymentMethod, hasProfile, connectConnec
   const refresh = (d: OwnStripeResponse) => {
     qc.setQueryData(OWN_STRIPE_QUERY, d)
     qc.invalidateQueries('reseller-profile')
+    qc.invalidateQueries('reseller-invites') // whether links can carry a discount
   }
 
   const save = useMutation(

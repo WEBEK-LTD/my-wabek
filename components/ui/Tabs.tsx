@@ -1,5 +1,6 @@
-import React, { useRef } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
+import { ChevronLeftIcon, ChevronRightIcon } from '@heroicons/react/24/outline'
 import { cn } from './utils'
 
 export interface TabItem {
@@ -44,8 +45,55 @@ export interface TabsProps {
  *   <TabPanel idPrefix="campaigns" id="all" active={tab}>…</TabPanel>
  */
 export function Tabs({ tabs, value, onChange, variant = 'underline', size = 'md', idPrefix = 'tabs', className, fullWidth, ...aria }: TabsProps) {
-  const listRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLElement>(null)
   const isLinks = tabs.some(t => t.href)
+  // A list that only filters has no <TabPanel>: do not point screen readers at a panel that is not there.
+  const [hasPanel, setHasPanel] = useState(false)
+  useEffect(() => { setHasPanel(!!document.getElementById(`${idPrefix}-panel-${value}`)) })
+
+  const scrolls = variant !== 'pills'
+  const [more, setMore] = useState({ start: false, end: false })
+  useEffect(() => {
+    const list = listRef.current
+    if (!list || !scrolls) return
+    let width = 0
+    const measure = () => {
+      const at = Math.abs(list.scrollLeft), max = list.scrollWidth - list.clientWidth
+      setMore(m => (m.start === at > 4 && m.end === at < max - 4 ? m : { start: at > 4, end: at < max - 4 }))
+    }
+    // The open tab must not hide behind the edge of a long row, also when the labels get another width (language, font).
+    const settle = () => {
+      const el = list.scrollWidth !== width && list.querySelector<HTMLElement>('[data-active]')
+      if (el) {
+        const l = list.getBoundingClientRect(), t = el.getBoundingClientRect()
+        if (t.left < l.left + 40 || t.right > l.right - 40) list.scrollLeft += t.left - l.left - (l.width - t.width) / 2
+      }
+      width = list.scrollWidth
+      measure()
+    }
+    settle()
+    const size = new ResizeObserver(settle)
+    size.observe(list)
+    for (const tab of Array.from(list.children)) size.observe(tab)
+    list.addEventListener('scroll', measure, { passive: true })
+    return () => { size.disconnect(); list.removeEventListener('scroll', measure) }
+  }, [scrolls, value, tabs.length])
+
+  /** Takes no room in the row: it lies over the first or last tab while there is more in that direction. */
+  const arrow = (side: 'start' | 'end') => scrolls && more[side] && (
+    <span aria-hidden="true" className={cn('sticky z-10 flex w-0 shrink-0 items-center', side === 'start' ? 'start-0 -me-1' : 'end-0 -ms-1 justify-end')}>
+      <button type="button" tabIndex={-1}
+        onClick={() => {
+          const list = listRef.current
+          if (!list) return
+          const right = (side === 'end') !== (getComputedStyle(list).direction === 'rtl')
+          list.scrollBy({ left: (right ? 0.7 : -0.7) * list.clientWidth, behavior: 'smooth' })
+        }}
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line bg-surface text-body shadow-card transition hover:text-ink">
+        {side === 'start' ? <ChevronLeftIcon className="h-3.5 w-3.5 rtl:rotate-180" /> : <ChevronRightIcon className="h-3.5 w-3.5 rtl:rotate-180" />}
+      </button>
+    </span>
+  )
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (isLinks) return
@@ -72,7 +120,7 @@ export function Tabs({ tabs, value, onChange, variant = 'underline', size = 'md'
   const wrap = {
     underline: 'flex gap-1 overflow-x-auto scrollbar-none border-b border-line',
     pills: 'flex flex-wrap gap-1.5',
-    segmented: 'inline-flex gap-1 rounded-[14px] border border-line bg-surface-2 p-1',
+    segmented: 'inline-flex max-w-full shrink-0 gap-1 overflow-x-auto scrollbar-none rounded-[14px] border border-line bg-surface-2 p-1',
   }[variant]
 
   const item = (active: boolean, disabled?: boolean) => cn(
@@ -110,21 +158,24 @@ export function Tabs({ tabs, value, onChange, variant = 'underline', size = 'md'
 
   if (isLinks) {
     return (
-      <nav aria-label={aria['aria-label']} className={cn(wrap, className)}>
+      <nav ref={listRef} aria-label={aria['aria-label']} className={cn(wrap, className)}>
+        {arrow('start')}
         {tabs.map(t => {
           const active = t.id === value
           return t.href ? (
-            <Link key={t.id} href={t.href} aria-current={active ? 'page' : undefined} className={item(active, t.disabled)}>
+            <Link key={t.id} href={t.href} aria-current={active ? 'page' : undefined} data-active={active || undefined} className={item(active, t.disabled)}>
               {inner(t, active)}
             </Link>
           ) : null
         })}
+        {arrow('end')}
       </nav>
     )
   }
 
   return (
-    <div ref={listRef} role="tablist" aria-label={aria['aria-label']} className={cn(wrap, className)} onKeyDown={onKeyDown}>
+    <div ref={listRef as React.RefObject<HTMLDivElement>} role="tablist" aria-label={aria['aria-label']} className={cn(wrap, className)} onKeyDown={onKeyDown}>
+      {arrow('start')}
       {tabs.map(t => {
         const active = t.id === value
         return (
@@ -133,11 +184,12 @@ export function Tabs({ tabs, value, onChange, variant = 'underline', size = 'md'
             type="button"
             role="tab"
             id={`${idPrefix}-tab-${t.id}`}
-            aria-controls={`${idPrefix}-panel-${t.id}`}
+            aria-controls={active && hasPanel ? `${idPrefix}-panel-${t.id}` : undefined}
             aria-selected={active}
             tabIndex={active ? 0 : -1}
             disabled={t.disabled}
             data-tab-id={t.id}
+            data-active={active || undefined}
             onClick={() => onChange?.(t.id)}
             className={item(active, t.disabled)}
           >
@@ -145,6 +197,7 @@ export function Tabs({ tabs, value, onChange, variant = 'underline', size = 'md'
           </button>
         )
       })}
+      {arrow('end')}
     </div>
   )
 }

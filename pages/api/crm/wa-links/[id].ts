@@ -1,7 +1,10 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { actorOf, audit, dbError, requireQwAccess } from '@/lib/crm-qw/server'
+import { applyAccess, recordAccess } from '@/lib/governance/scope'
 import { linkFields } from '@/lib/crm-qw/links'
+import { accountRange } from '@/lib/crm-qw/reports'
+import { bucketsFor } from '@/lib/reports/core/dates'
 import { waPhoneDigits } from '@/lib/crm-qw/share-card'
 
 // GET    /api/crm/wa-links/:id → link + clicks per day (last 30 days) + latest leads
@@ -21,26 +24,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!link) return res.status(404).json({ error: 'Link not found' })
 
     if (req.method === 'GET') {
-      const since = new Date(Date.now() - 29 * 86400000)
-      since.setUTCHours(0, 0, 0, 0)
-      const [{ data: clicks }, { data: touches }] = await Promise.all([
-        db.from('crm_wa_link_clicks').select('clicked_at, country, device').eq('link_id', id).gte('clicked_at', since.toISOString()).limit(20000),
+      const range = await accountRange(db, user.userId, { days: 30 })
+      const [{ data: stats, error: statsError }, { data: touches }] = await Promise.all([
+        db.rpc('crm_wa_link_stats', { p_link: id, p_from: range.fromIso, p_tz: range.tz }),
         db.from('crm_attributions').select('contact_id, first_touch, created_at').eq('user_id', user.userId).eq('link_id', id).order('created_at', { ascending: false }).limit(50),
       ])
-      const days = new Map<string, { clicks: number; leads: number }>()
-      for (let d = since.getTime(); d <= Date.now(); d += 86400000) days.set(new Date(d).toISOString().slice(0, 10), { clicks: 0, leads: 0 })
-      const devices: Record<string, number> = {}
-      for (const c of clicks || []) {
-        const d = days.get(String(c.clicked_at).slice(0, 10)); if (d) d.clicks++
-        devices[c.device || 'other'] = (devices[c.device || 'other'] || 0) + 1
-      }
-      for (const t of touches || []) { if (!t.first_touch) continue; const d = days.get(String(t.created_at).slice(0, 10)); if (d) d.leads++ }
+      if (statsError) throw statsError
+      const { days: counted, devices } = stats as { days: { date: string; clicks: number; leads: number }[]; devices: Record<string, number> }
+      const days = new Map(counted.map(d => [d.date, d]))
       const contactIds = Array.from(new Set((touches || []).map(t => t.contact_id).filter(Boolean)))
-      const { data: contacts } = contactIds.length ? await db.from('contacts').select('id, name, phone').in('id', contactIds) : { data: [] as { id: string; name: string | null; phone: string }[] }
+      const { data: contacts } = contactIds.length ? await applyAccess(db.from('contacts').select('id, name, phone').in('id', contactIds), await recordAccess(user), 'contact') : { data: [] as { id: string; name: string | null; phone: string }[] }
       const byId = new Map((contacts || []).map(c => [c.id, c]))
       return res.status(200).json({
-        link, daily: Array.from(days.entries()).map(([date, v]) => ({ date, ...v })), devices,
-        leads: (touches || []).filter(t => t.contact_id).map(t => ({ ...byId.get(t.contact_id), first_touch: t.first_touch, created_at: t.created_at })),
+        link, daily: bucketsFor(range, 'day').map(date => days.get(date) || { date, clicks: 0, leads: 0 }), devices,
+        leads: (touches || []).filter(t => byId.has(t.contact_id)).map(t => ({ ...byId.get(t.contact_id), first_touch: t.first_touch, created_at: t.created_at })),
       })
     }
     if (req.method === 'PATCH') {

@@ -22,7 +22,7 @@ import common from '@/locales/dashboard/common-a'
 interface TrackedLink {
   id: string; title: string | null; original_url: string; short_code: string; click_count: number | null; created_at: string
 }
-interface LinkClick { id: string; clicked_at: string; contact_phone?: string | null; country?: string | null; user_agent?: string | null }
+interface LinkClick { id: string; clicked_at: string; country?: string | null; user_agent?: string | null }
 
 function copyText(text: string) {
   navigator.clipboard?.writeText(text).then(() => toast.success(tc('copied')), () => toast.error(tc('copy_failed')))
@@ -69,7 +69,7 @@ function LinkStatsModal({ link, shortUrl, onClose }: { link: TrackedLink | null;
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-card border border-line bg-surface-2 p-4">
               <p className="text-xs text-muted">{t('total_clicks')}</p>
-              <p className="tabular mt-1 text-2xl font-bold text-ink">{formatNumber(link?.click_count || 0)}</p>
+              <p className="tabular mt-1 text-2xl font-bold text-ink">{formatNumber(data?.link?.click_count ?? link?.click_count ?? 0)}</p>
             </div>
             <div className="rounded-card border border-line bg-surface-2 p-4">
               <p className="text-xs text-muted">{t('last_click')}</p>
@@ -156,12 +156,14 @@ export default function LinksPage() {
   const createMut = useMutation(
     (body: { original_url: string; title: string }) => axios.post('/api/links', body),
     {
-      onSuccess: (r) => {
+      onSuccess: async (r) => {
         qc.invalidateQueries('tracked-links')
         closeForm()
         const url = r.data.short_url as string
-        navigator.clipboard?.writeText(url).catch(() => undefined)
-        toast.success(t('created_toast', { url }))
+        // Browsers may refuse the clipboard: only say "copied" when it is.
+        let copied = false
+        try { await navigator.clipboard.writeText(url); copied = true } catch { /* the list has a copy button */ }
+        toast.success(t(copied ? 'created_toast' : 'created_only', { url }), copied ? undefined : { duration: 8000 })
       },
       onError: (e: unknown) => {
         // Destination rejected by the server (lib/link-safety.ts): show why, translated.
@@ -237,7 +239,7 @@ export default function LinksPage() {
                     <div className="flex min-w-0 items-center gap-3">
                       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-chip text-brand-ink"><LinkIcon className="h-[18px] w-[18px]" aria-hidden="true" /></span>
                       <div className="min-w-0">
-                        <p className="truncate font-medium text-ink">{l.title || t('untitled')}</p>
+                        <p className="truncate font-medium text-ink" dir="auto">{l.title || t('untitled')}</p>
                         <p className="max-w-[280px] truncate text-xs text-muted" dir="ltr">{l.original_url}</p>
                       </div>
                     </div>

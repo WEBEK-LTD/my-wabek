@@ -6,17 +6,19 @@ import { GRAPH_BASE_URL } from '@/lib/whatsapp'
 import { consumeMetaOAuthState } from '@/lib/meta-oauth'
 import { saveMetaInstance } from '@/lib/meta-instance'
 
-/** The WABEK account (owner id for team members) of the wabek_token cookie, or ''. */
-async function cookieOwnerId(req: NextApiRequest): Promise<string> {
+export const config = { maxDuration: 26 }
+
+/** The WABEK account of the wabek_token cookie, and the team member who is signed in to it. */
+async function cookieUser(req: NextApiRequest): Promise<{ owner: string; member?: string } | null> {
   const token = req.cookies?.wabek_token
-  if (!token) return ''
+  if (!token) return null
   const p = await verifyToken(token).catch(() => null)
-  if (!p?.userId) return ''
+  if (!p?.userId) return null
   try {
     const { data: u } = await supabaseAdmin().from('users').select('sub_account_of').eq('id', p.userId).maybeSingle()
-    if (u?.sub_account_of) return u.sub_account_of
+    if (u?.sub_account_of) return { owner: u.sub_account_of, member: p.userId }
   } catch {}
-  return p.userId
+  return { owner: p.userId }
 }
 
 // saveMetaInstance() codes → ?error= values the dashboard / Wix setup translate.
@@ -25,6 +27,7 @@ const SAVE_ERRORS: Record<string, string> = {
   PLAN_LIMIT: 'plan_limit',
   missing_phone: 'no_phone',
   meta_lookup_failed: 'no_phone',
+  number_not_yours: 'number_not_yours',
   save_failed: 'save_failed',
 }
 
@@ -46,10 +49,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const wixInstance = state.source === 'wix' ? (state.wixInstance || '') : ''
   const savedPhoneNumberId = state.phoneNumberId || ''
   const savedWabaId = state.wabaId || ''
+  let member: string | undefined
   if (state.source !== 'wix') {
-    const owner = await cookieOwnerId(req)
-    if (!owner) return res.redirect(`${appUrl}/auth/login?redirect=/dashboard/instances`)
-    if (owner !== userId) return res.redirect(`${appUrl}/dashboard/instances?error=invalid_state`)
+    const signedIn = await cookieUser(req)
+    if (!signedIn) return res.redirect(`${appUrl}/auth/login?redirect=/dashboard/instances`)
+    if (signedIn.owner !== userId) return res.redirect(`${appUrl}/dashboard/instances?error=invalid_state`)
+    member = signedIn.member
   }
   const wixRedirect = (q: string) => `${appUrl}/wix-setup?${q}&instance=${encodeURIComponent(wixInstance)}`
   const fail = (code: string) => res.redirect(wixInstance ? wixRedirect(`error=${code}`) : `${appUrl}/dashboard/instances?error=${code}`)
@@ -99,14 +104,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     // 4. Verify with Graph + one account per number + reconnect + webhook subscription.
-    const saved = await saveMetaInstance({ userId, token: finalToken, phoneNumberId: savedPhoneNumberId, wabaId })
+    const saved = await saveMetaInstance({ userId, actualUserId: member, token: finalToken, phoneNumberId: savedPhoneNumberId, wabaId })
     if (!saved.ok) {
       console.error(`[META] save refused: ${saved.code}`)
       return fail(SAVE_ERRORS[saved.code] || 'save_failed')
     }
 
     if (wixInstance) return res.redirect(wixRedirect('connected=1'))
-    return res.redirect(`${appUrl}/dashboard/instances?success=connected`)
+    // Not registered yet: the page opens the step that is missing.
+    return res.redirect(`${appUrl}/dashboard/instances?${saved.registration ? `reconnect=${saved.instanceId}` : 'success=connected'}`)
 
   } catch (err: unknown) {
     console.error('[META] callback error:', err)

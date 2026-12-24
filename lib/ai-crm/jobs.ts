@@ -1,21 +1,24 @@
 // CRM AI background work (ai_jobs, migration 220) — server only.
 // Every minute (netlify/functions/ai-crm-runner.mts → POST /api/ai-crm/cron):
-//   1. queue automatic summaries of conversations resolved recently (Pro+, opt-in)
-//   2. queue reply scoring of recent human inbox replies (Business, opt-in, daily cap)
-//   3. run due jobs within the time budget (claimed one by one: no double work)
-//   4. clean old finished jobs
+//   1. clean-up: jobs whose run was cut off, old finished jobs, agent turns nobody reviewed in time
+//   2. queue automatic summaries of conversations resolved recently (Pro+, opt-in)
+//   3. queue reply scoring of recent human inbox replies (Business, opt-in, daily cap)
+//   4. run due jobs within the time budget (claimed one by one: no double work)
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject } from '@/lib/db-compat'
-import { accessFromPlan, featureOn, loadSettings, type DB } from './server'
+import { REVIEW_HOURS } from './core'
+import { withAiDeadline } from './provider'
+import { accessFromPlan, check, featureOn, loadSettings, type DB } from './server'
 
 export type JobKind = 'transcribe' | 'analyze' | 'summary' | 'score_reply' | 'tone_build'
 
-/** Queue a job; with a dedupe key a pending job is reused (its run time moves: debounce). */
-export async function enqueueJob(db: DB, p: { userId: string; kind: JobKind; dedupeKey?: string | null; payload?: Record<string, unknown>; runAt?: Date }): Promise<void> {
+/** Queue a job; with a dedupe key a pending job is reused (its run time moves: debounce; `keepTime`: it stays). */
+export async function enqueueJob(db: DB, p: { userId: string; kind: JobKind; dedupeKey?: string | null; payload?: Record<string, unknown>; runAt?: Date; keepTime?: boolean }): Promise<void> {
   const runAt = (p.runAt || new Date()).toISOString()
   const { error } = await db.from('ai_jobs').insert({ user_id: p.userId, kind: p.kind, dedupe_key: p.dedupeKey || null, payload: p.payload || {}, run_at: runAt })
   if (!error) return
   if ((error as { code?: string }).code === '23505' && p.dedupeKey) {
+    if (p.keepTime) return
     await db.from('ai_jobs').update({ run_at: runAt, payload: p.payload || {}, updated_at: new Date().toISOString() })
       .eq('user_id', p.userId).eq('kind', p.kind).eq('dedupe_key', p.dedupeKey).eq('status', 'pending')
     return
@@ -24,6 +27,10 @@ export async function enqueueJob(db: DB, p: { userId: string; kind: JobKind; ded
 }
 
 const MAX_ATTEMPTS = 3
+/** New jobs start within the budget; what is still running then is stopped before the function is (26 s), so nothing is charged for it. */
+const FINISH_MS = 6000
+/** A voice note needs this long: with less time left it waits for the next run. */
+const TRANSCRIBE_MS = 15_000
 
 interface JobRow { id: string; user_id: string; kind: JobKind; payload: Record<string, unknown>; attempts: number }
 
@@ -70,32 +77,37 @@ export async function runAiJobs(opts: { budgetMs: number }): Promise<Record<stri
     }
   }
 
+  const deadline = started + opts.budgetMs + FINISH_MS
+
+  await step('cleanup', () => cleanUp(db))
   await step('auto_summaries', () => queueAutoSummaries(db))
   await step('coaching', () => queueCoaching(db))
 
   await step('jobs', async () => {
-    let done = 0, skipped = 0, failed = 0
-    while (Date.now() - started < opts.budgetMs) {
+    let done = 0, skipped = 0, failed = 0, full = false
+    while (!full && Date.now() - started < opts.budgetMs) {
       const { data, error } = await db.from('ai_jobs').select('id, user_id, kind, payload, attempts')
         .eq('status', 'pending').lte('run_at', new Date().toISOString()).order('run_at').limit(10)
       if (error) throw error
       if (!data?.length) break
       for (const j of data as JobRow[]) {
-        if (Date.now() - started >= opts.budgetMs) break
+        if (Date.now() - started >= opts.budgetMs || (j.kind === 'transcribe' && deadline - Date.now() < TRANSCRIBE_MS)) { full = true; break }
         const { data: claimed } = await db.from('ai_jobs').update({ status: 'running', attempts: j.attempts + 1, updated_at: new Date().toISOString() })
           .eq('id', j.id).eq('status', 'pending').select('id')
         if (!claimed?.length) continue
         try {
-          const r = await runJob(j)
+          const r = await withAiDeadline(deadline, () => runJob(j))
           await db.from('ai_jobs').update({ status: r, last_error: null, updated_at: new Date().toISOString() }).eq('id', j.id)
           if (r === 'done') done++; else skipped++
         } catch (e) {
           const code = (e as { code?: string })?.code
           const final = j.attempts + 1 >= MAX_ATTEMPTS || ['quota_exceeded', 'feature_off', 'no_messages', 'not_enough_messages'].includes(String(code))
-          await db.from('ai_jobs').update({
-            status: final ? 'failed' : 'pending', last_error: String(code || (e as Error)?.message || 'error').slice(0, 300),
+          const patch = {
+            last_error: String(code || (e as Error)?.message || 'error').slice(0, 300),
             run_at: new Date(Date.now() + 2 ** (j.attempts + 1) * 60_000).toISOString(), updated_at: new Date().toISOString(),
-          }).eq('id', j.id)
+          }
+          if (final) await db.from('ai_jobs').update({ status: 'failed', ...patch }).eq('id', j.id)
+          else await tryAgain(db, j.id, patch)
           failed++
         }
       }
@@ -103,14 +115,26 @@ export async function runAiJobs(opts: { budgetMs: number }): Promise<Record<stri
     return { done, skipped, failed }
   })
 
-  await step('cleanup', async () => {
-    const { error } = await db.from('ai_jobs').delete().in('status', ['done', 'skipped', 'failed']).lt('updated_at', new Date(Date.now() - 7 * 86400_000).toISOString())
-    if (error) throw error
-    // Jobs stuck in 'running' (function timed out) go back to the queue.
-    await db.from('ai_jobs').update({ status: 'pending', updated_at: new Date().toISOString() }).eq('status', 'running').lt('updated_at', new Date(Date.now() - 15 * 60_000).toISOString())
-    return 'ok'
-  })
   return out
+}
+
+/** Back to the queue, unless the same work was queued again meanwhile (one waiting job per key). */
+async function tryAgain(db: DB, id: string, patch: Record<string, unknown>): Promise<void> {
+  const { error } = await db.from('ai_jobs').update({ status: 'pending', ...patch }).eq('id', id)
+  if ((error as { code?: string } | null)?.code === '23505') await db.from('ai_jobs').update({ status: 'skipped', ...patch }).eq('id', id)
+  else if (error) throw error
+}
+
+async function cleanUp(db: DB): Promise<'ok'> {
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
+  const now = new Date().toISOString()
+  check(await db.from('ai_jobs').delete().in('status', ['done', 'skipped', 'failed']).lt('updated_at', ago(7 * 86400_000)))
+  // A run that was cut off leaves its job in 'running': tried again, but not for ever.
+  check(await db.from('ai_jobs').update({ status: 'failed', last_error: 'timed_out', updated_at: now }).eq('status', 'running').lt('updated_at', ago(5 * 60_000)).gte('attempts', MAX_ATTEMPTS))
+  const cutOff = check(await db.from('ai_jobs').select('id').eq('status', 'running').lt('updated_at', ago(5 * 60_000)).limit(200)) as { id: string }[]
+  for (const j of cutOff) await tryAgain(db, j.id, { updated_at: now })
+  check(await db.from('ai_agent_actions').update({ status: 'expired' }).eq('status', 'pending_review').lt('created_at', ago(REVIEW_HOURS * 3600_000)))
+  return 'ok'
 }
 
 async function accountsWith(db: DB, column: 'summary_auto' | 'coaching_enabled'): Promise<string[]> {
@@ -156,7 +180,7 @@ async function queueCoaching(db: DB): Promise<number> {
     const room = Math.max(0, settings.coaching_daily_cap - (count || 0))
     if (!room) continue
     for (const id of await unscoredReplies(db, userId, 3, Math.min(room, 30))) {
-      await enqueueJob(db, { userId, kind: 'score_reply', dedupeKey: `score:${id}`, payload: { message_id: id }, runAt: new Date(Date.now() + 60_000) })
+      await enqueueJob(db, { userId, kind: 'score_reply', dedupeKey: `score:${id}`, payload: { message_id: id }, runAt: new Date(Date.now() + 60_000), keepTime: true })
       queued++
     }
   }

@@ -6,7 +6,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout'
 import { AreaChart, Card, CardHeader, Donut, EmptyState, PageHeader, Skeleton, StatCard, Table, TBody, TD, TH, THead, TR, Tabs, Button, CHART_COLORS } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
 import { downloadCSV } from '@/components/analytics/format'
-import { CommerceGate, useMoney } from '@/components/commerce/shared'
+import { CommerceGate, labelOf, useMoney } from '@/components/commerce/shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/commerce/misc'
 import common from '@/locales/dashboard/commerce/common'
@@ -18,14 +18,13 @@ interface Report {
   daily: { date: string; orders: number; sales_base: number }[]; top_products: { id: string; name: string; quantity: number; orders: number }[]
 }
 const RANGES = { '7': 7, '30': 30, '90': 90, '365': 365 } as const
-const day = (offset: number) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10)
 
 export default function ReportsPage() {
   const { t, fmtNumber, fmtDate, locale } = useT(messages)
   const { t: tc } = useT(common)
   const money = useMoney()
   const [range, setRange] = useState<keyof typeof RANGES>('30')
-  const { data, isLoading, isError, refetch } = useQuery<Report>(['commerce-report', range], () => axios.get('/api/commerce/reports', { params: { from: day(-(RANGES[range] - 1)), to: day(0) } }).then(r => r.data), { keepPreviousData: true })
+  const { data, isLoading, isError, refetch } = useQuery<Report>(['commerce-report', range], () => axios.get('/api/commerce/reports', { params: { days: RANGES[range] } }).then(r => r.data), { keepPreviousData: true })
   const base = data?.base_currency || 'USD'
   const labels = useMemo(() => (data?.daily || []).map(d => new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }).format(new Date(`${d.date}T12:00:00`))), [data, locale])
   const exportCsv = () => {
@@ -36,7 +35,7 @@ export default function ReportsPage() {
     ])
   }
   const statusSegments = Object.entries(data?.by_status || {}).filter(([, n]) => n > 0).map(([s, n], i) => ({ label: tc(`st_${s}` as 'st_new'), value: n, color: CHART_COLORS[i % CHART_COLORS.length] }))
-  const sourceSegments = Object.entries(data?.by_source || {}).map(([s, n], i) => ({ label: tc(`src_${s}` as 'src_manual'), value: n, color: CHART_COLORS[(i + 2) % CHART_COLORS.length] }))
+  const sourceSegments = Object.entries(data?.by_source || {}).map(([s, n], i) => ({ label: labelOf(tc, 'src', s), value: n, color: CHART_COLORS[(i + 2) % CHART_COLORS.length] }))
   const empty = data && data.orders === 0
 
   return (
@@ -84,7 +83,7 @@ export default function ReportsPage() {
                           {(data?.top_products || []).map((p, i) => (
                             <li key={p.id} className="flex items-center gap-3 px-5 py-2.5">
                               <span className="tabular flex h-7 w-7 items-center justify-center rounded-full bg-surface-3 text-xs font-semibold text-muted">{fmtNumber(i + 1)}</span>
-                              <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{p.name}</span>
+                              <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink" dir="auto">{p.name}</span>
                               <span className="tabular text-sm text-muted">{t('rp_qty')} {fmtNumber(p.quantity)}</span>
                             </li>
                           ))}
@@ -100,12 +99,12 @@ export default function ReportsPage() {
                         {data && Object.keys(data.by_method).length > 0 && (
                           <div className="mt-5 border-t border-line-soft pt-4">
                             <p className="mb-2 text-xs font-medium text-muted">{t('rp_methods')}</p>
-                            <div className="flex flex-wrap gap-1.5">{Object.entries(data.by_method).map(([m, n]) => <span key={m} className="rounded-full bg-surface-2 px-2.5 py-1 text-xs text-body">{tc(`pay_${m}` as 'pay_card')} · <b className="tabular">{fmtNumber(n)}</b></span>)}</div>
+                            <div className="flex flex-wrap gap-1.5">{Object.entries(data.by_method).map(([m, n]) => <span key={m} className="rounded-full bg-surface-2 px-2.5 py-1 text-xs text-body">{labelOf(tc, 'pay', m)} · <b className="tabular">{fmtNumber(n)}</b></span>)}</div>
                           </div>
                         )}
                       </Card>
                     </div>
-                    <p className="text-xs text-muted">{fmtDate(`${data?.from}T12:00:00`)} — {fmtDate(`${data?.to}T12:00:00`)}</p>
+                    {data && <p className="text-xs text-muted">{fmtDate(`${data.from}T12:00:00`)} — {fmtDate(`${data.to}T12:00:00`)}</p>}
                   </>
                 )}
               </>

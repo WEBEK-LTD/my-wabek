@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { API_KEY_PERMISSIONS, isValidApiKeyPermission } from '@/lib/api-key-auth'
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
 import { v4 as uuidv4 } from 'uuid'
+import { audit } from '@/lib/governance/audit'
 
 // Named API keys of the account. Owner, team admin, or a member with edit
 // rights on Integrations.
@@ -74,6 +75,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       console.error('[api-keys] insert failed:', error?.message)
       return res.status(500).json({ error: 'Could not create API key' })
     }
+    await audit(req, user, { action: 'create', entity_type: 'api_key', entity_id: String(data.id), summary: row.name, after: { permissions: row.permissions } })
     const { key_hash: _omit, ...record } = data as Record<string, unknown>
     return res.status(201).json({ key, record })
   }

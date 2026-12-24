@@ -28,6 +28,16 @@ export const isLatLng = (lat: unknown, lng: unknown): boolean =>
   typeof lat === 'number' && typeof lng === 'number' && Number.isFinite(lat) && Number.isFinite(lng) &&
   Math.abs(lat) <= 90 && Math.abs(lng) <= 180
 
+/** A location typed in two fields: both empty = none, `wrong` = the field that is missing or not a coordinate. */
+export function readLatLng(lat: unknown, lng: unknown): { lat: number | null; lng: number | null; wrong?: 'lat' | 'lng' } {
+  const read = (v: unknown) => (v === null || v === undefined || String(v).trim() === '' ? null : Number(v))
+  const at = { lat: read(lat), lng: read(lng) }
+  if (at.lat === null && at.lng === null) return at
+  if (at.lat === null || !isLatLng(at.lat, 0)) return { ...at, wrong: 'lat' }
+  if (at.lng === null || !isLatLng(0, at.lng)) return { ...at, wrong: 'lng' }
+  return at
+}
+
 /** Great-circle distance in km. */
 export function haversineKm(a: LatLng, b: LatLng): number {
   const dLat = rad(b.lat - a.lat)

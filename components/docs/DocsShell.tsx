@@ -5,7 +5,7 @@ import { Bars3BottomLeftIcon, MagnifyingGlassIcon, XMarkIcon } from '@heroicons/
 import PublicNav from '@/components/PublicNav'
 import PublicFooter from '@/components/PublicFooter'
 import { cn } from '@/components/ui/utils'
-import { docsHref, docsLangFor, type DocsLang } from './lib/manifest'
+import { DOCS_LANGS, docsHref, docsLangFor, type DocsLang } from './lib/manifest'
 import { docsStrings } from './lib/strings'
 import type { NavSection, SearchEntry } from './lib/types'
 import DocsSidebar from './DocsSidebar'
@@ -60,7 +60,7 @@ export default function DocsShell({ lang, nav, search, slug, barTitle, withSideb
 
   return (
     <div dir={dir} lang={lang} className="min-h-screen bg-canvas text-ink">
-      <PublicNav active="/docs" lang={lang} onLangChange={onLangChange} />
+      <PublicNav active="/docs" lang={lang} onLangChange={onLangChange} languages={DOCS_LANGS} />
 
       {withSidebar && (
         // Mobile / tablet docs bar: menu drawer + search.
@@ -90,7 +90,7 @@ export default function DocsShell({ lang, nav, search, slug, barTitle, withSideb
 
       {children({ openSearch })}
 
-      <PublicFooter lang={lang} onLangChange={onLangChange} />
+      <PublicFooter lang={lang} onLangChange={onLangChange} languages={DOCS_LANGS} />
 
       <DocsSearch lang={lang} index={search} open={searchOpen} onClose={() => setSearchOpen(false)} />
 

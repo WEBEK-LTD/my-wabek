@@ -1,14 +1,16 @@
 // CRM automation — pure rules (lib/crm-automation/logic.ts, plan-fields.ts).
 //   node scripts/run-ts-tests.mjs tests/crm-automation
+import { idleStart } from '../../lib/crm-automation/rules-api'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   sanitizeRule, sanitizeAction, sanitizeCondition, eventMatchesRule, triggersForEvent, conditionsHold, fillTemplate, messageVars,
   pickRoundRobin, pickByLoad, eligibleMembers, withinHours, wallClock, effectiveStatus, routingRuleMatches, sanitizeRoutingRule,
-  detectLanguage, noReplyDueTimes, isHumanReply, sanitizeStep, sanitizeSequence, stepDueAt, nextOpenTime, stopReason,
-  dmKey, sanitizeRefs, extractMentions, dedupe, splitDelay, type DealFacts, type ContactFacts, type BusinessHours,
+  detectLanguage, noReplyDueTimes, isHumanReply, isOurMessage, sanitizeStep, sanitizeSequence, stepDueAt, nextOpenTime, stopReason,
+  dmKey, sanitizeRefs, extractMentions, mergeMessages, readableMentions, storedMentions, splitDelay, neverOpen, type DealFacts, type ContactFacts, type BusinessHours,
 } from '../../lib/crm-automation/logic'
 import { automationPlanFrom, withinLimit, AUTO_PLAN_FIELDS } from '../../lib/crm-automation/plan-fields'
+import { DASHBOARD_SECTIONS, findActive, isItemLocked } from '../../components/layout/nav'
 
 const U1 = '11111111-1111-4111-8111-111111111111'
 const U2 = '22222222-2222-4222-8222-222222222222'
@@ -112,6 +114,34 @@ test('conditions: field / op / custom field key', () => {
   assert.equal(sanitizeCondition({ field: 'contact.field', op: 'eq', value: 'x' }), null) // key required
   assert.equal(sanitizeCondition({ field: 'contact.field', op: 'eq', key: 'city', value: 'Riyadh' })?.key, 'city')
   assert.equal(sanitizeCondition({ field: 'contact.tags', op: 'is_set', value: 'ignored' })?.value, undefined)
+  assert.equal(sanitizeCondition({ field: 'contact.tags', op: 'not_contains', value: ' ' }), null) // would hold for everybody
+  assert.equal(sanitizeCondition({ field: 'deal.value', op: 'gte', value: 'a lot' }), null)
+})
+test('conditions and actions about a deal need a trigger with a deal', () => {
+  const deal = { field: 'deal.value', op: 'gt', value: '5' }, move = { type: 'move_stage', stage_id: ST }, tag = { type: 'add_tag', tag: 'a' }
+  const errors = (r: ReturnType<typeof sanitizeRule>) => (r.ok ? [] : r.errors.map(e => `${e.field} ${e.code}`))
+  assert.deepEqual(errors(sanitizeRule({ name: 'x', trigger: 'tag_added', conditions: [deal], actions: [tag, move] })), ['conditions.0 not_for_trigger', 'actions.1 not_for_trigger'])
+  assert.deepEqual(errors(sanitizeRule({ name: 'x', trigger: 'deal_won', conditions: [deal], actions: [tag, move] })), [])
+  const saved = { trigger: 'deal_won', conditions: [deal], actions: [tag, move] } as never
+  assert.deepEqual(errors(sanitizeRule({ trigger: 'task_overdue' }, true, saved)), ['conditions.0 not_for_trigger', 'actions.1 not_for_trigger'])
+  assert.deepEqual(errors(sanitizeRule({ trigger: 'task_overdue', conditions: [], actions: [tag] }, true, saved)), [])
+  assert.deepEqual(errors(sanitizeRule({ is_active: false }, true, { ...(saved as object), trigger: 'tag_added' } as never)), []) // an old rule can still be paused
+})
+test('a rule for stuck deals starts with those that get stuck from now on, unless asked', () => {
+  const now = new Date('2026-12-20T10:00:00Z'), all = '1970-01-01T00:00:00.000Z', before = '2026-11-01T00:00:00.000Z'
+  const rule = (cfg: object, is_active = true) => ({ trigger: 'deal_idle' as const, trigger_config: cfg, is_active })
+  assert.equal(idleStart(rule({ days: 7 }), undefined, null, now)?.from, now.toISOString())
+  assert.equal(idleStart(rule({ days: 7 }), true, null, now)?.from, all)
+  assert.equal(idleStart({ trigger: 'deal_won', trigger_config: {} }, true, null, now)?.from, undefined)
+  // Saved again: nothing changes, also for rules from before this setting.
+  assert.equal(idleStart(rule({ days: 7 }), false, rule({ days: 7, from: before }), now)?.from, before)
+  assert.equal(idleStart(rule({ days: 7 }), false, rule({ days: 7 }), now)?.from, undefined)
+  assert.equal(idleStart(rule({ days: 7 }), false, rule({ days: 7, from: all }), now)?.from, now.toISOString())
+  // Another period, or started again after a pause.
+  assert.equal(idleStart(rule({ days: 3 }), false, rule({ days: 7, from: before }), now)?.from, now.toISOString())
+  assert.equal(idleStart({ is_active: true }, undefined, rule({ days: 7, from: before }, false), now)?.from, now.toISOString())
+  assert.equal(idleStart({ is_active: true }, undefined, rule({ days: 7, from: all }, false), now)?.from, all)
+  assert.equal(idleStart({ name: 'New name' }, undefined, rule({ days: 7, from: before }), now)?.from, before)
 })
 
 /* ── Rules: matching + conditions ─────────────────────────── */
@@ -162,12 +192,6 @@ test('message variables and fill', () => {
   assert.equal(v.city, 'Riyadh')
   assert.equal(fillTemplate('Hi {first_name}, {deal_title} is in {stage}. {unknown}', v), 'Hi Sara, Fit-out is in Proposal.')
 })
-test('dedupe keys are stable per thing', () => {
-  assert.equal(dedupe.idle('d1', '2026-12-01T10:00:00.123Z'), 'idle:d1:2026-12-01T10:00:00')
-  assert.notEqual(dedupe.idle('d1', '2026-12-01T10:00:00Z'), dedupe.idle('d1', '2026-12-02T10:00:00Z'))
-  assert.equal(dedupe.noReply('quote', 'q1'), 'noreply:quote:q1')
-})
-
 /* ── Assignment ───────────────────────────────────────────── */
 
 test('round-robin: next after the cursor, wraps around, stable order', () => {
@@ -191,6 +215,21 @@ test('hours: wall clock in a time zone and opening hours', () => {
   assert.equal(withinHours(week([0], '00:00', '24:00', 'UTC'), now), false)
   assert.equal(withinHours(null, now), true)
 })
+test('hours: a shift past midnight belongs to the day it starts on', () => {
+  const at = (iso: string) => new Date(iso)
+  const late = week([1], '16:00', '00:00', 'UTC') // Monday until midnight
+  assert.deepEqual(['2026-12-14T15:59:00Z', '2026-12-14T16:00:00Z', '2026-12-14T23:59:00Z', '2026-12-15T00:00:00Z'].map(x => withinHours(late, at(x))), [false, true, true, false])
+  const night = week([6], '22:00', '06:00', 'UTC') // Saturday night into Sunday
+  assert.deepEqual(['2026-12-19T05:00:00Z', '2026-12-19T22:00:00Z', '2026-12-20T05:59:00Z', '2026-12-20T06:00:00Z', '2026-12-20T22:30:00Z'].map(x => withinHours(night, at(x))), [false, true, true, false, false])
+  assert.equal(withinHours(week([1], '00:00', '00:00', 'UTC'), at('2026-12-14T12:00:00Z')), true) // the whole day
+  // Lead assignment reaches the person on the night shift.
+  const shifts = [{ member_id: U1, timezone: 'UTC', days: night.days, is_active: true }]
+  const pool = (x: string) => eligibleMembers({ people: [U1], pool: [], presence: [], shifts, respectAvailability: true, useShifts: true, now: at(x) })
+  assert.deepEqual([pool('2026-12-20T03:00:00Z'), pool('2026-12-20T09:00:00Z')], [[U1], []])
+  // A sequence step due outside waits for the next opening.
+  assert.equal(nextOpenTime(at('2026-12-20T03:00:00Z'), night).toISOString(), '2026-12-20T03:00:00.000Z')
+  assert.equal(nextOpenTime(at('2026-12-20T09:00:00Z'), night).toISOString(), '2026-12-26T22:00:00.000Z')
+})
 test('availability: away (with expiry) and shifts filter the pool', () => {
   const now = new Date('2026-12-14T06:30:00Z') // Monday 06:30 UTC
   const presence = [{ member_id: U2, status: 'away' }, { member_id: U3, status: 'away', away_until: '2026-12-14T06:00:00Z' }]
@@ -205,11 +244,24 @@ test('availability: away (with expiry) and shifts filter the pool', () => {
   // A paused schedule does not restrict anyone.
   assert.deepEqual(eligibleMembers({ ...base, shifts: [{ ...shifts[0], is_active: false }], respectAvailability: false, useShifts: true }), [U1, U2, U3])
 })
+test('availability page: open on every plan that skips people who are away', () => {
+  const page = findActive(DASHBOARD_SECTIONS, '/dashboard/crm/shifts').item!
+  const flags = { allow_lead_assignment: false, allow_routing_rules: false, allow_shifts: false, allow_team_chat: false }
+  assert.equal(isItemLocked(page, { features: flags }), true)
+  assert.equal(isItemLocked(page, { features: { ...flags, allow_lead_assignment: true } }), false) // Starter: no shift schedules
+  assert.equal(isItemLocked(page, { features: { ...flags, allow_shifts: true } }), false)
+})
 test('language detection', () => {
   assert.equal(detectLanguage('السلام عليكم، كم السعر؟'), 'ar')
   assert.equal(detectLanguage('Merhaba, fiyat nedir?'), 'tr')
   assert.equal(detectLanguage('Bonjour, quel est le prix ?'), 'fr')
   assert.equal(detectLanguage('Hello, what is the price?'), 'en')
+  for (const [lang, texts] of Object.entries({
+    tr: ['Ne kadar?', 'kaç lira', 'Stokta var mı', 'çok güzel', 'ürün ne zaman gelir', 'Kargo ücreti ne kadar?', 'İYİ GÜNLER', 'siparisim nerede', 'için', 'Mavi beden M'],
+    fr: ['Ça coûte combien ?', 'Je voudrais une taille M', 'C’est disponible à Paris ?', 'livraison gratuite', 'Où êtes-vous', 'Très bien, merci', 'commande reçue'],
+    en: ['How much is it?', 'I need the blue one', 'Is it a bird', 'price please', 'delivery to Paris'],
+    ar: ['كام السعر؟', 'Hello السلام عليكم ورحمة الله'],
+  })) for (const x of texts) assert.equal(detectLanguage(x), lang, x)
   assert.equal(detectLanguage('👍 123'), null)
   assert.equal(detectLanguage(''), null)
 })
@@ -263,6 +315,14 @@ test('no-reply: only a person’s answer counts', () => {
   assert.equal(isHumanReply({ source: 'chatbot' }), false)
   assert.equal(isHumanReply({ source: 'campaign' }), false)
   assert.equal(isHumanReply({ source: 'crm_sequence' }), false)
+  for (const source of ['cod_confirmation', 'receipt_reader', 'commerce', 'opt_out_confirmation', 'journey', 'wa_flow', 'wa_flow_api', 'auto_campaign']) assert.equal(isHumanReply({ source }), false, source)
+  assert.equal(isHumanReply({ source: 'support_reply', automated: true }), false) // the thank-you of a survey
+  assert.equal(isHumanReply({ source: 'commerce', sent_by: U1 }), true) // a person sent the product
+})
+test('no-reply rule: "our last message" is one a person or the API sent', () => {
+  for (const meta of [null, {}, { source: 'live_chat' }, { source: 'inbox', sent_by: U1 }, { source: 'api' }, { source: 'commerce', sent_by: U1 }]) assert.equal(isOurMessage(meta), true, JSON.stringify(meta))
+  for (const source of ['automation', 'crm_sequence', 'chatbot', 'ai_assistant', 'campaign', 'journey', 'commerce', 'cod_confirmation', 'receipt_reader', 'appointments', 'auto_campaign', 'opt_out_confirmation', 'otp', 'wa_flow_dashboard']) assert.equal(isOurMessage({ source }), false, source)
+  assert.equal(isOurMessage({ source: 'support_reply', automated: true }), false) // thanks for a survey answer
 })
 
 /* ── Sequences ────────────────────────────────────────────── */
@@ -301,6 +361,10 @@ test('sequence timing: delay, then into the send window', () => {
   // Friday evening → Monday morning
   assert.equal(nextOpenTime(new Date('2026-12-18T20:00:00Z'), w).toISOString(), '2026-12-21T09:00:00.000Z')
   assert.equal(nextOpenTime(from, null).toISOString(), from.toISOString())
+  const closed = week([])
+  assert.equal(neverOpen(closed), true)
+  assert.ok(nextOpenTime(from, closed) > from) // no open day: held, not sent at once
+  assert.deepEqual(sanitizeSequence({ send_window: closed }, true), { ok: false, errors: [{ field: 'send_window', code: 'no_open_day' }] })
 })
 test('sequence stops: reply, deal closed, booking, payment (only when enabled)', () => {
   const all = { stop_on_reply: true, stop_on_booking: true, stop_on_payment: true, stop_on_deal_closed: true }
@@ -328,4 +392,27 @@ test('team chat: dm key, refs, mentions', () => {
   assert.equal(refs.length, 5)
   assert.deepEqual(refs[0], { type: 'deal', id: ST, label: 'A' })
   assert.deepEqual(extractMentions(`hi @[Omar Saleh](${U2}) and @[Nour](${U3}) @[Omar](${U2}) @[x](nope)`), [U2, U3])
+})
+
+test('team chat: a colleague who wrote just before me is shown once, in the order of writing', () => {
+  const [first, colleague, mine] = ['01', '02.5', '02.512345'].map(s => ({ id: s, created_at: `2026-03-01T10:00:${s}+00:00` }))
+  const sent = mergeMessages([first], [mine])
+  assert.deepEqual(mergeMessages(sent, [colleague, mine]), [first, colleague, mine])
+  assert.deepEqual(mergeMessages(sent, [{ ...mine, body: 'edited' } as typeof mine]), [first, { ...mine, body: 'edited' }])
+})
+
+test('team chat: people see "@Name", the message keeps who it was', () => {
+  const people = [{ id: U1, name: 'Omar' }, { id: U2, name: 'Omar Saleh' }, { id: U3, name: 'سارة (مبيعات)' }]
+  assert.equal(storedMentions('@Omar Saleh, ask @Omar', [], people), `@[Omar Saleh](${U2}), ask @[Omar](${U1})`)
+  assert.equal(storedMentions('يا @سارة مبيعات ردي', [], people), `يا @[سارة مبيعات](${U3}) ردي`)
+  assert.equal(storedMentions('mail me@Omar or @Omarion', [], people), 'mail me@Omar or @Omarion')
+  // Two people of one name: only the ones chosen from the list, in order.
+  const twins = [{ id: U1, name: 'Nour' }, { id: U2, name: 'Nour' }]
+  assert.equal(storedMentions('@Nour', [], twins), '@Nour')
+  assert.equal(storedMentions('@Nour and @Nour', [{ id: U2, name: 'Nour' }, { id: U1, name: 'Nour' }], twins), `@[Nour](${U2}) and @[Nour](${U1})`)
+  // Editing: out and back without a change, also for someone who left.
+  const body = `hi @[Omar](${U2}) and @[Gone](${ST})`
+  const { text, mentioned } = readableMentions(body)
+  assert.equal(text, 'hi @Omar and @Gone')
+  assert.equal(storedMentions(text, mentioned, people), body)
 })

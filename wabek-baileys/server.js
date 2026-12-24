@@ -28,6 +28,8 @@ const pino     = require('pino')
 const crypto   = require('crypto')
 const dns      = require('dns').promises
 const net      = require('net')
+const { createInboundHandler, createNotifier, createSentMessages } = require('./messages')
+const { isPrivateIp } = require('./net-guard')
 
 const PORT                = process.env.PORT              || 3001
 // Behind a reverse proxy on the same machine, set HOST=127.0.0.1 so the port isn't public.
@@ -81,6 +83,23 @@ const sessions     = new Map()
 // every reconnect replaces that object (createSession), which used to reset
 // the counter and keep the backoff at 5s forever. Reset on 'open'.
 const reconnectAttempts = new Map()
+// Reconnects take seconds and happen several times a day: WABEK is told that a
+// linked number is offline only when it is still offline after this time.
+const OFFLINE_REPORT_MS = 20 * 1000
+const offlineTimers = new Map()   // id → timer, or true once WABEK was told
+// QR / pairing attempts: { requested: last /qr or /pair, asked: last time WABEK
+// asked for the state (its dialog polls while it is open) }. An attempt nobody
+// waits for ends with the current round of codes instead of making new ones for ever.
+const linkRequests = new Map()
+const LINK_KEEP_MS = 5 * 60 * 1000
+const LINK_MAX_MS = 10 * 60 * 1000
+const LINK_ASKED_MS = 90 * 1000
+function linkWatched(id) {
+  const l = linkRequests.get(id)
+  if (!l) return false
+  const now = Date.now()
+  return now - l.requested < LINK_KEEP_MS || (now - l.requested < LINK_MAX_MS && now - l.asked < LINK_ASKED_MS)
+}
 // Where QR sessions live on disk. Railway's container disk is wiped on every
 // deploy/restart, so a Volume must be attached for sessions to survive:
 // set SESSIONS_DIR, or attach a Railway Volume (RAILWAY_VOLUME_MOUNT_PATH is
@@ -123,19 +142,6 @@ app.param('id', (req, res, next, id) => {
 })
 
 // ─── SSRF guard for outbound media URLs ───────────────────
-function isPrivateIp(ip) {
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split('.').map(Number)
-    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
-      (a === 192 && b === 0) || (a === 198 && (b === 18 || b === 19)) || a >= 224
-  }
-  const v6 = String(ip).toLowerCase()
-  if (v6 === '::1' || v6 === '::' || v6.startsWith('fc') || v6.startsWith('fd') || v6.startsWith('fe80')) return true
-  const mapped = v6.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/)
-  return mapped ? isPrivateIp(mapped[1]) : false
-}
-
 async function assertPublicUrl(raw) {
   let url
   try { url = new URL(raw) } catch { throw new Error('Invalid media URL') }
@@ -182,25 +188,7 @@ async function safeDownload(raw) {
 }
 
 // ─── Notify WABEK ─────────────────────────────────────────
-async function notifyWabek(event, instanceId, data) {
-  if (!WABEK_EVENTS_URL) {
-    console.log(`[${instanceId}] ${event}:`, JSON.stringify(data).slice(0, 150))
-    return
-  }
-  try {
-    const r = await fetch(WABEK_EVENTS_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Secret': WABEK_EVENTS_SECRET },
-      body: JSON.stringify({ event, instanceId, data }),
-    })
-    if (!r.ok) {
-      const body = await r.text().catch(() => '')
-      console.error(`[${instanceId}] notify ${event} failed: ${r.status} ${body.slice(0, 150)}`)
-    } else {
-      console.log(`[${instanceId}] notify ${event} → ${r.status}`)
-    }
-  } catch (e) { console.error(`[${instanceId}] notify error:`, e.message) }
-}
+const notifyWabek = createNotifier({ url: WABEK_EVENTS_URL, secret: WABEK_EVENTS_SECRET })
 
 // ─── Supabase session backup ──────────────────────────────
 // Mirrors the whole auth folder (creds.json + every key file) to wa_sessions.
@@ -287,6 +275,35 @@ async function restoreFromSupabase(instanceId) {
   }
 }
 
+// ─── Sent messages a receiver asks for again ──────────────
+// Its phone could not decrypt the message. After a restart texts are read back
+// from WABEK's database; for anything unknown WhatsApp keeps showing "waiting
+// for this message" (an empty message would be shown as the message itself).
+const sentMessages = createSentMessages()
+
+async function readSentText(instanceId, messageId) {
+  if (!SUPABASE_URL || !SUPABASE_KEY || !messageId) return undefined
+  try {
+    const query = new URLSearchParams({
+      select: 'content', limit: '1', wa_message_id: `eq.${messageId}`, instance_id: `eq.${instanceId}`,
+      direction: 'eq.outbound', media_url: 'is.null',
+    })
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/messages?${query}`, { headers: { 'apikey': SUPABASE_KEY, 'Authorization': `Bearer ${SUPABASE_KEY}` } })
+    if (!r.ok) throw new Error(`HTTP ${r.status}`)
+    const text = (await r.json())[0]?.content
+    return text ? { conversation: text } : undefined
+  } catch (e) {
+    console.error(`[${instanceId}] reading sent message ${messageId} failed:`, e.message)
+    return undefined
+  }
+}
+
+async function sendMessage(instanceId, sock, jid, content) {
+  const result = await sock.sendMessage(jid, content)
+  sentMessages.add(instanceId, result)
+  return result
+}
+
 // ─── JID helper ───────────────────────────────────────────
 function toJid(to) {
   if (!to) return null
@@ -368,10 +385,67 @@ async function downloadInboundMedia(msg, msgType) {
   }
 }
 
+async function loadInboundMedia(instanceId, msg, msgType) {
+  const media = await downloadInboundMedia(msg, msgType)
+  if (!media) return null
+  const mediaUrl = await uploadInboundMedia(instanceId, media.buffer, media.mimeType)
+    || `data:${media.mimeType};base64,${media.buffer.toString('base64')}`
+  return { mediaUrl, mimeType: media.mimeType, filename: media.filename }
+}
+
+// ─── End a session ────────────────────────────────────────
+// Forget a number: its socket, saved login and backup. Out of the list first, so
+// the close event of the socket is not taken for a lost connection.
+const dropped = new Map()   // id → when it was ended
+async function dropSession(instanceId, { logout = true } = {}) {
+  const s = sessions.get(instanceId)
+  dropped.set(instanceId, Date.now())
+  connecting.delete(instanceId)
+  sessions.delete(instanceId)
+  reconnectAttempts.delete(instanceId)
+  linkRequests.delete(instanceId)
+  clearOffline(instanceId)
+  clearTimeout(backupTimers.get(instanceId))
+  backupTimers.delete(instanceId)
+  if (s?.sock) {
+    if (logout) { try { await s.sock.logout() } catch {} }
+    try { s.sock.end() } catch {}
+  }
+  try { fs.rmSync(path.join(SESSIONS_DIR, instanceId), { recursive: true, force: true }) } catch {}
+  if (SUPABASE_URL && SUPABASE_KEY) {
+    fetch(`${SUPABASE_URL}/rest/v1/wa_sessions?instance_id=eq.${encodeURIComponent(instanceId)}`, {
+      method: 'DELETE', headers: { 'apikey': SUPABASE_KEY, 'Authorization': `Bearer ${SUPABASE_KEY}` },
+    }).catch(() => {})
+  }
+}
+
+function clearOffline(instanceId) {
+  clearTimeout(offlineTimers.get(instanceId))
+  offlineTimers.delete(instanceId)
+}
+
 // ─── Create session — same as v3 ──────────────────────────
-async function createSession(instanceId) {
+// Two connections with one login push each other out for ever: while a number is
+// being connected everybody waits for that attempt, and a working connection is
+// never replaced. `replacing`: the closed session this one follows; nothing is
+// created when that one was ended meanwhile.
+const connecting = new Map()
+function createSession(instanceId, replacing) {
+  const running = connecting.get(instanceId)
+  if (running) return running
+  const current = sessions.get(instanceId)
+  if (current && !current.closed) return Promise.resolve(current)
+  const attempt = openSession(instanceId, replacing).finally(() => {
+    if (connecting.get(instanceId) === attempt) connecting.delete(instanceId)
+  })
+  connecting.set(instanceId, attempt)
+  return attempt
+}
+
+async function openSession(instanceId, replacing) {
   console.log(`[${instanceId}] Creating session...`)
 
+  const startedAt = Date.now()
   const authDir = path.join(SESSIONS_DIR, instanceId)
 
   // If no local creds, try to restore from Supabase first
@@ -391,6 +465,9 @@ async function createSession(instanceId) {
     scheduleBackup(instanceId)
   }
   const { version }          = await fetchLatestBaileysVersion()
+  if (replacing && sessions.get(instanceId) !== replacing) return null
+  // Ended from WABEK while this was being prepared.
+  if (dropped.get(instanceId) > startedAt) return null
 
   const sock = makeWASocket({
     version, auth: state, logger,
@@ -401,17 +478,16 @@ async function createSession(instanceId) {
     connectTimeoutMs: 60000,
     keepAliveIntervalMs: 25000,   // more frequent pings = faster reconnect detection
     retryRequestDelayMs: 2000,
-    // Provide getMessage so Baileys can retry failed message sends after reconnect
-    getMessage: async (key) => {
-      return { conversation: '' }
-    },
+    getMessage: async (key) => sentMessages.get(instanceId, key.id) || readSentText(instanceId, key.id),
   })
 
-  const session = { sock, qr: null, connected: false, phoneNumber: null }
+  // `linked`: a phone has accepted this session (QR scanned / code entered).
+  const session = { sock, qr: null, connected: false, phoneNumber: null, closed: false, linked: () => !!(state.creds.account || state.creds.registered) }
   sessions.set(instanceId, session)
 
   // Save to disk AND backup to Supabase on every creds update
   sock.ev.on('creds.update', async () => {
+    if (sessions.get(instanceId) !== session) return
     await saveCreds()
     scheduleBackup(instanceId)
   })
@@ -419,10 +495,13 @@ async function createSession(instanceId) {
   sock.ev.on('connection.update', async (update) => {
     const { connection, lastDisconnect, qr } = update
 
+    // Replaced by a newer socket, or ended from WABEK: its events no longer count.
+    if (sessions.get(instanceId) !== session) return
+
     if (qr) {
       try {
         const qrDataUrl = await QRCode.toDataURL(qr, { width: 300, margin: 2 })
-        sessions.get(instanceId).qr = qrDataUrl
+        session.qr = qrDataUrl
         console.log(`[${instanceId}] QR generated`)
         await notifyWabek('qr_updated', instanceId, { qrCode: qrDataUrl })
       } catch (e) { console.error(`[${instanceId}] QR error:`, e.message) }
@@ -432,94 +511,77 @@ async function createSession(instanceId) {
       const phoneNumber = sock.user?.id?.split(':')[0] || sock.user?.id?.split('@')[0]
       // Priority: name → notify → undefined (don't send empty string — let backend keep existing DB value)
       const displayName = sock.user?.name || sock.user?.notify || undefined
-      const s = sessions.get(instanceId)
-      if (s) { s.connected = true; s.phoneNumber = phoneNumber; s.qr = null }
+      session.connected = true; session.phoneNumber = phoneNumber; session.qr = null
       reconnectAttempts.delete(instanceId)
+      linkRequests.delete(instanceId)
+      clearOffline(instanceId)
       console.log(`[${instanceId}] ✅ Connected! Phone: ${phoneNumber} Name: ${displayName || '(none yet)'}`)
       scheduleBackup(instanceId, 500)
       await notifyWabek('connected', instanceId, { phoneNumber, ...(displayName ? { displayName } : {}) })
     }
 
     if (connection === 'close') {
-      const statusCode      = (lastDisconnect?.error instanceof Boom) ? lastDisconnect.error.output?.statusCode : 0
-      const shouldReconnect = statusCode !== DisconnectReason.loggedOut
-      const s = sessions.get(instanceId)
-      if (s) s.connected = false
-      console.log(`[${instanceId}] Disconnected. Code: ${statusCode}, Reconnect: ${shouldReconnect}`)
-      await notifyWabek('disconnected', instanceId, { shouldReconnect, statusCode, loggedOut: !shouldReconnect })
-      if (shouldReconnect) {
-        // Exponential backoff: 5s, 10s, 20s, 40s, max 60s
-        const attempt = (reconnectAttempts.get(instanceId) || 0) + 1
-        reconnectAttempts.set(instanceId, attempt)
-        const delay = Math.min(5000 * Math.pow(2, attempt - 1), 60000)
-        console.log(`[${instanceId}] Reconnecting in ${delay}ms (attempt ${attempt})`)
-        setTimeout(() => {
-          // Deleted / disconnected meanwhile → don't bring it back.
-          if (!sessions.has(instanceId)) { reconnectAttempts.delete(instanceId); return }
-          createSession(instanceId).catch(e => console.error(`[${instanceId}] reconnect error:`, e.message))
-        }, delay)
-      } else {
-        reconnectAttempts.delete(instanceId)
-        sessions.delete(instanceId)
-        try { fs.rmSync(authDir, { recursive: true, force: true }) } catch {}
-        // Also delete from Supabase
-        if (SUPABASE_URL && SUPABASE_KEY) {
-          fetch(`${SUPABASE_URL}/rest/v1/wa_sessions?instance_id=eq.${encodeURIComponent(instanceId)}`, {
-            method: 'DELETE',
-            headers: { 'apikey': SUPABASE_KEY, 'Authorization': `Bearer ${SUPABASE_KEY}` },
-          }).catch(() => {})
-        }
+      const statusCode = (lastDisconnect?.error instanceof Boom) ? lastDisconnect.error.output?.statusCode : 0
+      const loggedOut  = statusCode === DisconnectReason.loggedOut
+      session.connected = false
+      session.closed = true
+      session.qr = null
+      console.log(`[${instanceId}] Disconnected. Code: ${statusCode}, Linked: ${session.linked()}`)
+
+      // Nobody has scanned yet: go on only while someone waits for a code.
+      if (!session.linked()) {
+        const watched = linkWatched(instanceId)
+        if (watched && !loggedOut) return reconnect(2000)
+        await dropSession(instanceId, { logout: false })
+        return notifyWabek('qr_expired', instanceId, { watched })
       }
+
+      if (loggedOut) {
+        await dropSession(instanceId, { logout: false })
+        return notifyWabek('disconnected', instanceId, { shouldReconnect: false, statusCode, loggedOut: true })
+      }
+
+      // WhatsApp asks for a new connection right after linking.
+      if (statusCode === DisconnectReason.restartRequired) return reconnect(0)
+
+      if (!offlineTimers.has(instanceId)) {
+        offlineTimers.set(instanceId, setTimeout(() => {
+          offlineTimers.set(instanceId, true)
+          notifyWabek('disconnected', instanceId, { shouldReconnect: true, statusCode, loggedOut: false })
+        }, OFFLINE_REPORT_MS))
+      }
+      // Another connection took over with the same login (a second server during a
+      // deploy): coming back would only push that one out. WABEK hears that the number
+      // is offline; Reconnect there starts it again.
+      if (statusCode === DisconnectReason.connectionReplaced) {
+        console.warn(`[${instanceId}] Replaced by another connection, not reconnecting`)
+        return
+      }
+      // Exponential backoff: 5s, 10s, 20s, 40s, max 60s
+      const attempt = (reconnectAttempts.get(instanceId) || 0) + 1
+      reconnectAttempts.set(instanceId, attempt)
+      const delay = Math.min(5000 * Math.pow(2, attempt - 1), 60000)
+      console.log(`[${instanceId}] Reconnecting in ${delay}ms (attempt ${attempt})`)
+      reconnect(delay)
     }
   })
 
-  sock.ev.on('messages.upsert', async ({ messages, type }) => {
-    if (type !== 'notify') return
-    for (const msg of messages) {
-      if (msg.key.fromMe) continue
-      const rawJid = msg.key.remoteJid || ''
-      if (!rawJid) continue
-      const from = rawJid.endsWith('@s.whatsapp.net') ? rawJid.replace('@s.whatsapp.net', '') : rawJid
-
-      const m = msg.message || {}, isPtt = !!m.audioMessage?.ptt
-      const msgType = m.imageMessage ? 'image' : m.videoMessage ? 'video'
-        : m.audioMessage && isPtt ? 'ptt' : m.audioMessage ? 'audio'
-        : m.documentMessage ? 'document' : m.stickerMessage ? 'sticker'
-        : m.locationMessage ? 'location' : 'text'
-      // Shared location (commerce: delivery address of an order).
-      const location = m.locationMessage ? {
-        latitude: m.locationMessage.degreesLatitude, longitude: m.locationMessage.degreesLongitude,
-        name: m.locationMessage.name || '', address: m.locationMessage.address || '',
-      } : null
-
-      const text = m.conversation || m.extendedTextMessage?.text
-        || m.imageMessage?.caption || m.videoMessage?.caption || m.documentMessage?.caption || ''
-
-      let mediaUrl = null, mimeType = null, filename = null
-      if (msgType !== 'text' && msgType !== 'location') {
-        try {
-          const media = await downloadInboundMedia(msg, msgType)
-          if (media) {
-            mediaUrl = await uploadInboundMedia(instanceId, media.buffer, media.mimeType)
-              || `data:${media.mimeType};base64,${media.buffer.toString('base64')}`
-            mimeType = media.mimeType
-            filename = media.filename
-          }
-        } catch (e) { console.error(`[${instanceId}] media error:`, e.message) }
-      }
-
-      // Groups (WABEK #109): who wrote in the group. `participant` may be a
-      // LID (…@lid); `participantPn` is the phone JID when WhatsApp shares it.
-      // Extra fields only — older WABEK builds ignore them.
-      const isGroup = rawJid.endsWith('@g.us')
-      await notifyWabek('message_received', instanceId, {
-        messageId: msg.key.id, from, pushName: msg.pushName || '',
-        type: msgType, text, mediaUrl, mimeType, filename, location,
-        timestamp: msg.messageTimestamp,
-        ...(isGroup ? { isGroup: true, participant: msg.key.participant || null, participantPn: msg.key.participantPn || null } : {}),
+  // Deleted, disconnected or already replaced meanwhile → don't bring it back.
+  function reconnect(delay) {
+    setTimeout(() => {
+      if (sessions.get(instanceId) !== session) return
+      createSession(instanceId, session).catch(e => {
+        console.error(`[${instanceId}] reconnect error:`, e.message)
+        reconnect(60000)
       })
-    }
-  })
+    }, delay)
+  }
+
+  sock.ev.on('messages.upsert', createInboundHandler({
+    instanceId,
+    notify: (event, data) => notifyWabek(event, instanceId, data, { retry: true }),
+    loadMedia: (msg, msgType) => loadInboundMedia(instanceId, msg, msgType),
+  }))
 
   sock.ev.on('messages.update', async (updates) => {
     for (const u of updates) {
@@ -531,7 +593,7 @@ async function createSession(instanceId) {
       const statusMap = { 0: 'failed', 1: 'sent', 2: 'sent', 3: 'delivered', 4: 'read', 5: 'read' }
       const status = statusMap[code]
       if (!status) continue
-      await notifyWabek('message_status', instanceId, { messageId: u.key.id, status })
+      await notifyWabek('message_status', instanceId, { messageId: u.key.id, status }, { retry: true })
     }
   })
 
@@ -619,6 +681,8 @@ async function restoreSessions() {
   console.log(`[startup] disk=[${diskIds.join(',')}] supabase=[${supabaseIds.join(',')}] restoring=[${validIds.join(',')}]`)
 
   for (const instanceId of validIds) {
+    // Somebody asked for it (a send, a new code) since the start.
+    if (sessions.has(instanceId) || connecting.has(instanceId)) continue
     try {
       await createSession(instanceId)
       console.log(`[startup] ✅ Restored: ${instanceId}`)
@@ -664,15 +728,28 @@ app.get('/health', (req, res) => {
   })
 })
 
+const sessionState = (s) => ({
+  connected: s.connected, phoneNumber: s.phoneNumber, linked: s.linked(), status: s.connected ? 'connected' : s.qr ? 'qr_pending' : 'initializing',
+})
+
 app.post('/instance/:id/qr', auth, async (req, res) => {
   const { id } = req.params
-  if (!sessions.has(id)) {
-    await createSession(id)
-    await new Promise(r => setTimeout(r, 3000))
+  let before = sessions.get(id)
+  if (!before?.connected) linkRequests.set(id, { requested: Date.now(), asked: Date.now() })
+  // Linked but offline: try the saved link now, or with `fresh` give it up for a new code.
+  if (before && !before.connected && before.linked() && req.body?.fresh === true) {
+    await dropSession(id)
+    linkRequests.set(id, { requested: Date.now(), asked: Date.now() })
+    before = undefined
+  }
+  // A closed session without a phone would only show its next code after a pause.
+  if (!before || before.closed) {
+    await createSession(id, before)
+    for (let i = 0; i < 12 && !sessions.get(id)?.qr && !sessions.get(id)?.connected; i++) await new Promise(r => setTimeout(r, 250))
   }
   const s = sessions.get(id)
   if (!s) return res.status(500).json({ error: 'Failed to create session' })
-  res.json({ instanceId: id, qrCode: s.qr || null, connected: s.connected, phoneNumber: s.phoneNumber, status: s.connected ? 'connected' : s.qr ? 'qr_pending' : 'initializing' })
+  res.json({ instanceId: id, qrCode: s.qr || null, ...sessionState(s) })
 })
 
 // Link a number with an 8-character pairing code instead of a QR (WhatsApp →
@@ -683,7 +760,8 @@ app.post('/instance/:id/pair', auth, async (req, res) => {
   const digits = String(req.body?.phone || '').replace(/\D/g, '')
   if (!/^\d{8,15}$/.test(digits)) return res.status(400).json({ error: 'Invalid phone number', code: 'invalid_phone' })
   try {
-    if (!sessions.has(id)) await createSession(id)
+    if (!sessions.get(id)?.connected) linkRequests.set(id, { requested: Date.now(), asked: Date.now() })
+    if (!sessions.has(id) || sessions.get(id).closed) await createSession(id, sessions.get(id))
     let s = sessions.get(id)
     if (!s) return res.status(500).json({ error: 'Failed to create session' })
     if (s.connected) return res.json({ instanceId: id, connected: true, phoneNumber: s.phoneNumber, status: 'connected' })
@@ -718,8 +796,8 @@ app.post('/instance/:id/send', auth, async (req, res) => {
   try {
     const jid    = toJid(to)
     const result = mediaUrl && mediaType
-      ? await s.sock.sendMessage(jid, buildMediaPayload(mediaType, await safeDownload(mediaUrl), caption || text || '', filename, mimetype))
-      : await s.sock.sendMessage(jid, { text })
+      ? await sendMessage(id, s.sock, jid, buildMediaPayload(mediaType, await safeDownload(mediaUrl), caption || text || '', filename, mimetype))
+      : await sendMessage(id, s.sock, jid, { text })
     res.json({ success: true, messageId: result?.key?.id })
   } catch (e) {
     console.error(`[${id}] send error:`, e.message)
@@ -736,7 +814,7 @@ app.post('/instance/:id/send-media', auth, async (req, res) => {
   if (!s.connected) return res.status(400).json({ error: 'Instance not connected' })
   try {
     const media  = await safeDownload(mediaUrl)
-    const result = await s.sock.sendMessage(toJid(to), buildMediaPayload(mediaType, media, caption || '', filename, mimetype))
+    const result = await sendMessage(id, s.sock, toJid(to), buildMediaPayload(mediaType, media, caption || '', filename, mimetype))
     res.json({ success: true, messageId: result?.key?.id })
   } catch (e) {
     console.error(`[${id}] send-media error:`, e.message)
@@ -750,10 +828,11 @@ app.post('/instance/:id/restore', auth, async (req, res) => {
     return res.json({ ok: true, status: 'already_connected', phoneNumber: sessions.get(id).phoneNumber })
   const credsFile = path.join(SESSIONS_DIR, id, 'creds.json')
   const hasDisk   = fs.existsSync(credsFile)
-  const hasSupa   = await restoreFromSupabase(id)
+  // The login on the disk is newer than the backup and in use: never overwritten.
+  const hasSupa   = !hasDisk && await restoreFromSupabase(id)
   if (!hasDisk && !hasSupa) return res.status(404).json({ error: 'No saved credentials', needsQR: true })
   try {
-    await createSession(id)
+    await createSession(id, sessions.get(id))
     for (let i = 0; i < 30; i++) {
       await new Promise(r => setTimeout(r, 500))
       const s = sessions.get(id)
@@ -768,38 +847,21 @@ app.post('/instance/:id/restore', auth, async (req, res) => {
 })
 
 app.get('/instance/:id/status', auth, (req, res) => {
-  const s = sessions.get(req.params.id)
-  if (!s) return res.json({ instanceId: req.params.id, status: 'not_found', connected: false })
-  res.json({ instanceId: req.params.id, connected: s.connected, phoneNumber: s.phoneNumber, hasQR: !!s.qr, status: s.connected ? 'connected' : s.qr ? 'qr_pending' : 'initializing' })
+  const { id } = req.params
+  const s = sessions.get(id)
+  if (!s) return res.json({ instanceId: id, status: 'not_found', connected: false })
+  const waiting = linkRequests.get(id)
+  if (waiting) waiting.asked = Date.now()
+  res.json({ instanceId: id, qrCode: s.qr || null, hasQR: !!s.qr, ...sessionState(s) })
 })
 
 app.post('/instance/:id/disconnect', auth, async (req, res) => {
-  const { id } = req.params
-  const s = sessions.get(id)
-  if (s?.sock) { try { await s.sock.logout() } catch {} try { s.sock.end() } catch {} }
-  sessions.delete(id)
-  reconnectAttempts.delete(id)
-  try { fs.rmSync(path.join(SESSIONS_DIR, id), { recursive: true, force: true }) } catch {}
-  if (SUPABASE_URL && SUPABASE_KEY) {
-    fetch(`${SUPABASE_URL}/rest/v1/wa_sessions?instance_id=eq.${encodeURIComponent(id)}`, {
-      method: 'DELETE', headers: { 'apikey': SUPABASE_KEY, 'Authorization': `Bearer ${SUPABASE_KEY}` },
-    }).catch(() => {})
-  }
+  await dropSession(req.params.id)
   res.json({ success: true })
 })
 
 app.delete('/instance/:id', auth, async (req, res) => {
-  const { id } = req.params
-  const s = sessions.get(id)
-  if (s?.sock) { try { await s.sock.logout() } catch {} try { s.sock.end() } catch {} }
-  sessions.delete(id)
-  reconnectAttempts.delete(id)
-  try { fs.rmSync(path.join(SESSIONS_DIR, id), { recursive: true, force: true }) } catch {}
-  if (SUPABASE_URL && SUPABASE_KEY) {
-    fetch(`${SUPABASE_URL}/rest/v1/wa_sessions?instance_id=eq.${encodeURIComponent(id)}`, {
-      method: 'DELETE', headers: { 'apikey': SUPABASE_KEY, 'Authorization': `Bearer ${SUPABASE_KEY}` },
-    }).catch(() => {})
-  }
+  await dropSession(req.params.id)
   res.json({ success: true })
 })
 
@@ -883,7 +945,7 @@ app.get('/instances', auth, (req, res) => {
     restoreDone: RESTORE_DONE,
     persistent: SESSIONS_PERSISTENT,
     supabaseBackup: !!(SUPABASE_URL && SUPABASE_KEY),
-    instances: [...sessions.entries()].map(([id, s]) => ({ id, connected: s.connected, phoneNumber: s.phoneNumber, status: s.connected ? 'connected' : s.qr ? 'qr_pending' : 'initializing' })),
+    instances: [...sessions.entries()].map(([id, s]) => ({ id, ...sessionState(s) })),
   })
 })
 

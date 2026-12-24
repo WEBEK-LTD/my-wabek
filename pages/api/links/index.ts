@@ -2,9 +2,10 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { randomCode } from '@/lib/security'
-import { rateLimitByKey } from '@/lib/middleware'
+import { rateLimitByKey, refuseOverPlanLimit } from '@/lib/middleware'
 import { checkLinkDestination, LINK_REJECTION_MESSAGES } from '@/lib/link-safety'
 import { v4 as uuidv4 } from 'uuid'
+import { selectAll } from '@/lib/reports/server'
 
 const CODE_ALPHABET = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
 // Per account: enough for any campaign workflow, too few for a spam run.
@@ -16,8 +17,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
 
   if (req.method === 'GET') {
-    const { data } = await db.from('tracked_links').select('*, link_clicks(count)').eq('user_id', user.userId).order('created_at', { ascending: false })
-    return res.status(200).json({ links: data || [] })
+    try {
+      return res.status(200).json({ links: await selectAll(db.from('tracked_links').select('*').eq('user_id', user.userId).order('created_at', { ascending: false }).order('id'), 5000) })
+    } catch (e) {
+      console.error('[links] list error:', (e as Error)?.message)
+      return res.status(500).json({ error: 'Failed to load links' })
+    }
   }
 
   if (req.method === 'POST') {
@@ -30,10 +35,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!(await rateLimitByKey(res, `links:create:${user.userId}`, CREATE_LIMIT))) return
 
     if (campaign_id) {
-      const { data: camp } = await db.from('campaigns').select('id')
+      const { data: camp, error } = await db.from('campaigns').select('id')
         .eq('id', String(campaign_id)).eq('user_id', user.userId).maybeSingle()
+      if (error) return res.status(500).json({ error: 'Failed to create link' })
       if (!camp) return res.status(400).json({ error: 'Campaign not found' })
     }
+
+    if (await refuseOverPlanLimit(res, user.userId, 'links')) return
 
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://waabek.com'
 

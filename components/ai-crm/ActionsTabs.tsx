@@ -1,5 +1,5 @@
 // AI page → Review (turns waiting for a human) and Activity log (every agent action).
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
@@ -11,6 +11,7 @@ import { Avatar, Badge, Button, Card, EmptyState, Select, Skeleton, Textarea, cn
 import { LoadError } from '@/components/analytics/LoadError'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/ai-crm/agent'
+import { sendErrorText } from '@/lib/send-error-text'
 import { contactLabel as contactText } from '@/lib/channels/phone-display'
 
 type Key = keyof typeof messages.en
@@ -39,7 +40,10 @@ function useDescribe() {
   return (a: ActionRow): string => {
     const p = a.payload || {}
     switch (a.kind) {
-      case 'set_field': return t('field_set', { field: String(p.field || ''), value: String(p.value || '') })
+      case 'set_field': {
+        const line = t('field_set', { field: String(p.field || ''), value: String(a.result?.value || p.value || '') })
+        return a.result?.suggested ? `${line} · ${t('field_suggested')}` : line
+      }
       case 'book': return t('at_time', { time: fmtDateTime(String(p.start || '')) })
       case 'send_quote': {
         const n = Array.isArray(p.items) ? p.items.length : 0
@@ -54,19 +58,25 @@ function useDescribe() {
   }
 }
 
+/** The reason a step failed: a code of the agent, or what the WhatsApp senders answered. */
+function useStepError() {
+  const { t, lang } = useT(messages)
+  return (error: string) => (`r_${error}` in messages.en ? t(`r_${error}` as Key) : sendErrorText(error, lang))
+}
+
 function contactLabel(c: { name: string | null; phone: string } | undefined) {
   return c ? contactText(c, '—') : '—'
 }
 
 // ── Review ────────────────────────────────────────────────────────────────────
 
-export function ReviewTab({ canEdit, onCount }: { canEdit: boolean; onCount?: (n: number) => void }) {
+export function ReviewTab({ canEdit }: { canEdit: boolean }) {
   const { t, fmtRelative } = useT(messages)
   const describe = useDescribe()
+  const stepError = useStepError()
   const qc = useQueryClient()
   const q = useQuery<ActionsResp>('ai-review', () => axios.get('/api/ai-crm/actions', { params: { status: 'pending_review', limit: 100 } }).then(r => r.data), { retry: false, refetchInterval: 30_000 })
   const [drafts, setDrafts] = useState<Record<string, string>>({})
-  useEffect(() => { if (q.data) onCount?.(q.data.pending_reviews) }, [q.data, onCount])
 
   const runs = useMemo(() => {
     const m = new Map<string, ActionRow[]>()
@@ -75,12 +85,17 @@ export function ReviewTab({ canEdit, onCount }: { canEdit: boolean; onCount?: (n
   }, [q.data])
 
   const review = useMutation((p: { run_id: string; decision: 'approve' | 'reject'; reply?: string }) => axios.post('/api/ai-crm/actions/review', p), {
-    onSuccess: (_r, p) => { toast.success(p.decision === 'approve' ? t('approved') : t('rejected')); qc.invalidateQueries('ai-review'); qc.invalidateQueries('ai-activity') },
-    onError: (e: unknown) => {
-      const code = (e as { response?: { data?: { code?: string } } })?.response?.data?.code
-      toast.error(code === 'expired' ? t('expired') : code === 'already_decided' ? t('already') : t('review_failed'))
-      qc.invalidateQueries('ai-review')
+    onSuccess: (_r, p) => {
+      toast.success(p.decision === 'approve' ? t('approved') : t('rejected'))
+      setDrafts(({ [p.run_id]: _done, ...rest }) => rest)
+      qc.invalidateQueries('ai-activity')
     },
+    onError: (e: unknown) => {
+      const { code, reason } = (e as { response?: { data?: { code?: string; reason?: string } } })?.response?.data || {}
+      toast.error(code === 'expired' ? t('expired') : code === 'already_decided' || code === 'not_found' ? t('already') : code === 'gone' ? t('review_gone')
+        : code === 'reply_limit' ? t('review_limit') : code === 'send_failed' && reason ? t('review_not_sent', { reason: stepError(reason) }) : t('review_failed'))
+    },
+    onSettled: () => { qc.invalidateQueries('ai-review'); qc.invalidateQueries('ai-review-count') },
   })
 
   if (q.isLoading) return <div className="space-y-3"><Card><Skeleton lines={4} /></Card><Card><Skeleton lines={4} /></Card></div>
@@ -116,6 +131,7 @@ export function ReviewTab({ canEdit, onCount }: { canEdit: boolean; onCount?: (n
                   {run.reply ? (
                     <Textarea className="mt-2" rows={4} value={draft} disabled={!canEdit} onChange={e => setDrafts(d => ({ ...d, [run.id]: e.target.value }))} dir="auto" aria-label={t('proposed_reply')} />
                   ) : <p className="mt-2 text-sm text-muted">—</p>}
+                  {run.reply?.error && <p role="status" className="mt-2 text-xs text-danger">{t('review_not_sent', { reason: stepError(run.reply.error) })}</p>}
                   {run.actions.length > 0 && (
                     <div className="mt-3">
                       <p className="text-xs font-semibold uppercase tracking-wide text-muted">{t('proposed_actions')}</p>
@@ -155,11 +171,18 @@ export function ReviewTab({ canEdit, onCount }: { canEdit: boolean; onCount?: (n
 export function ActivityTab() {
   const { t, fmtDateTime } = useT(messages)
   const describe = useDescribe()
+  const stepError = useStepError()
   const [kind, setKind] = useState('')
   const [status, setStatus] = useState('')
   const q = useInfiniteQuery<ActionsResp>(['ai-activity', kind, status],
-    ({ pageParam }) => axios.get('/api/ai-crm/actions', { params: { kind: kind || undefined, status: status || undefined, before: pageParam, limit: 50 } }).then(r => r.data),
-    { getNextPageParam: last => (last.has_more ? last.actions[last.actions.length - 1]?.created_at : undefined), retry: false })
+    ({ pageParam }) => axios.get('/api/ai-crm/actions', { params: { kind: kind || undefined, status: status || undefined, ...pageParam, limit: 50 } }).then(r => r.data),
+    {
+      getNextPageParam: last => {
+        const end = last.has_more ? last.actions[last.actions.length - 1] : undefined
+        return end && { before: end.created_at, before_id: end.id }
+      },
+      retry: false,
+    })
   const rows = (q.data?.pages || []).flatMap(p => p.actions)
   const contacts = (q.data?.pages || []).flatMap(p => p.contacts)
 
@@ -194,7 +217,7 @@ export function ActivityTab() {
                       {a.kind === 'handoff' && typeof a.payload?.draft === 'string' && a.payload.draft && (
                         <p className="mt-1 line-clamp-2 text-xs text-muted" dir="auto">{t('draft')}: {String(a.payload.draft)}</p>
                       )}
-                      {a.error && <p className="mt-0.5 text-xs text-danger">{`r_${a.error}` in messages.en ? t(`r_${a.error}` as Key) : a.error}</p>}
+                      {a.error && <p className="mt-0.5 text-xs text-danger">{stepError(a.error)}</p>}
                     </div>
                     <time dateTime={a.created_at} className="hidden shrink-0 text-xs text-muted tabular sm:block">{fmtDateTime(a.created_at)}</time>
                   </li>

@@ -46,6 +46,8 @@ export interface OrderDetail {
   zone: { id: string; name: string } | null
   actors: Record<string, string>
   next_statuses: OrderStatus[]
+  /** Its discount is undecided or was refused: it can only be cancelled, nothing is paid and the customer gets no message. */
+  hold?: 'approval_pending' | 'approval_rejected' | null
 }
 
 export interface PayMethods {
@@ -66,7 +68,7 @@ export const PAYMENT_TONE: Record<string, Tone> = {
 export const isDestructive = (s: OrderStatus) => s === 'cancelled' || s === 'returned'
 
 /** Amount still to collect. */
-export const amountDue = (o: Pick<Order, 'total' | 'amount_paid'>) => Math.max(0, Math.round(((Number(o.total) || 0) - (Number(o.amount_paid) || 0)) * 100) / 100)
+export const amountDue = (o: Pick<Order, 'total' | 'amount_paid'>) => Math.max(0, Math.round(((Number(o.total) || 0) - (Number(o.amount_paid) || 0)) * 1000) / 1000)
 
 /** A payment link can be sent while money is due on a live order. */
 export const canRequestPayment = (o: Order) => amountDue(o) > 0 && o.status !== 'cancelled' && o.status !== 'returned' && o.payment_status !== 'refunded'

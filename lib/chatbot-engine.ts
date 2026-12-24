@@ -1,11 +1,12 @@
 import { smartSend, smartSendWAWeb, SmartSendResult } from '@/lib/wa-smart-send'
 import { supabaseAdmin } from './supabase'
-import { isValidAssignee, saveConversationAssignment } from './inbox-access'
+import { saveConversationAssignment } from './inbox-access'
+import { mayOpenConversation } from './team-recipients'
 import { emitWebhookEvent } from './outgoing-webhooks'
 import { z } from 'zod'
 import { anyKeywordMatches, cleanKeywords, isMediaPlaceholder, normalizeText, toLatinDigits } from './bot-text'
 import { botRepliesRateLimited, createPlanCheck, findContactId, isWAWebInstance, PlanCheck, sleepUntil } from './bot-guard'
-import { BOT_INLINE_DELAY_MS, botJobsAvailable, delayNodeMs, enqueueBotJob } from './bot-jobs'
+import { botJobsAvailable, countBotRun, delayNodeMs, enqueueBotJob, inlineDelayMs } from './bot-jobs'
 import { v4 as uuidv4 } from 'uuid'
 import { channelTargetOf, messageScopeColumn } from './channels/bot-target'
 
@@ -94,42 +95,67 @@ export function firstEdge<E extends EdgeLike>(edges: E[], nodeId: string): E | u
 
 /** Result of a condition node against the session variables. */
 export function evaluateCondition(data: Record<string, unknown>, variables: Record<string, unknown>): boolean {
-  const variable = String(variables[data.variable as string] || '')
+  // Compared like keywords: case, Arabic letter variants, tashkeel and digits do not matter.
+  const variable = normalizeText(toLatinDigits(String(variables[data.variable as string] ?? '')))
   const op = data.operator as string
-  const val = (data.value as string) || ''
+  const val = normalizeText(toLatinDigits(String(data.value ?? '')))
   if (op === 'equals') return variable === val
-  if (op === 'contains') return variable.toLowerCase().includes(val.toLowerCase())
-  if (op === 'starts_with') return variable.toLowerCase().startsWith(val.toLowerCase())
-  if (op === 'not_empty') return !!variable
+  if (op === 'contains') return variable.includes(val)
+  if (op === 'starts_with') return variable.startsWith(val)
+  if (op === 'not_empty') return !!String(variables[data.variable as string] ?? '').trim()
   return false
 }
 
-/** Edge labelled 'true' / 'false' for the result, else the first edge. */
+/**
+ * The unlabelled edge out of a branching step: "any other case" of older
+ * flows. A labelled edge belongs to its own choice and is never a fallback.
+ */
+const otherEdge = <E extends EdgeLike>(edges: E[], nodeId: string): E | undefined =>
+  edges.find(e => e.source === nodeId && !e.label)
+
+/** Edge labelled 'true' / 'false' for the result, else the unlabelled one. None: the flow stops there. */
 export function conditionEdge<E extends EdgeLike>(edges: E[], nodeId: string, result: boolean): E | undefined {
-  return edges.find(e => e.source === nodeId && e.label === (result ? 'true' : 'false')) || firstEdge(edges, nodeId)
+  return edges.find(e => e.source === nodeId && e.label === (result ? 'true' : 'false')) || otherEdge(edges, nodeId)
 }
 
 /**
- * The button the user picked: by text (normalised: case, Arabic letter
- * variants, tashkeel), id, or its 1-based number — also typed with
+ * The button the user picked: by id, text (normalised: case, Arabic letter
+ * variants, tashkeel), or its 1-based number — also typed with
  * Arabic-Indic (١٢٣) or Persian (۱۲۳) digits.
  */
 export function matchButton<B extends ChatbotButton>(buttons: B[], input: string): B | undefined {
   const raw = String(input || '').trim()
   const norm = normalizeText(raw)
   const digits = toLatinDigits(raw).replace(/[.)\-\s]+$/, '').trim()
-  return buttons.find((b, i) =>
-    (norm !== '' && normalizeText(String(b.text || '')) === norm) ||
-    (b.id !== undefined && b.id === raw) ||
-    String(i + 1) === digits
-  )
+  return buttons.find(b => b.id !== undefined && b.id === raw)
+    || buttons.find(b => norm !== '' && normalizeText(String(b.text || '')) === norm)
+    || buttons.find((_, i) => String(i + 1) === digits)
 }
 
-/** Edge labelled with the picked button's text or id, else the first edge. */
+/** Edge labelled with the picked button's id, or with its text (flows saved before the editor used ids), else the unlabelled one. */
 export function buttonEdge<E extends EdgeLike>(edges: E[], nodeId: string, matched: ChatbotButton | undefined): E | undefined {
-  return matched
-    ? edges.find(e => e.source === nodeId && (e.label === matched.text || (matched.id !== undefined && e.label === matched.id))) || firstEdge(edges, nodeId)
-    : firstEdge(edges, nodeId)
+  const own = matched && (
+    edges.find(e => e.source === nodeId && !!e.label && matched.id !== undefined && e.label === matched.id)
+    || edges.find(e => e.source === nodeId && !!e.label && e.label === matched.text)
+    || edges.find(e => e.source === nodeId && !!e.label && normalizeText(e.label) === normalizeText(matched.text)))
+  return own || otherEdge(edges, nodeId)
+}
+
+/** Session variable: the step whose buttons were already sent again after a reply that matched none. */
+export const BUTTONS_REPEATED = '_repeated'
+
+/**
+ * What follows a reply to a buttons step: a branch; the end when the picked
+ * button leads nowhere; the buttons again, once, when the reply matches none
+ * of them, then the chat is left to the team.
+ */
+export function buttonsOutcome<E extends EdgeLike>(edges: E[], node: { id: string; data?: Record<string, unknown> }, reply: string, variables: Record<string, unknown>):
+  { matched?: ChatbotButton; go: E } | { matched?: ChatbotButton; stop: 'picked' | 'unknown' } | { repeat: true } {
+  const matched = matchButton((node.data?.buttons as ChatbotButton[]) || [], reply)
+  const edge = buttonEdge(edges, node.id, matched)
+  if (edge) return { matched, go: edge }
+  if (matched) return { matched, stop: 'picked' }
+  return variables[BUTTONS_REPEATED] === node.id ? { stop: 'unknown' } : { repeat: true }
 }
 
 /** Replace {{variable}} placeholders with session variables. */
@@ -170,13 +196,14 @@ export function flowTriggerKind(flow: FlowLike): 'keyword' | 'first_message' | '
 /**
  * Whether a flow's trigger matches `message` (shared with the tester).
  * Keyword flows: whole-word, normalised match of a non-empty keyword.
- * any_message / first_message: any text message — not a bare media
- * placeholder ("[image]") — (first_message also needs `isFirst`).
+ * any_message / first_message: any text message (first_message also needs
+ * `isFirst`). A bare media placeholder ("[image]") is not something the
+ * contact wrote: it triggers nothing.
  */
 export function flowTriggerMatches(flow: FlowLike, message: string, isFirst = true): boolean {
   const kind = flowTriggerKind(flow)
-  if (kind === 'keyword') return anyKeywordMatches(message, flow.trigger_keywords || [])
   if (isMediaPlaceholder(message) || !String(message || '').trim()) return false
+  if (kind === 'keyword') return anyKeywordMatches(message, flow.trigger_keywords || [])
   return kind === 'any_message' || isFirst
 }
 
@@ -364,9 +391,7 @@ export async function processChatbotMessage(params: {
     // 6. Execute from start node
     const replied = await executeNode(startNode, newSession, matched, { instance, contactId, deadline: params.deadline, emit })
 
-    await db.from('chatbot_flows')
-      .update({ trigger_count: (matched.trigger_count || 0) + 1 })
-      .eq('id', matched.id)
+    await countBotRun('chatbot', matched.id)
 
     return replied
   } catch (err) {
@@ -425,14 +450,21 @@ async function continueFlow(
 
   // Handle button selection
   if (currentNode.type === 'buttons') {
-    const buttons = (currentNode.data.buttons as Array<{ id: string; text: string }>) || []
-    const matched = matchButton(buttons, userInput)
-    const r = await goTo(buttonEdge(edges, currentNode.id, matched))
-    if (r !== null) return r
-    // Re-send buttons
-    await sendMsg(currentNode, session, env)
-    await saveSession(session)
-    return true
+    const out = buttonsOutcome(edges, currentNode, userInput, session.variables)
+    if ('repeat' in out) {
+      await sendMsg(currentNode, session, env)
+      await saveSession(session, { variables: { ...session.variables, [BUTTONS_REPEATED]: currentNode.id } })
+      return true
+    }
+    if ('go' in out) {
+      const { [BUTTONS_REPEATED]: _done, ...rest } = session.variables
+      session.variables = rest
+      const r = await goTo(out.go)
+      if (r !== null) return r
+    }
+    // The picked button leads nowhere, or a second reply matched none: the flow is over.
+    await saveSession(session, { is_active: false })
+    return !('stop' in out && out.stop === 'unknown')
   }
 
   // Default: move to next node
@@ -456,14 +488,14 @@ async function continueFlow(
 const MAX_STEPS_PER_RUN = 25
 
 interface RunContext { steps: number; visited: Set<string>; inlineDelayLeftMs: number }
-const newRun = (): RunContext => ({ steps: 0, visited: new Set<string>(), inlineDelayLeftMs: BOT_INLINE_DELAY_MS })
+const newRun = (deadline?: number): RunContext => ({ steps: 0, visited: new Set<string>(), inlineDelayLeftMs: inlineDelayMs(deadline) })
 
 async function executeNode(
   node: ChatbotNode,
   session: Session,
   flow: Record<string, unknown>,
   env: RunEnv,
-  run: RunContext = newRun()
+  run: RunContext = newRun(env.deadline)
 ): Promise<boolean> {
   const db = supabaseAdmin()
   const edges: ChatbotEdge[] = (flow.edges as ChatbotEdge[]) || []
@@ -579,22 +611,17 @@ async function executeNode(
       const assignedTo = node.data.assigned_to as string
       if (assignedTo) {
         const contactId = env.contactId || await findContactId(session.user_id, session.contact_phone)
-        // The assignee must be the owner or one of the owner's team members
-        const assigneeOk = await isValidAssignee(db, session.user_id, assignedTo)
         const target = channelTargetOf(instance)
-        if (contactId && assigneeOk && target) {
-          const { error } = await db.from('conversation_assignments').update({ assigned_to: assignedTo, status: 'open', updated_at: new Date().toISOString() })
-            .eq('id', target.conversationId).eq('owner_id', session.user_id)
-          if (error) console.error('[CHATBOT] assign failed:', error.message)
-        } else if (contactId && assigneeOk) {
-          const { error } = await saveConversationAssignment(db, {
-            owner_id: session.user_id,
-            contact_id: contactId,
-            instance_id: (instance.id as string) || null,
-            assigned_to: assignedTo,
-            status: 'open',
-            updated_at: new Date().toISOString(),
-          })
+        const instanceId = target ? null : (instance.id as string) || null
+        // The owner, or a team member who can open this conversation; else it waits, open, for anyone.
+        const patch = {
+          ...(await mayOpenConversation(session.user_id, assignedTo, instanceId) ? { assigned_to: assignedTo } : {}),
+          status: 'open', updated_at: new Date().toISOString(),
+        }
+        if (contactId) {
+          const { error } = target
+            ? await db.from('conversation_assignments').update(patch).eq('id', target.conversationId).eq('owner_id', session.user_id)
+            : await saveConversationAssignment(db, { owner_id: session.user_id, contact_id: contactId, instance_id: instanceId, ...patch })
           if (error) console.error('[CHATBOT] assign failed:', error.message)
         }
       }

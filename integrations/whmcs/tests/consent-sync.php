@@ -338,5 +338,32 @@ Consent::set(4, true, 'client');
 $reset();
 check($value(4) === '' && Consent::allows(4, false), 'legacy: opt-in unticks the opt-out box');
 
+// ── The Consent page shows every client: pages and a client filter ──────────
+$s->table('tblclients', function (Blueprint $t) {
+    $t->string('lastname')->default('');
+    $t->string('companyname')->default('');
+});
+Capsule::table('mod_wabek_consent')->delete();
+for ($i = 1001; $i <= 1120; $i++) {
+    Capsule::table('tblclients')->insert(['id' => $i, 'firstname' => 'Client' . $i]);
+    Capsule::table('mod_wabek_consent')->insert(['client_id' => $i, 'opted_in' => 1, 'opted_out' => 0, 'source' => 'admin', 'updated_at' => '2026-12-01 10:00:00']);
+}
+$_SESSION['adminid'] = 1;
+$consentPage = function (array $get): string {
+    $_GET = ['page' => 'consent'] + $get;
+    return (new \WABEK\Admin\AdminController(['modulelink' => 'addonmodules.php?module=wabek']))->render();
+};
+$seen = [];
+foreach (['1' => 50, '2' => 50, '3' => 20] as $p => $n) {
+    $html = $consentPage(['p' => (string) $p]);
+    preg_match_all('/Client(1\d{3})/', $html, $m);
+    $seen = array_merge($seen, $m[1]);
+    check(count($m[1]) === $n, "consent page $p lists $n clients");
+    check(strpos($html, 'page=consent&amp;p=') !== false && substr_count($html, 'wb-pager') === 1, "consent page $p has the pager");
+}
+check(count(array_unique($seen)) === 120, 'every client is on one of the pages');
+$html = $consentPage(['client' => '1007']);
+check(preg_match_all('/Client1\d{3}/', $html) === 1 && strpos($html, 'wb-pager') === false, 'the client filter finds one client, no pager');
+
 printf("consent-sync: %d passed, %d failed\n", $passes, count($fails));
 exit($fails ? 1 : 0);

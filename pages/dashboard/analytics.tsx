@@ -15,6 +15,7 @@ import { LoadError } from '@/components/analytics/LoadError'
 import { apiError, downloadCSV, formatDay, todayStamp } from '@/components/analytics/format'
 import { deliveredCount, deliveryRate, readRate, isMemberForbidden } from '@/components/campaigns/shared'
 import toast from 'react-hot-toast'
+import { usePermissions } from '@/components/layout/usePermissions'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/analytics'
 
@@ -38,7 +39,7 @@ interface StatsResponse {
   recent_campaigns: CampaignRow[]
   chatbot_stats: Array<{ name: string; trigger_count: number; is_active: boolean }>
   top_links: Array<{ short_code: string; original_url: string; click_count: number }>
-  instances: Array<{ id: string; display_name: string | null; phone_number: string | null; status: string; type: string }>
+  instances: Array<{ id: string; display_name: string | null; phone_number: string | null; status: string; type: string; instance_type: string | null }>
 }
 
 const RANGES: Array<{ id: string; key: Key }> = [
@@ -103,6 +104,7 @@ export default function AnalyticsPage() {
     }
   }
   const rangeN = Number(range)
+  const canCampaigns = usePermissions().can('campaigns', 'view')
 
   return (
     <DashboardLayout title={t('page_title')}>
@@ -121,7 +123,7 @@ export default function AnalyticsPage() {
                 trigger={<><ArrowDownTrayIcon className="h-4 w-4" aria-hidden="true" />{t('export')}</>}
                 items={[
                   { label: t('export_daily'), icon: ChartBarIcon, onClick: exportDaily, disabled: !chart.length },
-                  { label: t('export_campaigns'), icon: MegaphoneIcon, onClick: () => { void exportCampaigns() }, disabled: !campaigns.length },
+                  { label: t('export_campaigns'), icon: MegaphoneIcon, onClick: () => { void exportCampaigns() }, disabled: !campaigns.length || !canCampaigns, hint: canCampaigns ? undefined : t('export_campaigns_denied') },
                 ]}
               />
             </>
@@ -157,7 +159,7 @@ export default function AnalyticsPage() {
               <StatCard loading={isLoading} label={t('k_contacts')} icon={UserGroupIcon} href="/dashboard/contacts"
                 value={formatNumber(stats?.total_contacts)} sub={t('k_new_month', { n: formatNumber(stats?.new_contacts_this_month || 0) })} subTone="success" />
               <StatCard loading={isLoading} label={t('k_open')} icon={ClockIcon} href="/dashboard/chat"
-                value={formatNumber(stats?.open_conversations)} sub={t('k_awaiting')} subTone={stats?.open_conversations ? 'warning' : 'muted'} />
+                value={formatNumber(stats?.open_conversations)} sub={t('k_awaiting')} subTone="muted" />
               <StatCard loading={isLoading} label={t('k_clicks')} icon={LinkIcon} href="/dashboard/links"
                 value={formatNumber(stats?.link_clicks_total)} sub={t('k_since_start')} />
               <StatCard loading={isLoading} label={t('k_bots')} icon={CpuChipIcon} href="/dashboard/chatbot"
@@ -295,8 +297,8 @@ export default function AnalyticsPage() {
                         <li key={inst.id} className="flex items-center gap-3 py-3">
                           <span className={inst.status === 'connected' ? 'h-2.5 w-2.5 shrink-0 rounded-full bg-success' : inst.status === 'qr_pending' ? 'h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-warning' : 'h-2.5 w-2.5 shrink-0 rounded-full bg-line-strong'} aria-hidden="true" />
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-medium text-ink">{inst.display_name || inst.phone_number || t('wa_number')}</p>
-                            <p className="text-xs text-muted"><span dir="ltr">{inst.phone_number || '—'}</span> · {inst.type === 'cloud_api' ? 'Cloud API' : 'WhatsApp Web'}</p>
+                            <p className="truncate text-sm font-medium text-ink" dir="auto">{inst.display_name || inst.phone_number || t('wa_number')}</p>
+                            <p className="text-xs text-muted"><span dir="ltr">{inst.phone_number || '—'}</span> · {inst.instance_type === 'cloud_api' ? 'Cloud API' : 'WhatsApp Web'}</p>
                           </div>
                           <Badge tone={inst.status === 'connected' ? 'success' : inst.status === 'qr_pending' ? 'warning' : 'neutral'}>{INSTANCE_STATUS[inst.status] ? t(INSTANCE_STATUS[inst.status]) : inst.status}</Badge>
                         </li>

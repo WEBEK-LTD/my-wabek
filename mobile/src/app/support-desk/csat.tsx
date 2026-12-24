@@ -10,6 +10,7 @@ import { C } from '@/lib/theme'
 import { Card, Chips, Empty, Loader, SectionTitle, Screen, T, TopBar } from '@/components/ui'
 import { GateView, Stat } from '@/components/CrmKit'
 import { Guard, Row } from '@/components/ops/OpsKit'
+import { usePhone } from '@/lib/usePhone'
 
 type Days = '7' | '30' | '90'
 
@@ -26,6 +27,7 @@ export default function Csat() {
 function Body() {
   const o = useOpsT()
   const { fmtNumber, fmtRelative } = useI18n()
+  const { who } = usePhone()
   const [days, setDays] = useState<Days>('30')
   const q = useApi<CsatAnswer>('/api/crm/csat', { query: { days } })
   if (q.loading && !q.data) return <Loader />
@@ -68,7 +70,7 @@ function Body() {
               const bad = r.score !== null && (r.kind === 'nps' ? r.score <= 6 : r.score <= 2)
               return (
                 <Row key={r.id} icon="smile" tone={good ? 'success' : bad ? 'danger' : 'warning'}
-                  title={r.contact?.name || r.contact?.phone || '—'}
+                  title={who(r.contact?.name, r.contact?.phone)}
                   subtitle={r.comment || null}
                   meta={[r.answered_at ? fmtRelative(r.answered_at) : '', name(r.agent_id), r.ticket ? `#${r.ticket.number}` : ''].filter(Boolean).join(' · ')}
                   right={<T w="bold" size={16} color={good ? C.success : bad ? C.danger : C.warning} style={{ writingDirection: 'ltr' }}>{r.score === null ? '—' : `${r.score}/${r.kind === 'nps' ? 10 : 5}`}</T>}

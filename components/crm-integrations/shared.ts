@@ -1,3 +1,4 @@
+import { symbolOrder } from '@/lib/symbol-order'
 import axios from 'axios'
 import { useQuery } from 'react-query'
 import { apiError } from '@/components/analytics/format'
@@ -32,7 +33,7 @@ export function useConnections() {
 }
 
 /** Error codes the connector APIs answer with → dictionary key (err_<code>). */
-const KNOWN = ['auth_failed', 'account_already_linked', 'oauth_not_configured', 'invalid_url', 'plan_limit', 'missing_fields',
+const KNOWN = ['auth_failed', 'forbidden', 'account_already_linked', 'oauth_not_configured', 'invalid_url', 'plan_limit', 'missing_fields',
   'provider_timeout', 'provider_unreachable', 'not_migrated', 'rate_limited', 'invalid_state', 'access_denied', 'invalid_file',
   'missing_phone_column', 'already_invoiced', 'not_supported', 'provider_error', 'member_forbidden']
 
@@ -67,6 +68,6 @@ export const CATEGORY_TAB: Record<ConnectorCategory, string> = { store: 'store',
 
 export function money(amount: number | undefined, currency: string | undefined, locale: string): string {
   if (amount === undefined || amount === null || Number.isNaN(amount)) return '—'
-  try { return new Intl.NumberFormat(locale, { style: 'currency', currency: currency || 'USD', maximumFractionDigits: 2 }).format(amount) }
+  try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency: currency || 'USD', maximumFractionDigits: 2 }).format(amount)) }
   catch { return `${amount} ${currency || ''}`.trim() }
 }

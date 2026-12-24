@@ -13,19 +13,23 @@ import { LoadError } from '@/components/analytics/LoadError'
 import UpgradeWall from '@/components/UpgradeWall'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/deals/deals'
-import { stageTotals, positionBetween, dominantCurrency, sumDeals, round2, effectiveProbability } from '@/lib/crm/logic'
+import { countDeal, currencyTotals, positionBetween, type CurrencyTotal } from '@/lib/crm/logic'
 import type { CrmDeal } from '@/lib/crm/types'
-import { useCrmMeta, useDeals, usePipelines, crmKeys, httpStatus, errCode } from '@/components/crm/hooks'
+import { useCrmMeta, useDeals, usePipelines, crmKeys, httpStatus, errCode, type DealsData } from '@/components/crm/hooks'
 import { KanbanBoard, type BoardMove } from '@/components/crm/KanbanBoard'
-import { DealList } from '@/components/crm/DealList'
+import { DealList, type DealListSort } from '@/components/crm/DealList'
+import { Pagination } from '@/components/commerce/shared'
 import { DealDrawer } from '@/components/crm/DealDrawer'
 import { DealFormModal, type DealFormValues } from '@/components/crm/DealFormModal'
 import { LostReasonModal } from '@/components/crm/LostReasonModal'
 import { useCrmErrorText } from '@/components/crm/errors'
 import { useMoney, todayISO, addDays } from '@/components/crm/format'
+import { usePage } from '@/components/growth/shared'
 
 type View = 'board' | 'list'
-type DealsData = { deals: CrmDeal[]; total: number }
+/** The list is loaded in pages; the board shows its first cards of all stages. */
+const LIST_PAGE = 50
+const BOARD_MAX = 500
 type CreatedRange = 'any' | '7' | '30' | '90' | 'year'
 type CloseRange = 'any' | 'overdue' | 'this_month' | 'next_month' | 'next_90'
 type StatusFilter = 'open' | 'won' | 'lost' | 'all'
@@ -44,7 +48,7 @@ export default function DealsPage() {
   const { can, me } = usePermissions()
   const myId = (me as { id?: string } | null | undefined)?.id || ''
   const canEdit = can('crm', 'edit')
-  const { money } = useMoney()
+  const { money, moneyCompact } = useMoney()
   const errText = useCrmErrorText()
 
   // ── URL state (pipeline, view, open deal) ──────────────────────────────────
@@ -66,6 +70,7 @@ export default function DealsPage() {
   const [created, setCreated] = useState<CreatedRange>('any')
   const [close, setClose] = useState<CloseRange>('any')
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const [sort, setSort] = useState<DealListSort>({ key: 'updated_at', order: 'desc' })
   const activeFilters = [owner, status !== 'open' ? status : '', created !== 'any' ? created : '', close !== 'any' ? close : '', debounced].filter(Boolean).length
 
   const meta = useCrmMeta()
@@ -76,32 +81,43 @@ export default function DealsPage() {
   const pipeline = pipelines.find(p => p.id === pipelineId)
   const stages = pipeline?.stages || []
 
-  const params = useMemo(() => {
-    const p: Record<string, string> = { pipeline_id: pipelineId, status, limit: '500' }
+  const filterParams = useMemo(() => {
+    const p: Record<string, string> = { pipeline_id: pipelineId, status, sums: '1' }
     if (debounced) p.q = debounced
     if (owner) p.owner_member_id = owner === 'me' ? myId : owner
     const today = todayISO()
     if (created === 'year') p.created_from = `${today.slice(0, 4)}-01-01`
     else if (created !== 'any') p.created_from = addDays(today, -Number(created))
-    if (close === 'overdue') { p.close_to = addDays(today, -1); p.status = 'open' }
+    if (close === 'overdue') { p.close_to = addDays(today, -1) }
     else if (close === 'this_month') [p.close_from, p.close_to] = monthBounds(0)
     else if (close === 'next_month') [p.close_from, p.close_to] = monthBounds(1)
     else if (close === 'next_90') { p.close_from = today; p.close_to = addDays(today, 90) }
     return p
   }, [pipelineId, status, debounced, owner, myId, created, close])
+  const [page, setPage] = usePage(JSON.stringify([filterParams, sort]))
+  const params = useMemo<Record<string, string>>(() => (view === 'board' ? { ...filterParams, limit: String(BOARD_MAX) }
+    : { ...filterParams, limit: String(LIST_PAGE), offset: String((page - 1) * LIST_PAGE), sort: sort.key, order: sort.order }), [filterParams, view, page, sort])
 
   const dealsQ = useDeals(params, !!pipelineId)
   const deals = useMemo(() => dealsQ.data?.deals || [], [dealsQ.data])
-  const currency = pipeline ? dominantCurrency(deals, pipeline.currency) : 'USD'
-  const totals = useMemo(() => stageTotals(deals, stages, currency), [deals, stages, currency])
-  const totalValue = sumDeals(deals, currency)
-  const weighted = round2(deals.filter(d => d.currency === currency).reduce((s, d) => s + Number(d.value) * effectiveProbability(d, stages.find(x => x.id === d.stage_id)) / 100, 0))
+  const total = dealsQ.data?.total ?? 0
+  const currency = pipeline?.currency || 'USD'
+  const sums = dealsQ.data?.sums || []
+  const totals = currencyTotals(sums, currency)
+  // The last page became empty (deals closed or deleted): back to one that has deals.
+  const lastPage = Math.max(1, Math.ceil(total / LIST_PAGE))
+  useEffect(() => { if (view === 'list' && dealsQ.data && !dealsQ.isPreviousData && page > lastPage) setPage(lastPage) }, [view, dealsQ.data, dealsQ.isPreviousData, page, lastPage, setPage])
 
   // ── Mutations ──────────────────────────────────────────────────────────────
   const dealsKey = crmKeys.deals(params)
+  /** The card moves at once, and so does its amount. */
   const patchCache = (id: string, patch: Partial<CrmDeal>) =>
-    qc.setQueryData<DealsData>(dealsKey, old =>
-      (old ? { ...old, deals: old.deals.map(d => (d.id === id ? { ...d, ...patch } : d)) } : old) as DealsData)
+    qc.setQueryData<DealsData>(dealsKey, old => {
+      const was = old?.deals.find(d => d.id === id)
+      if (!old || !was) return old as DealsData
+      const now = { ...was, ...patch }
+      return { ...old, deals: old.deals.map(d => (d.id === id ? now : d)), sums: old.sums && countDeal(countDeal(old.sums, was, stages, -1), now, stages) }
+    })
 
   const move = useMutation((m: BoardMove) => axios.put(`/api/crm/deals/${m.dealId}`, { stage_id: m.toStageId, before_id: m.beforeId, after_id: m.afterId }), {
     onMutate: async m => {
@@ -139,8 +155,20 @@ export default function DealsPage() {
   const limits = meta.data?.limits
   const usage = meta.data?.usage
   const members = meta.data?.members || []
-  const noDealsAtAll = !loading && !dealsQ.isError && deals.length === 0 && activeFilters === 0
+  const nothing = !loading && !dealsQ.isError && !!dealsQ.data && total === 0
+  const noDealsAtAll = nothing && !!dealsQ.data?.no_deals
   const atLimit = !!limits && limits.maxOpenDeals >= 0 && !!usage && usage.openDeals >= limits.maxOpenDeals
+
+  /** One amount per currency, the pipeline's own first. */
+  const amounts = (of: (x: CurrencyTotal) => number) => {
+    const [main = { currency, count: 0, value: 0, weighted: 0 }, ...others] = totals
+    return (
+      <>
+        <bdi className="block truncate">{money(of(main), main.currency)}</bdi>
+        {others.map(x => <bdi key={x.currency} className="me-2 inline-block text-xs font-semibold text-body sm:text-sm" title={money(of(x), x.currency)}>{moneyCompact(of(x), x.currency)}</bdi>)}
+      </>
+    )
+  }
 
   const openCreate = (stage_id?: string) => { setCreateError(null); setCreating({ stage_id }) }
 
@@ -153,9 +181,9 @@ export default function DealsPage() {
         <option value="none">{t('owner_none')}</option>
         {members.filter(m => m.id !== myId).map(m => <option key={m.id} value={m.id}>{m.name || m.email}</option>)}
       </Select>
-      <Select size="sm" aria-label={t('filter_status')} value={status} onChange={e => setStatus(e.target.value as StatusFilter)} className={selectCls}
+      <Select size="sm" aria-label={t('filter_status')} value={status} disabled={close === 'overdue'} title={close === 'overdue' ? t('overdue_is_open') : undefined} onChange={e => setStatus(e.target.value as StatusFilter)} className={selectCls}
         options={[{ value: 'open', label: t('status_open') }, { value: 'won', label: t('status_won') }, { value: 'lost', label: t('status_lost') }, { value: 'all', label: t('status_all') }]} />
-      <Select size="sm" aria-label={t('filter_close')} value={close} onChange={e => setClose(e.target.value as CloseRange)} className={selectCls}
+      <Select size="sm" aria-label={t('filter_close')} value={close} onChange={e => { const v = e.target.value as CloseRange; setClose(v); if (v === 'overdue') setStatus('open') }} className={selectCls}
         options={[
           { value: 'any', label: t('close_any') }, { value: 'overdue', label: t('close_overdue') }, { value: 'this_month', label: t('close_this_month') },
           { value: 'next_month', label: t('close_next_month') }, { value: 'next_90', label: t('close_next_90') },
@@ -221,9 +249,9 @@ export default function DealsPage() {
 
             {/* Summary */}
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <Summary icon={BriefcaseIcon} label={t(status === 'open' ? 'sum_open' : 'sum_deals')} value={loading ? null : fmtNumber(dealsQ.data?.total ?? 0)} />
-              <Summary icon={BanknotesIcon} label={t('sum_value')} value={loading ? null : money(totalValue, currency)} />
-              <Summary icon={ScaleIcon} label={t('sum_weighted')} hint={t('sum_weighted_hint')} value={loading ? null : money(weighted, currency)} />
+              <Summary icon={BriefcaseIcon} label={t(status === 'open' ? 'sum_open' : 'sum_deals')} value={loading ? null : fmtNumber(total)} />
+              <Summary icon={BanknotesIcon} label={t('sum_value')} value={loading ? null : amounts(x => x.value)} />
+              <Summary icon={ScaleIcon} label={t('sum_weighted')} hint={t('sum_weighted_hint')} value={loading ? null : amounts(x => x.weighted)} />
               <Card padding="sm" className="flex flex-col justify-center gap-2">
                 <p className="flex items-center gap-1.5 text-xs font-medium text-muted"><ChartPieIcon className="h-4 w-4" aria-hidden="true" />{t('sum_plan')}</p>
                 {!limits || !usage ? <Skeleton className="h-5 w-24" /> : limits.maxOpenDeals < 0 ? (
@@ -244,7 +272,7 @@ export default function DealsPage() {
               </div>
             )}
 
-            {dealsQ.data && dealsQ.data.total > deals.length && (
+            {view === 'board' && total > deals.length && (
               <p className="text-xs text-muted">{t('truncated', { n: fmtNumber(deals.length) })}</p>
             )}
 
@@ -264,10 +292,11 @@ export default function DealsPage() {
               <EmptyState variant="card" icon={BriefcaseIcon} title={t('empty_title')} description={t('empty_desc')}
                 action={canEdit ? <Button icon={PlusIcon} onClick={() => openCreate()}>{t('empty_action')}</Button> : undefined} />
             ) : view === 'list' ? (
-              deals.length === 0 ? (
-                <EmptyState variant="card" icon={FunnelIcon} title={t('no_results')} description={t('no_results_desc')} />
+              nothing ? (
+                <EmptyState variant="card" icon={FunnelIcon} title={t(activeFilters ? 'no_results' : 'no_open')} description={t(activeFilters ? 'no_results_desc' : 'no_open_desc')} />
               ) : (
-                <Card padding="none" className="overflow-hidden"><DealList deals={deals} stages={stages} onOpen={id => setQuery({ deal: id })} /></Card>
+                <Card padding="none" className="overflow-hidden"><DealList deals={deals} stages={stages} sort={sort} onSort={setSort} onOpen={id => setQuery({ deal: id })} />
+                  <Pagination page={page} total={total} limit={LIST_PAGE} onChange={setPage} /></Card>
               )
             ) : (
               <>
@@ -281,11 +310,11 @@ export default function DealsPage() {
                     {canEdit && <Button size="sm" icon={PlusIcon} onClick={() => openCreate()}>{t('empty_action')}</Button>}
                   </div>
                 )}
-                {!noDealsAtAll && deals.length === 0 && activeFilters > 0 && (
-                  <p role="status" className="text-sm text-muted">{t('no_results')} · {t('no_results_desc')}</p>
+                {nothing && !noDealsAtAll && (
+                  <p role="status" className="text-sm text-muted">{activeFilters ? <>{t('no_results')} · {t('no_results_desc')}</> : <>{t('no_open')} · {t('no_open_desc')}</>}</p>
                 )}
                 <KanbanBoard
-                  stages={stages} deals={deals} totals={totals} currency={currency} canEdit={canEdit}
+                  stages={stages} deals={deals} sums={sums} currency={currency} canEdit={canEdit}
                   onMove={m => move.mutate(m)}
                   onCloseDeal={(id, s) => { if (s === 'won') closeDeal.mutate({ id, status: 'won' }); else setLosing(deals.find(d => d.id === id) || null) }}
                   onOpen={id => setQuery({ deal: id })}
@@ -307,11 +336,11 @@ export default function DealsPage() {
   )
 }
 
-function Summary({ icon: Icon, label, value, hint }: { icon: React.ElementType; label: string; value: string | null; hint?: string }) {
+function Summary({ icon: Icon, label, value, hint }: { icon: React.ElementType; label: string; value: React.ReactNode; hint?: string }) {
   return (
     <Card padding="sm" className="flex flex-col justify-center gap-1">
       <p className="flex items-center gap-1.5 text-xs font-medium text-muted" title={hint}><Icon className="h-4 w-4" aria-hidden="true" />{label}</p>
-      {value === null ? <Skeleton className="h-7 w-24" /> : <p className="tabular truncate text-base font-bold text-ink sm:text-xl"><bdi>{value}</bdi></p>}
+      {value === null ? <Skeleton className="h-7 w-24" /> : <div className="tabular min-w-0 text-base font-bold text-ink sm:text-xl">{value}</div>}
     </Card>
   )
 }

@@ -3,6 +3,7 @@
 // vs Cloud API, 24-hour window, inbox record). Server-side only.
 import { sendText, type SendResult } from '@/lib/commerce/messaging'
 import { renderText, normLang } from '@/lib/commerce/status'
+import type { KindMessage } from '@/lib/wa-message-kinds'
 import type { CommerceLang } from '@/lib/commerce/constants'
 import type { FailureReason } from './core'
 
@@ -10,7 +11,7 @@ export type Lang = CommerceLang
 export const LANGS: Lang[] = ['en', 'ar', 'fr', 'tr']
 export const langOf = (v: unknown): Lang => normLang(v)
 
-export type TextKey = 'on_the_way' | 'otp' | 'failed' | 'courier_link' | 'courier_assigned' | 'courier_cancelled'
+export type TextKey = 'on_the_way' | 'otp' | 'failed' | 'courier_link' | 'courier_assigned' | 'courier_cancelled' | 'courier_changed'
 export const EDITABLE_TEXTS: TextKey[] = ['on_the_way', 'otp', 'failed']
 
 // Variables: {name} {number} {courier} {eta} {link} {code} {reason} {store} {count}
@@ -52,6 +53,12 @@ export const DEFAULT_TEXTS: Record<TextKey, Record<Lang, string>> = {
     fr: 'La livraison {number} ({customer}) est annulée car la commande a été annulée. Ne la livrez pas : elle est retirée de votre tournée.',
     tr: '{number} numaralı teslimat ({customer}) sipariş iptal edildiği için iptal edildi. Teslim etmeyin; rotanızdan kaldırıldı.',
   },
+  courier_changed: {
+    en: 'Delivery {number} ({customer}) changed. Address: {address}. Cash to collect: {amount}.',
+    ar: 'تغيّر التوصيل {number} ({customer}). العنوان: {address}. المبلغ المطلوب تحصيله: {amount}.',
+    fr: 'La livraison {number} ({customer}) a changé. Adresse : {address}. Montant à encaisser : {amount}.',
+    tr: '{number} numaralı teslimat ({customer}) değişti. Adres: {address}. Tahsil edilecek tutar: {amount}.',
+  },
 }
 
 export const REASON_TEXT: Record<FailureReason, Record<Lang, string>> = {
@@ -81,6 +88,6 @@ export function fmtEta(at: Date | string | number, lang: Lang, tz: string): stri
   try { return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', timeZone: tz }).format(new Date(at)) } catch { return new Date(at).toISOString().slice(11, 16) }
 }
 
-export function sendWhatsApp(p: { userId: string; phone: string; text: string; instanceId?: string | null; contactId?: string | null; sentBy?: string }): Promise<SendResult> {
-  return sendText({ userId: p.userId, phone: p.phone, text: p.text.slice(0, 1500), instanceId: p.instanceId, contactId: p.contactId, sentBy: p.sentBy })
+export function sendWhatsApp(p: { userId: string; phone: string; text: string; instanceId?: string | null; contactId?: string | null; sentBy?: string; messageKind?: KindMessage }): Promise<SendResult> {
+  return sendText({ userId: p.userId, phone: p.phone, text: p.text.slice(0, 1500), instanceId: p.instanceId, contactId: p.contactId, sentBy: p.sentBy, messageKind: p.messageKind })
 }

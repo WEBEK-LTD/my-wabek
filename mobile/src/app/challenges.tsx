@@ -1,5 +1,5 @@
 // Team challenges (roadmap #121): live leaderboards and the rep's rank.
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -12,10 +12,15 @@ import { Avatar, Card, Empty, ErrorView, IconBtn, Loader, T } from '@/components
 interface Challenge { id: string; name: string; metric: string; phase: 'upcoming' | 'live' | 'ended'; ends_at: string; prizes: { rank: number; text: string }[] }
 interface Row { key: string; member_id: string | null; name: string; score: number | null; rank: number | null; members: string[] }
 
-function Board({ c, me }: { c: Challenge; me: string }) {
+function Board({ c, me, round }: { c: Challenge; me: string; round: number }) {
   const t = useFieldT()
   const { fmtNumber, fmtRelative } = useI18n()
   const q = useApi<{ leaderboard: { rows: Row[] } }>(`/api/field/challenges/${c.id}`, { pollMs: 60000 })
+  const errText = useErrorText()
+  // Pulled down on the page: this board as well.
+  const seen = useRef(round)
+  const { silentReload } = q
+  useEffect(() => { if (seen.current !== round) { seen.current = round; void silentReload() } }, [round, silentReload])
   const rows = q.data?.leaderboard.rows || []
   const mine = rows.find(r => r.member_id === me || r.members.includes(me))
   return (
@@ -25,7 +30,7 @@ function Board({ c, me }: { c: Challenge; me: string }) {
         <T size={12.5} color={C.muted}>{t(`fc_metric_${c.metric}` as FieldKey)} · {t('fc_ends', { when: fmtRelative(c.ends_at) })}</T>
         {c.prizes[0] ? <T size={12.5} color={C.warning}>{t('fc_prize', { text: c.prizes[0].text })}</T> : null}
       </View>
-      <T w="semibold" size={13} color={C.chipInk}>{mine?.rank ? t('fc_rank', { n: fmtNumber(mine.rank) }) : t('fc_not_ranked')}</T>
+      {!q.data ? (q.error ? <ErrorView message={errText(q.error)} onRetry={q.reload} /> : <Loader />) : <T w="semibold" size={13} color={C.chipInk}>{mine?.rank ? t('fc_rank', { n: fmtNumber(mine.rank) }) : t('fc_not_ranked')}</T>}
       {rows.slice(0, 10).map(r => (
         <View key={r.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6, borderTopWidth: 1, borderTopColor: C.lineSoft, backgroundColor: r === mine ? C.chip : undefined, borderRadius: r === mine ? 10 : 0, paddingHorizontal: r === mine ? 6 : 0 }}>
           <T w="bold" size={13} color={C.muted} style={{ width: 22, textAlign: 'center' }}>{r.rank ? fmtNumber(r.rank) : '–'}</T>
@@ -43,7 +48,7 @@ export default function Challenges() {
   const errText = useErrorText()
   const list = useApi<{ challenges: Challenge[]; me: string }>('/api/field/challenges', { pollMs: 120000 })
   const live = (list.data?.challenges || []).filter(c => c.phase === 'live')
-  const [, force] = useState(0)
+  const [round, setRound] = useState(0)
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <SafeAreaView edges={['top']} style={{ paddingHorizontal: 18, paddingTop: 10, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -53,8 +58,8 @@ export default function Challenges() {
       {list.loading && !list.data ? <Loader /> : list.error && !list.data ? (
         list.error.status === 403 ? <Empty icon="lock" title={t('fv_locked')} /> : <ErrorView message={errText(list.error)} onRetry={list.reload} />
       ) : (
-        <ScrollView contentContainerStyle={{ padding: 18, gap: 12, paddingBottom: 60 }} refreshControl={<RefreshControl refreshing={list.refreshing} onRefresh={() => { list.refresh(); force(n => n + 1) }} tintColor={C.teal} />}>
-          {!live.length ? <Empty icon="star" title={t('fc_empty')} /> : live.map(c => <Pressable key={c.id} accessibilityRole="summary"><Board c={c} me={list.data!.me} /></Pressable>)}
+        <ScrollView contentContainerStyle={{ padding: 18, gap: 12, paddingBottom: 60 }} refreshControl={<RefreshControl refreshing={list.refreshing} onRefresh={() => { list.refresh(); setRound(n => n + 1) }} tintColor={C.teal} />}>
+          {!live.length ? <Empty icon="star" title={t('fc_empty')} /> : live.map(c => <Pressable key={c.id} accessibilityRole="summary"><Board c={c} me={list.data!.me} round={round} /></Pressable>)}
         </ScrollView>
       )}
     </View>

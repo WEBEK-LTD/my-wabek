@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { isUuidLike, parseMentions } from '@/lib/crm/core'
 import { notifyMentions } from '@/lib/crm/notify'
 import { accountPeople, crmDbError, ownContact, requireCrm, str } from '@/lib/crm/server'
+import { hiddenLink, recordAccess } from '@/lib/governance/scope'
 
 /**
  * GET  /api/crm/notes?contact_id=… | ?deal_id=…  (&before=ISO) → { notes, next_before }
@@ -16,11 +17,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const ctx = await requireCrm(req, res)
   if (!ctx) return
   const { db, ownerId } = ctx
+  const access = await recordAccess(ctx.user)
 
   if (req.method === 'GET') {
     const contactId = str(req.query.contact_id)
     const dealId = str(req.query.deal_id)
     if (!isUuidLike(contactId) && !isUuidLike(dealId)) return res.status(400).json({ error: 'contact_id or deal_id required' })
+    if (await hiddenLink(access, isUuidLike(contactId) ? { contact: contactId } : { deal: dealId })) return res.status(404).json({ error: 'Not found', code: 'not_found' })
     let q = db.from('crm_notes').select('*').eq('user_id', ownerId)
     q = isUuidLike(contactId) ? q.eq('contact_id', contactId) : q.eq('deal_id', dealId)
     const before = str(req.query.before)
@@ -39,14 +42,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!contactId && !dealId) return res.status(400).json({ error: 'contact_id or deal_id required' })
   try {
     let contactName: string | null = null
+    const hidden = await hiddenLink(access, { contact: contactId, deal: dealId })
     if (contactId) {
       const c = await ownContact(db, ownerId, contactId, 'id, name, phone')
-      if (!c) return res.status(404).json({ error: 'Contact not found' })
+      if (!c || hidden === 'contact') return res.status(404).json({ error: 'Contact not found' })
       contactName = (c.name as string) || `+${c.phone}`
     }
     if (dealId) {
       const { data: deal } = await db.from('crm_deals').select('id').eq('id', dealId).eq('user_id', ownerId).maybeSingle()
-      if (!deal) return res.status(404).json({ error: 'Deal not found', code: 'not_found' })
+      if (!deal || hidden === 'deal') return res.status(404).json({ error: 'Deal not found', code: 'not_found' })
     }
     const people = await accountPeople(db, ownerId)
     const mentions = parseMentions(body).filter(id => people.some(p => p.id === id))

@@ -2,6 +2,7 @@ import { withIbApi, publicCompany } from '@/lib/insights/v1'
 import { paging, str } from '@/lib/insights/server'
 import { companyErrorStatus, createCompany, listCompanies, updateCompany } from '@/lib/crm-companies/server'
 import { normalizeDomain } from '@/lib/crm-companies/core'
+import { apiRecordAccess } from '@/lib/governance/scope'
 
 // GET  /api/v1/crm/companies?search&industry&size&domain&page&limit (crm:read) → { companies, total, page, limit }
 // POST /api/v1/crm/companies { name*, domain?, website?, industry?, size?, phone?, address?, tags?, notes?, upsert? } (crm:write)
@@ -16,7 +17,7 @@ export default withIbApi('b2b', 'allow_companies', ['GET', 'POST'], async (req, 
       return res.status(200).json({ companies: (data || []).map(publicCompany), total: data?.length || 0, page: 1, limit: 1 })
     }
     const { page, limit, from, to } = paging(q, 50, 200)
-    const out = await listCompanies(ctx.db, ctx.ownerId, { search: str(q.search), industry: str(q.industry), size: str(q.size), sort: str(q.sort), from, to })
+    const out = await listCompanies(ctx.db, ctx.ownerId, { search: str(q.search), industry: str(q.industry), size: str(q.size), sort: str(q.sort), from, to }, await apiRecordAccess(ctx.auth))
     return res.status(200).json({ companies: out.companies.map(c => publicCompany(c as Record<string, unknown>)), total: out.total, page, limit })
   }
   try {

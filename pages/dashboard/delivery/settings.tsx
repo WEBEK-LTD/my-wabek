@@ -8,6 +8,7 @@ import { Button, Card, Field, Input, PageHeader, Select, Switch, Tabs, Textarea 
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/delivery/manage'
 import common from '@/locales/dashboard/delivery/common'
+import { OfficialTemplates } from '@/components/whatsapp/OfficialTemplates'
 import { DeliveryGate, DeliveryTabs, useDeliveryError, type DeliverySettings, type SettingsResponse } from '@/components/delivery/shared'
 
 const TZS = ['UTC', 'Africa/Cairo', 'Asia/Riyadh', 'Asia/Dubai', 'Asia/Kuwait', 'Asia/Qatar', 'Asia/Bahrain', 'Asia/Amman', 'Asia/Baghdad', 'Asia/Beirut',
@@ -65,7 +66,7 @@ function SettingsView({ s }: { s: SettingsResponse }) {
               <Field label={t('s_per_stop')}><Input disabled={ro} type="number" dir="ltr" min={1} max={240} value={f.minutes_per_stop} onChange={e => set('minutes_per_stop', Number(e.target.value) || 1)} /></Field>
               <Field label={t('s_speed')}><Input disabled={ro} type="number" dir="ltr" min={5} max={120} value={f.avg_speed_kmh} onChange={e => set('avg_speed_kmh', Number(e.target.value) || 5)} /></Field>
             </div>
-            <Field label={t('s_tz')}><Select disabled={ro} dir="ltr" value={f.timezone} onChange={e => set('timezone', e.target.value)} options={tzs.map(z => ({ value: z, label: z }))} /></Field>
+            <Field label={t('s_tz')}><Select disabled={ro} value={f.timezone} onChange={e => set('timezone', e.target.value)} options={tzs.map(z => ({ value: z, label: z }))} /></Field>
           </Section>
         </div>
         <Section icon={ChatBubbleLeftRightIcon} title={t('s_messages')}>
@@ -89,6 +90,7 @@ function SettingsView({ s }: { s: SettingsResponse }) {
           </div>
         </Section>
       </div>
+      <OfficialTemplates area="delivery" />
     </div>
   )
 }

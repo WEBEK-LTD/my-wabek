@@ -26,11 +26,11 @@ export async function automationPlanFor(ownerId: string): Promise<AutomationPlan
   return automationPlanFrom(await getUserPlanOrThrow(ownerId))
 }
 
-/** Cached per runner pass: owner → plan (errors → everything off). */
+/** Cached per runner pass: owner → plan. A failed lookup throws: the work waits, it is not taken for "not in the plan". */
 export function planCache() {
   const m = new Map<string, Promise<AutomationPlan>>()
   return (ownerId: string) => {
-    if (!m.has(ownerId)) m.set(ownerId, automationPlanFor(ownerId).catch(() => automationPlanFrom(null)))
+    if (!m.has(ownerId)) m.set(ownerId, automationPlanFor(ownerId).catch(e => { m.delete(ownerId); throw e }))
     return m.get(ownerId)!
   }
 }
@@ -98,11 +98,6 @@ export function check<T>(r: { data: T; error: unknown }): T {
 }
 
 export { accountPeople }
-
-/** Active person ids of the account (owner + active team members). */
-export async function peopleIds(db: DB, ownerId: string): Promise<string[]> {
-  return (await accountPeople(db, ownerId)).map(p => p.id)
-}
 
 /* ── Account settings (crm_automation_settings) ─────────────────────────── */
 

@@ -8,7 +8,9 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/appointments'
 
 interface Data {
-  ticket: { label: string; status: 'waiting' | 'called' | 'done' | 'skipped' | 'cancelled'; name: string | null; created_at: string; ticket_date: string }
+  ticket: { label: string; status: 'waiting' | 'called' | 'done' | 'skipped' | 'cancelled'; name: string | null; created_at: string; ticket_date: string; sent: boolean }
+  /** The day of this number is over. */
+  expired: boolean
   ahead: number; est_wait_min: number; now_serving: string | null
   line: { name: string }
   business: { name: string; logo_url: string | null; brand_color: string }
@@ -33,7 +35,7 @@ export default function QueueTicketPage() {
   }, [token])
   useEffect(() => { load() }, [load])
   useEffect(() => {
-    const done = data && ['done', 'skipped', 'cancelled'].includes(data.ticket.status)
+    const done = data && (data.expired || ['done', 'skipped', 'cancelled'].includes(data.ticket.status))
     if (!token || done) return
     const id = setInterval(() => { if (document.visibilityState === 'visible') load(true) }, POLL_MS)
     return () => clearInterval(id)
@@ -44,8 +46,10 @@ export default function QueueTicketPage() {
   if (state === 'error' || !data) return <PublicShell title={t('error_title')}><PublicNotice kind="error" action={<RetryButton onClick={() => load()} />} /></PublicShell>
 
   const st = data.ticket.status
-  const called = st === 'called'
-  const finished = st === 'done' || st === 'skipped' || st === 'cancelled'
+  // Yesterday's number that was never served.
+  const expired = data.expired && (st === 'waiting' || st === 'called')
+  const called = st === 'called' && !expired
+  const finished = expired || st === 'done' || st === 'skipped' || st === 'cancelled'
 
   return (
     <PublicShell business={data.business} title={`${t('q_your_number')} ${data.ticket.label}`}>
@@ -58,7 +62,7 @@ export default function QueueTicketPage() {
             {data.ticket.name && <p className={cn('mt-3 text-[15px] font-medium', called ? '' : 'text-ink')}>{data.ticket.name}</p>}
           </div>
           <div className="border-t border-line-soft px-6 py-6" aria-live="polite">
-            {st === 'waiting' && (
+            {st === 'waiting' && !expired && (
               <div className="flex flex-col items-center gap-1">
                 <p className="text-2xl font-bold text-ink">{data.ahead === 0 ? t('q_next') : t('q_ahead', { n: f.number(data.ahead) })}</p>
                 {data.ahead > 0 && <p className="text-sm text-muted">{t('q_wait', { n: f.number(data.est_wait_min) })}</p>}
@@ -74,7 +78,7 @@ export default function QueueTicketPage() {
             {finished && (
               <div className="flex flex-col items-center gap-2">
                 {st === 'done' ? <CheckCircleIcon className="h-9 w-9 text-success" aria-hidden="true" /> : <XCircleIcon className="h-9 w-9 text-muted" aria-hidden="true" />}
-                <p className="text-[15px] font-medium text-ink">{st === 'done' ? t('q_done') : st === 'skipped' ? t('q_skipped') : t('q_cancelled')}</p>
+                <p className="text-[15px] font-medium text-ink">{expired ? t('q_expired', { date: f.keyLong(data.ticket.ticket_date) }) : st === 'done' ? t('q_done') : st === 'skipped' ? t('q_skipped') : t('q_cancelled')}</p>
               </div>
             )}
           </div>
@@ -87,7 +91,7 @@ export default function QueueTicketPage() {
         )}
         {!finished && (
           <p className="flex items-start gap-2 text-sm leading-relaxed text-muted">
-            <ChatBubbleLeftRightIcon className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />{t('q_updates_note')}
+            <ChatBubbleLeftRightIcon className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />{t(data.ticket.sent ? 'q_updates_note' : 'q_updates_plain')}
           </p>
         )}
       </div>

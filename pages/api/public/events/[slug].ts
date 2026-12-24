@@ -1,19 +1,19 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { SLUG_RE } from '@/lib/appointments/core'
-import { isHoneypot, noStore, publicError, publicReadLimit, publicWriteLimit } from '@/lib/appointments/public'
+import { isHoneypot, noStore, publicError, publicReadLimit, publicJoinLimit } from '@/lib/appointments/public'
 import { registerForEvent, seatsTaken, type EventRow } from '@/lib/appointments/events'
 import { paymentsConfigured } from '@/lib/appointments/payments'
 import { loadSettings, planAccess, str } from '@/lib/appointments/server'
 
 /**
  * GET  /api/public/events/:slug   published event page data
- * POST /api/public/events/:slug   { name, phone, email? } → { code, status, pay_url }
+ * POST /api/public/events/:slug   { name, phone, email? } → { code, status, pay_url, sent } | { already: true, sent }
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const slug = String(req.query.slug || '')
   if (!SLUG_RE.test(slug)) return res.status(404).json({ error: 'Not found' })
-  if (!(await (req.method === 'GET' ? publicReadLimit : publicWriteLimit)(req, res))) return
+  if (!(await (req.method === 'GET' ? publicReadLimit : publicJoinLimit)(req, res))) return
   noStore(res)
   try {
     const db = supabaseAdmin()
@@ -43,7 +43,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!name) return res.status(400).json({ error: 'Name is required', code: 'invalid_fields', fields: ['name'] })
     const r = await registerForEvent(db, settings, ev, { name, phone: String(b.phone || ''), email: str(b.email, 200) || null })
     if (!r.ok) return res.status(r.code === 'full' || r.code === 'closed' ? 409 : 400).json({ error: r.error, code: r.code })
-    return res.status(201).json({ code: r.registration.ticket_code, status: r.registration.status, pay_url: r.payUrl || null })
+    // Anybody can type any number: the ticket of somebody who is registered only goes to their WhatsApp.
+    if (r.already) return res.status(200).json({ already: true, sent: r.notified?.ok === true || !!r.registration.ticket_sent_at })
+    return res.status(201).json({ code: r.registration.ticket_code, status: r.registration.status, pay_url: r.payUrl || null, sent: r.notified?.ok === true })
   } catch (e) {
     return publicError(res, e)
   }

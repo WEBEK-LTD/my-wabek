@@ -1,9 +1,9 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { parseCrmFilter, VIEW_SORTS, type ViewSort } from '@/lib/crm/core'
 import { CRM_LIST_COLUMNS, applyCrmFilter, orderCrm } from '@/lib/crm/query'
-import { crmDbError, requireCrm, str } from '@/lib/crm/server'
-import { recordScopeFor, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
-import { applyBranch, branchScope } from '@/lib/crm-branches/scope'
+import { totalPastEnd } from '@/lib/contacts-query'
+import { crmDbError, requireCrm, str, withFieldFormat } from '@/lib/crm/server'
+import { applyAccess, recordAccess } from '@/lib/governance/scope'
 
 /**
  * GET /api/crm/customers — the CRM customers list.
@@ -18,19 +18,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!ctx) return
   const q = { ...req.query } as Record<string, unknown>
   if (str(q.owner) === 'me') q.owner = ctx.actorId
-  const filter = parseCrmFilter(q)
   const sortRaw = str(req.query.sort)
   const sort: ViewSort = (VIEW_SORTS as readonly string[]).includes(sortRaw) ? (sortRaw as ViewSort) : 'created_desc'
   const page = Math.max(1, parseInt(str(req.query.page) || '1', 10) || 1)
   const limit = Math.min(Math.max(1, parseInt(str(req.query.limit) || '50', 10) || 50), 200)
   const from = (page - 1) * limit
 
-  const scope = await recordScopeFor(ctx.user) // governance #99
-  // Branch managers / members assigned to branches see their branches only (crm/insights-b2b).
-  const bScope = await branchScope(ctx.db, ctx.ownerId, ctx.user)
+  let filter
+  try { filter = await withFieldFormat(ctx.db, ctx.ownerId, parseCrmFilter(q)) } catch (e) { return crmDbError(res, e, 'contacts list') }
   const { data, error, count } = await orderCrm(
-    applyBranch(applyScope(applyCrmFilter(ctx.db.from('contacts').select(CRM_LIST_COLUMNS, { count: 'exact' }), ctx.ownerId, filter), scope, SCOPE_COLUMNS.contact), bScope, null), sort,
+    applyAccess(applyCrmFilter(ctx.db.from('contacts').select(CRM_LIST_COLUMNS, { count: 'exact' }), ctx.ownerId, filter), await recordAccess(ctx.user), 'contact'), sort,
   ).range(from, from + limit - 1)
+  const past = totalPastEnd(error)
+  if (past !== null) return res.status(200).json({ contacts: [], total: past, page, limit })
   if (error) return crmDbError(res, error, 'contacts list')
   return res.status(200).json({ contacts: data || [], total: count || 0, page, limit })
 }

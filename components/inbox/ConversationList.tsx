@@ -6,6 +6,7 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/inbox'
 import type { MessageKey as InboxCopyKey } from '@/locales/dashboard/inbox'
 import { formatTime, isAiMessage, previewText } from './utils'
+import { formerNumberName } from '@/components/numbers/former-number'
 import { ChannelBadge, ChannelDot, CHANNEL_ICON } from '@/components/channels/ChannelBadge'
 import channelMessages from '@/locales/dashboard/channels/inbox'
 import { displayPhone, isChannel, type Channel } from '@/lib/channels/types'
@@ -86,7 +87,13 @@ export function ConversationItem({ conv, active, unread, showInboxBadge, onClick
           {showInboxBadge && inbox && (
             <span className="inline-flex max-w-[110px] items-center gap-1 truncate rounded-full border border-line px-2 py-0.5 text-[10.5px] text-muted">
               <DevicePhoneMobileIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
-              <span className="truncate">{inbox.display_name || inbox.phone_number}</span>
+              <span className="truncate" dir="auto">{inbox.display_name || inbox.phone_number}</span>
+            </span>
+          )}
+          {conv.former_number && (
+            <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-warning-bg px-2 py-0.5 text-[10.5px] font-medium text-warning">
+              <DevicePhoneMobileIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span className="truncate">{t('former_number', { name: formerNumberName(conv.former_number) })}</span>
             </span>
           )}
         </span>
@@ -102,6 +109,8 @@ export interface ConversationListProps {
   activeId?: string | null
   /** Unread per conversation id. */
   unreadCounts: Record<string, number>
+  /** Unread of all inboxes, conversations on other channels included. */
+  totalUnread: number
   inboxes: any[]
   canSeeAll: boolean
   selectedInbox: string | null
@@ -113,12 +122,14 @@ export interface ConversationListProps {
   assignFilter: AssignFilter
   onAssignFilter: (f: AssignFilter) => void
   onRefresh: () => void
+  /** Everything but the status back to "all": search, person, number, channel and extra filters. */
+  onClearFilters: () => void
   onOpen: (conv: any) => void
   /** More conversations on the server (infinite scroll / "Load more"). */
   hasMore?: boolean
   loadingMore?: boolean
   onLoadMore?: () => void
-  /** Unified inbox (lib/channels): channels with a connected account; the filter shows when there is one. */
+  /** Unified inbox (lib/channels): channels with a connected account; the filter shows when there is one (members limited to numbers see no channels). */
   channels?: Channel[]
   channelFilter?: Channel | null
   onChannelFilter?: (c: Channel | null) => void
@@ -132,9 +143,10 @@ export interface ConversationListProps {
 export function ConversationList(p: ConversationListProps) {
   const { t } = useT(messages)
   const { t: tc } = useT(channelMessages)
-  const channelChoices: Channel[] = p.channels?.length && p.onChannelFilter ? ['whatsapp', ...p.channels.filter(c => c !== 'whatsapp')] : []
-  const totalUnread = p.inboxes.reduce((a: number, i: any) => a + (i.unread || 0), 0)
-  const filtersActive = !!p.searchQ || p.assignFilter !== 'all' || !!p.channelFilter || !!p.extraFilters?.some(f => f.active)
+  // The chosen channel stays in the row when its account is removed: it is the way back.
+  const channelChoices = p.canSeeAll && p.onChannelFilter
+    ? Array.from(new Set<Channel>(['whatsapp', ...(p.channels || []), ...(p.channelFilter ? [p.channelFilter] : [])])) : []
+  const filtersActive = !!p.searchQ || p.assignFilter !== 'all' || !!p.channelFilter || (p.canSeeAll && !!p.selectedInbox) || !!p.extraFilters?.some(f => f.active)
 
   return (
     <section aria-label={t('title')} className={cn('flex min-h-0 flex-col bg-surface', p.className)}>
@@ -162,8 +174,8 @@ export function ConversationList(p: ConversationListProps) {
               >
                 <InboxStackIcon className="h-3.5 w-3.5" aria-hidden="true" />
                 {t('all_inboxes')}
-                {totalUnread > 0 && p.selectedInbox !== null && (
-                  <span className="tabular rounded-full bg-brand-gradient px-1.5 text-[10px] font-bold text-[#04282C]">{totalUnread}</span>
+                {p.totalUnread > 0 && p.selectedInbox !== null && (
+                  <span className="tabular rounded-full bg-brand-gradient px-1.5 text-[10px] font-bold text-[#04282C]">{p.totalUnread}</span>
                 )}
               </button>
             )}
@@ -177,7 +189,7 @@ export function ConversationList(p: ConversationListProps) {
                   p.selectedInbox === inbox.id ? 'border-transparent bg-[#04282C] text-[#EAF7F5] dark:bg-[#EAF7F5] dark:text-[#04282C]' : 'border-line text-body hover:border-line-strong hover:bg-surface-2')}
               >
                 <DevicePhoneMobileIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">{inbox.name}</span>
+                <span className="truncate" dir="auto">{inbox.name}</span>
                 {inbox.unread > 0 && <span className="tabular rounded-full bg-brand-gradient px-1.5 text-[10px] font-bold text-[#04282C]">{inbox.unread}</span>}
               </button>
             ))}
@@ -256,7 +268,10 @@ export function ConversationList(p: ConversationListProps) {
         ) : p.conversations.length === 0 ? (
           filtersActive ? (
             <EmptyState size="sm" icon={FunnelIcon} title={t('no_match')} description={t('no_match_d')} className="py-14"
-              action={<Button size="sm" variant="secondary" onClick={() => { p.onSearch(''); p.onAssignFilter('all'); p.onChannelFilter?.(null); p.extraFilters?.forEach(f => f.active && f.onToggle()) }}>{t('clear_filters')}</Button>} />
+              action={<div className="flex flex-wrap justify-center gap-2">
+                {p.hasMore && p.onLoadMore && <Button size="sm" variant="secondary" loading={p.loadingMore} onClick={p.onLoadMore}>{t('load_more')}</Button>}
+                <Button size="sm" variant="secondary" onClick={p.onClearFilters}>{t('clear_filters')}</Button>
+              </div>} />
           ) : (
             <EmptyState size="sm" icon={ChatBubbleLeftRightIcon} title={t('no_convs')} description={t('no_convs_d')} className="py-14" />
           )

@@ -24,7 +24,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   for (const k of ['source', 'medium', 'campaign', 'content', 'term']) if (utmRaw[k]) utm[k] = s(utmRaw[k], 100)
   try {
     const r = await submitLead({
-      kind, slug: String(req.query.slug || ''), blockId: s(b.block_id, 40), values: (b.values && typeof b.values === 'object' ? b.values : {}) as Record<string, unknown>,
+      slug: String(req.query.slug || ''), blockId: s(b.block_id, 40), values: (b.values && typeof b.values === 'object' ? b.values : {}) as Record<string, unknown>,
       ip: getClientIp(req), ua: String(req.headers['user-agent'] || ''), referrer: s(b.referrer, 500) || undefined, utm,
     })
     return res.status(200).json({ ok: true, message: r.message })

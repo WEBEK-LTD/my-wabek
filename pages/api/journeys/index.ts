@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { requireJourneys, sendError } from '@/lib/journeys/server'
+import { refusePlan, requireJourneys, sendError } from '@/lib/journeys/server'
 import { createJourney, listJourneys } from '@/lib/journeys/store'
 
 /**
@@ -8,10 +8,14 @@ import { createJourney, listJourneys } from '@/lib/journeys/store'
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const write = req.method === 'POST'
-  const ctx = await requireJourneys(req, res, 'journeys', { write })
+  const ctx = await requireJourneys(req, res, 'journeys', { write, lapsed: !write })
   if (!ctx) return
   try {
-    if (req.method === 'GET') return res.status(200).json({ journeys: await listJourneys(ctx.db, ctx.userId), access: ctx.access })
+    if (req.method === 'GET') {
+      const journeys = await listJourneys(ctx.db, ctx.userId)
+      if (!ctx.access.journeys && !journeys.length) return refusePlan(res, 'journeys')
+      return res.status(200).json({ journeys, access: ctx.access })
+    }
     if (req.method === 'POST') {
       const b = (req.body || {}) as Record<string, unknown>
       const row = await createJourney(ctx.db, ctx.userId, ctx.actorId, b, String(b.lang || 'en'))

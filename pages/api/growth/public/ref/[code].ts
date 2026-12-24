@@ -1,10 +1,10 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { supabaseAdmin } from '@/lib/supabase'
 import { rateLimitAsync, hitRateLimit } from '@/lib/middleware'
 import { findCodeByCode, trackClick } from '@/lib/growth/referrals'
 import { loadSettings } from '@/lib/growth/settings'
 import { publicBrand, ipHash } from '@/lib/growth/public'
 import { hasGrowthFeature } from '@/lib/growth/plan'
+import { pickInstance } from '@/lib/growth/send'
 import { textFor, isGrowthLang } from '@/lib/growth/messages'
 import { renderTemplate, firstName } from '@/lib/growth/core/text'
 
@@ -24,9 +24,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // One click per visitor per day.
   if (await hitRateLimit(`ref-click:${code.id}:${ipHash(req)}`, 1, 86400)) await trackClick(code.id)
 
-  const { data: inst } = await supabaseAdmin().from('whatsapp_instances').select('phone_number, is_default, status')
-    .eq('user_id', code.user_id).eq('status', 'connected').order('created_at').limit(10)
-  const number = String((inst || []).find(i => i.is_default)?.phone_number || inst?.[0]?.phone_number || '').replace(/\D/g, '')
+  // The number that sends the invitations.
+  const inst = await pickInstance(code.user_id, settings.messaging.instance_id)
+  const number = String(inst?.phone_number || '').replace(/\D/g, '')
   const qlang = String(req.query.lang || '').slice(0, 2)
   const lang = isGrowthLang(qlang) ? qlang : settings.messaging.default_language
   const brand = await publicBrand(code.user_id, settings)

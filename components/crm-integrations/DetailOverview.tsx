@@ -8,11 +8,12 @@ import {
 import { Badge, Button, Card, CardHeader, EmptyState, ProgressBar, StatCard, Table, TBody, TD, TH, THead, TR } from '@/components/ui'
 import { CopyField } from '@/components/campaigns/copy'
 import { useT } from '@/lib/i18n-local'
+import { sendErrorText } from '@/lib/send-error-text'
 import messages from '@/locales/dashboard/crm-integrations/connectors'
 import type { ProviderDef } from '@/lib/integrations/registry'
 import { NOTIFY_DEFS } from '@/lib/integrations/messages'
 import { ShipmentsPanel } from './ShipmentsPanel'
-import { errMessage, type Gate, type PublicConnection } from './shared'
+import { errorKey, errMessage, type Gate, type PublicConnection } from './shared'
 
 type Key = keyof typeof messages.en
 
@@ -29,11 +30,12 @@ export interface DetailResponse {
   import_done_at: string | null
 }
 
-export function OverviewTab({ data, def, canEdit, onChanged, carriers, onOpenTab }: {
+export function OverviewTab({ data, def, canEdit, onChanged, onReconnect, carriers, onOpenTab }: {
   data: DetailResponse
   def: ProviderDef
   canEdit: boolean
   onChanged: () => void
+  onReconnect: () => void
   carriers: PublicConnection[]
   onOpenTab: (tab: string) => void
 }) {
@@ -76,6 +78,19 @@ export function OverviewTab({ data, def, canEdit, onChanged, carriers, onOpenTab
               <p className="font-semibold text-danger">{t('d_error_title')}</p>
               <p className="mt-1 break-words text-sm text-danger" dir="auto">{c.last_error}</p>
               <p className="mt-2 text-xs text-danger">{t('d_error_hint')}</p>
+              {canEdit && <Button className="mt-3" size="sm" variant="secondary" icon={ArrowPathIcon} onClick={onReconnect}>{t('d_reconnect')}</Button>}
+            </div>
+          </div>
+        </Card>
+      )}
+      {c.status === 'connected' && c.last_error && (
+        <Card className="border-warning/30 bg-warning-bg">
+          <div className="flex items-start gap-3">
+            <ExclamationTriangleIcon className="h-6 w-6 shrink-0 text-warning" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="font-semibold text-warning">{t('d_partial_title')}</p>
+              <p className="mt-1 break-words text-sm text-warning" dir="auto">{c.last_error}</p>
+              <p className="mt-2 text-xs text-warning">{t('d_partial_hint')}</p>
             </div>
           </div>
         </Card>
@@ -108,16 +123,19 @@ function ImportCard({ data, def, canEdit, onChanged }: { data: DetailResponse; d
   const run = async (restart: boolean) => {
     setRunning(true)
     let total = 0
+    let refused: string[] = []
     let action = restart ? 'restart' : 'import'
     try {
       for (let i = 0; i < 400; i++) {
         const r = await axios.post(`/api/integrations/connections/${data.connection.id}/sync`, { action })
         total += r.data.imported || 0
+        refused = r.data.refused || []
         setProgress({ phase: r.data.phase, n: total })
         action = 'import'
         if (r.data.done) break
       }
       toast.success(t('d_import_finished', { n: fmtNumber(total) }))
+      if (refused.length) toast.error(t('d_import_refused', { list: refused.map(phaseLabel).join(', ') }), { duration: 8000 })
     } catch (e) {
       toast.error(errMessage(e, t as never))
     } finally {
@@ -230,7 +248,7 @@ function MessagesSummary({ data, onOpenTab }: { data: DetailResponse; onOpenTab:
 }
 
 export function ActivityTab({ events, def }: { events: EventRow[]; def: ProviderDef }) {
-  const { t, fmtDateTime } = useT(messages)
+  const { t, fmtDateTime, lang } = useT(messages)
   if (!events.length) return <EmptyState variant="card" icon={ClockIcon} title={t('a_empty')} description={t('a_empty_desc')} />
   const label = (e: EventRow) => {
     const notifyKey = `n_key_${e.event}` as Key
@@ -248,7 +266,7 @@ export function ActivityTab({ events, def }: { events: EventRow[]; def: Provider
               <TD className="whitespace-nowrap text-muted">{fmtDateTime(e.created_at)}</TD>
               <TD sub={e.direction === 'out' ? t('dir_out', { name: def.name }) : t(`dir_${e.direction}` as Key)}>{label(e)}</TD>
               <TD><Badge size="sm" tone={e.status === 'ok' ? 'success' : e.status === 'error' ? 'danger' : 'neutral'}>{t(`st_${e.status}` as Key)}</Badge></TD>
-              <TD className="max-w-[320px]"><span className="line-clamp-2 break-words text-sm text-muted" dir="auto">{[e.external_id, detailText(e, t)].filter(Boolean).join(' · ') || '—'}</span></TD>
+              <TD className="max-w-[320px]"><span className="line-clamp-2 break-words text-sm text-muted" dir="auto">{[e.external_id, detailText(e, t, lang)].filter(Boolean).join(' · ') || '—'}</span></TD>
             </TR>
           ))}
         </TBody>
@@ -257,8 +275,11 @@ export function ActivityTab({ events, def }: { events: EventRow[]; def: Provider
   )
 }
 
-function detailText(e: EventRow, t: (k: Key) => string): string {
+function detailText(e: EventRow, t: (k: Key) => string, lang: string): string {
   if (!e.detail) return ''
   const k = `dt_${e.detail}` as Key
-  return (messages.en as Record<string, string>)[k] ? t(k) : e.detail
+  if ((messages.en as Record<string, string>)[k]) return t(k)
+  if (e.direction === 'notify' && e.status === 'error') return sendErrorText(e.detail, lang)
+  const known = errorKey(e.detail)
+  return known ? t(known as Key) : e.detail
 }

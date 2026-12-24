@@ -66,9 +66,13 @@ DELETE /api/v1/crm/companies/{id}
   "company": { "id": "3f0c…", "name": "Acme Trading", … },
   "contacts": [{ "id": "b6d8…", "name": "Sara", "phone": "966500000000", "email": "sara@acme.com", "role": "Purchasing manager" }],
   "rollups": { "contacts": 4, "open_deals": 2, "open_deals_value": 12000, "won_deals": 1, "won_value": 8000,
-               "orders": 9, "orders_value": 5400.5, "open_tickets": 1, "tickets": 3, "deal_currency": "SAR" }
+               "orders": 9, "orders_value": 5400.5, "open_tickets": 1, "tickets": 3, "deal_currency": "SAR",
+               "open_totals": [{ "currency": "SAR", "amount": 12000 }], "won_totals": [{ "currency": "SAR", "amount": 8000 }],
+               "orders_totals": [{ "currency": "SAR", "amount": 5400.5 }] }
 }
 ```
+
+`open_totals`, `won_totals` and `orders_totals` have one amount per currency. Use them when you work in more than one currency: `open_deals_value`, `won_value` and `orders_value` add all amounts up as they are.
 
 Deleting a company keeps its contacts and deals; they are only unlinked.
 
@@ -86,6 +90,6 @@ A contact belongs to one company: adding it to another company moves it.
 | Status | `code` | Meaning |
 |---|---|---|
 | 400 | `invalid_name`, `invalid_domain`, `invalid_size`, `invalid_website` | A field is not valid |
-| 403 | `plan_feature` / `plan_limit` | Not in the plan / company limit reached |
+| 403 | `plan_feature` / `plan_limit` | Not in the plan / company limit reached (with `upsert`, an existing company is still updated) |
 | 404 | `not_found` | No such company in this account |
 | 409 | `duplicate_domain` | Another company has this domain (`existing.id`) |

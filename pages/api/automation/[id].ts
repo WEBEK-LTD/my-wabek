@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess } from '@/lib/auth'
 import { checkPlanFeature } from '@/lib/middleware'
 import { automationFlowSchema, normalizeAutomationTrigger } from '@/lib/automation-engine'
+import { isUuid } from '@/lib/crm/logic'
 
 // Same validation as POST, but every field optional (and no defaults, so a
 // partial update such as `{ is_active }` doesn't reset other columns).
@@ -17,7 +18,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
   const id = typeof req.query.id === 'string' ? req.query.id : ''
 
-  const { data: flow } = await db.from('automation_flows').select('*').eq('id', id).eq('user_id', user.userId).maybeSingle()
+  if (!isUuid(id)) return res.status(404).json({ error: 'Flow not found' })
+  const { data: flow, error: loadError } = await db.from('automation_flows').select('*').eq('id', id).eq('user_id', user.userId).maybeSingle()
+  if (loadError) {
+    console.error('[automation] lookup error:', loadError.message)
+    return res.status(500).json({ error: 'Could not load the flow' })
+  }
   if (!flow) return res.status(404).json({ error: 'Flow not found' })
 
   if (req.method === 'GET') return res.status(200).json({ flow })
@@ -47,6 +53,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
     }
 
+    // A flow without a number answers on all numbers. After its number was deleted that must be chosen, not happen.
+    const numberDeleted = !flow.instance_id && !!flow.former_instance_id
+    if (numberDeleted && body.is_active && body.instance_id === undefined) {
+      return res.status(409).json({ error: 'The WhatsApp number of this flow was deleted. Choose a number first.', code: 'number_removed' })
+    }
     if (body.instance_id) {
       const { data: inst } = await db.from('whatsapp_instances').select('id')
         .eq('id', body.instance_id).eq('user_id', user.userId).maybeSingle()
@@ -54,7 +65,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     const { data, error } = await db.from('automation_flows')
-      .update({ ...body, updated_at: new Date().toISOString() })
+      .update({ ...body, ...(numberDeleted && body.instance_id !== undefined ? { former_instance_id: null } : {}), updated_at: new Date().toISOString() })
       .eq('id', id).eq('user_id', user.userId).select().single()
     if (error) {
       console.error('[automation] update error:', error.message)
@@ -64,7 +75,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (req.method === 'DELETE') {
-    await db.from('automation_flows').delete().eq('id', id).eq('user_id', user.userId)
+    const { error } = await db.from('automation_flows').delete().eq('id', id).eq('user_id', user.userId)
+    if (error) {
+      console.error('[automation] delete error:', error.message)
+      return res.status(500).json({ error: 'Failed to delete flow' })
+    }
     return res.status(200).json({ success: true })
   }
 

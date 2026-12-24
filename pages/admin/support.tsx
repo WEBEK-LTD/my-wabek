@@ -1,16 +1,17 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import AdminLayout from '@/components/layout/AdminLayout'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
-  ArrowPathIcon, ArrowRightIcon, BookOpenIcon, ChatBubbleLeftRightIcon, CheckIcon, InboxIcon, PaperAirplaneIcon, SparklesIcon, UserIcon,
+  ArrowPathIcon, ArrowRightIcon, BookOpenIcon, ChatBubbleLeftRightIcon, CheckIcon, ExclamationTriangleIcon, InboxIcon, PaperAirplaneIcon, SparklesIcon, UserIcon,
 } from '@heroicons/react/24/outline'
 import {
   Avatar, Badge, Button, Card, Dropdown, EmptyState, Field, Modal, PageHeader, SearchInput, Skeleton, Tabs, Textarea, cn,
 } from '@/components/ui'
 import type { Tone } from '@/components/ui'
 import { useApiError, useAdminT } from '@/components/admin/i18n'
-import { ErrorState, InfoTile } from '@/components/admin/shared'
+import { ErrorState, InfoTile, Notice } from '@/components/admin/shared'
+import { isPlaceholderEmail } from '@/lib/wix-email'
 import supportMessages from '@/locales/admin/support'
 import impMessages from '@/locales/admin/impersonation'
 import { ImpersonateDialog, type ImpersonateTarget } from '@/components/admin/impersonation/ImpersonateDialog'
@@ -18,7 +19,7 @@ import { ArrowRightOnRectangleIcon as ImpIcon } from '@heroicons/react/24/outlin
 
 type Status = 'open' | 'pending' | 'resolved' | 'closed'
 type Priority = 'low' | 'normal' | 'high' | 'urgent'
-interface TicketUser { id?: string | null; name?: string | null; email?: string | null; created_at?: string | null }
+interface TicketUser { contact_email?: string | null; id?: string | null; name?: string | null; email?: string | null; created_at?: string | null }
 interface Ticket {
   user_id?: string | null
   id: string; ticket_number: string | number; subject: string; status: Status; created_at: string; updated_at: string
@@ -55,13 +56,26 @@ export default function AdminSupportPage() {
   const [active, setActive] = useState<Ticket | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [loadingMsgs, setLoadingMsgs] = useState(false)
-  const [reply, setReply] = useState('')
-  const [sending, setSending] = useState(false)
+  // One draft per ticket: what is written for one customer never goes to another.
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const reply = (active && drafts[active.id]) || ''
+  const setReply = (ticketId: string, v: string) => setDrafts(d => ({ ...d, [ticketId]: v }))
+  const [sendingId, setSendingId] = useState<string | null>(null)
+  const sending = !!sendingId
+  const openId = useRef<string | null>(null)
   const [filterStatus, setFilterStatus] = useState<'all' | Status>('all')
   const [q, setQ] = useState('')
+  const [search, setSearch] = useState('') // q, once typing pauses
+  const [openCount, setOpenCount] = useState(0)
+  const [resolving, setResolving] = useState<Ticket | null>(null)
+  const [closingText, setClosingText] = useState('')
+  const listReq = useRef(0)
   const [showKnowledge, setShowKnowledge] = useState(false)
   const [knowledge, setKnowledge] = useState('')
+  const [builtIn, setBuiltIn] = useState<{ hours: { start: number; end: number; timezone: string }; support_email: string } | null>(null)
   const [savingKnowledge, setSavingKnowledge] = useState(false)
+  // Saving replaces the stored text, so it must have been loaded first.
+  const [knowledgeState, setKnowledgeState] = useState<'loading' | 'ready' | 'error'>('loading')
   const bottomRef = useRef<HTMLDivElement>(null)
 
   const statusLabel = (s: Status) => ({ open: t('openAlt'), pending: t('pending'), resolved: t('resolved'), closed: t('closed') })[s] || s
@@ -69,26 +83,42 @@ export default function AdminSupportPage() {
   const [hasMore, setHasMore] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
 
-  useEffect(() => { loadTickets() /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [filterStatus])
-  useEffect(() => { axios.get('/api/admin/support/knowledge').then(r => setKnowledge(r.data.knowledge || '')).catch(() => {}) }, [])
-  useEffect(() => { if (active) loadMessages(active.id) /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [active?.id])
+  useEffect(() => { const id = setTimeout(() => setSearch(q.trim()), 300); return () => clearTimeout(id) }, [q])
+  useEffect(() => { loadTickets() /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [filterStatus, search])
+
+  function openKnowledge() {
+    setShowKnowledge(true)
+    setKnowledgeState('loading')
+    axios.get('/api/admin/support/knowledge')
+      .then(r => { setKnowledge(r.data.knowledge || ''); setBuiltIn(r.data.built_in || null); setKnowledgeState('ready') })
+      .catch(() => setKnowledgeState('error'))
+  }
+  useEffect(() => { openId.current = active?.id || null; setMessages([]); if (active) loadMessages(active.id) /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [active?.id])
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [messages])
 
   async function loadTickets() {
+    const req = ++listReq.current // an answer for an older search or filter is not shown
     setLoadingList(true)
     try {
-      const r = await axios.get('/api/admin/support/tickets', { params: { status: filterStatus, limit: PAGE_SIZE, offset: 0 } })
-      setTickets(r.data.tickets || [])
+      const r = await axios.get('/api/admin/support/tickets', { params: { status: filterStatus, q: search || undefined, limit: PAGE_SIZE, offset: 0 } })
+      if (req !== listReq.current) return
+      const list: Ticket[] = r.data.tickets || []
+      setTickets(list)
       setHasMore(!!r.data.hasMore)
+      if (typeof r.data.openCount === 'number') setOpenCount(r.data.openCount)
+      // The open ticket may have changed too: a new message of the customer opens it again.
+      setActive(a => list.find(x => x.id === a?.id) || a)
       setListError(null)
-    } catch (e) { setListError(apiError(e, t('couldNotLoadTickets'))) }
-    setLoadingList(false)
+    } catch (e) { if (req === listReq.current) setListError(apiError(e, t('couldNotLoadTickets'))) }
+    if (req === listReq.current) setLoadingList(false)
   }
 
   async function loadMoreTickets() {
+    const req = listReq.current
     setLoadingMore(true)
     try {
-      const r = await axios.get('/api/admin/support/tickets', { params: { status: filterStatus, limit: PAGE_SIZE, offset: tickets.length } })
+      const r = await axios.get('/api/admin/support/tickets', { params: { status: filterStatus, q: search || undefined, limit: PAGE_SIZE, offset: tickets.length } })
+      if (req !== listReq.current) { setLoadingMore(false); return }
       const more: Ticket[] = r.data.tickets || []
       setTickets(ts => [...ts, ...more.filter(m => !ts.some(x => x.id === m.id))])
       setHasMore(!!r.data.hasMore)
@@ -100,16 +130,19 @@ export default function AdminSupportPage() {
     setLoadingMsgs(true)
     try {
       const r = await axios.get(`/api/admin/support/messages?ticket_id=${ticketId}`)
-      setMessages(r.data.messages || [])
-    } catch { setMessages([]) }
-    setLoadingMsgs(false)
+      if (openId.current === ticketId) setMessages(r.data.messages || [])
+    } catch (e) { if (openId.current === ticketId) { setMessages([]); toast.error(apiError(e, t('couldNotLoadTickets'))) } }
+    if (openId.current === ticketId) setLoadingMsgs(false)
   }
 
-  async function sendReply() {
-    if (!reply.trim() || !active) return
-    setSending(true)
+  async function sendReply(close?: { ticket: Ticket; text: string }) {
+    const target = close?.ticket || active
+    const text = close ? close.text : reply
+    if (!text.trim() || !target || sending) return
+    const id = target.id
+    setSendingId(id)
     try {
-      const r = await axios.post('/api/admin/support/reply', { ticket_id: active.id, content: reply })
+      const r = await axios.post('/api/admin/support/reply', { ticket_id: id, content: text, ...(close ? { resolve: true } : {}) })
       const res: ReplyResults = r.data?.results || {}
       const parts = [
         res.email === 'sent' ? t('notifyEmailSent') : res.email === 'failed' ? t('notifyEmailFailed') : t('notifyEmailNone'),
@@ -120,18 +153,23 @@ export default function AdminSupportPage() {
       const msg = `${t('replySaved')} — ${parts.join(' · ')}`
       if (res.email === 'failed' || res.whatsapp === 'failed') toast(msg, { icon: '⚠️', duration: 7000 })
       else toast.success(msg, { duration: 5000 })
-      setReply('')
-      await loadMessages(active.id)
+      if (close) setResolving(null)
+      else setReply(id, '')
+      const status = r.data?.status as Status | undefined
+      if (status) setActive(a => (a?.id === id ? { ...a, status } : a))
+      if (openId.current === id) await loadMessages(id)
       await loadTickets()
     } catch (e) { toast.error(apiError(e, t('failedSend'))) }
-    setSending(false)
+    setSendingId(null)
   }
 
   async function updateStatus(id: string, status: Status) {
     try {
       await axios.put('/api/admin/support/tickets', { id, status })
       setTickets(ts => ts.map(t => (t.id === id ? { ...t, status } : t)))
-      if (active?.id === id) setActive(a => (a ? { ...a, status } : a))
+      setActive(a => (a?.id === id ? { ...a, status } : a))
+      setResolving(null)
+      loadTickets()
       toast.success(t('ticketMarkedAs', { status: statusLabel(status) }))
     } catch (e) { toast.error(apiError(e, t('couldNotUpdateStatus'))) }
   }
@@ -155,14 +193,9 @@ export default function AdminSupportPage() {
     setSavingKnowledge(false)
   }
 
-  const filtered = useMemo(() => {
-    const term = q.trim().toLowerCase()
-    return tickets
-      .filter(t => filterStatus === 'all' || t.status === filterStatus)
-      .filter(t => !term || [t.subject, String(t.ticket_number), t.users?.name, t.users?.email].some(v => (v || '').toLowerCase().includes(term)))
-  }, [tickets, filterStatus, q])
-  const openCount = tickets.filter(t => t.status === 'open').length
   const customer = active?.users
+  // Accounts made by the Wix app sign in with an address that has no mailbox.
+  const noMailbox = !!active && isPlaceholderEmail(customer?.email) && !customer?.contact_email
 
   return (
     <AdminLayout title={t('supportTickets')}>
@@ -171,7 +204,7 @@ export default function AdminSupportPage() {
         title={t('supportTickets')}
         description={t('answerCustomersOnePlace')}
         actions={<>
-          <Button variant="secondary" icon={BookOpenIcon} onClick={() => setShowKnowledge(true)}>{t('aiKnowledgeBase')}</Button>
+          <Button variant="secondary" icon={BookOpenIcon} onClick={openKnowledge}>{t('aiKnowledgeBase')}</Button>
           <Button variant="ghost" size="icon" icon={ArrowPathIcon} aria-label={t('refresh')} onClick={() => { loadTickets(); if (active) loadMessages(active.id) }} />
         </>}
       />
@@ -196,13 +229,13 @@ export default function AdminSupportPage() {
                 <div className="space-y-2 p-4">{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-16" />)}</div>
               ) : listError ? (
                 <div className="p-4"><ErrorState description={listError} onRetry={loadTickets} /></div>
-              ) : filtered.length === 0 ? (
+              ) : tickets.length === 0 ? (
                 <EmptyState size="sm" icon={InboxIcon} title={q ? t('noResults') : t('noTickets')}
                   description={filterStatus !== 'all' ? t('tryAnotherStatus') : undefined}
                   action={filterStatus !== 'all' || q ? <Button size="sm" variant="secondary" onClick={() => { setFilterStatus('all'); setQ('') }}>{t('showAll')}</Button> : undefined} />
               ) : (
                 <ul>
-                  {filtered.map(t => (
+                  {tickets.map(t => (
                     <li key={t.id}>
                       <button type="button" onClick={() => setActive(t)} aria-current={active?.id === t.id || undefined}
                         className={cn('w-full border-b border-line-soft px-4 py-3 text-start transition-colors hover:bg-surface-2',
@@ -214,10 +247,10 @@ export default function AdminSupportPage() {
                             <Badge tone={TONE[t.status]} size="sm">{statusLabel(t.status)}</Badge>
                           </span>
                         </div>
-                        <p className="mt-1 truncate text-sm font-medium text-ink">{t.subject}</p>
+                        <p dir="auto" className="mt-1 truncate text-sm font-medium text-ink">{t.subject}</p>
                         <div className="mt-1.5 flex items-center gap-2">
                           <Avatar name={t.users?.name || t.users?.email || '?'} size="xs" />
-                          <span className="min-w-0 flex-1 truncate text-xs text-muted">{t.users?.name || t.users?.email}</span>
+                          <span className="min-w-0 flex-1 truncate text-xs text-muted" dir="auto">{t.users?.name || t.users?.email}</span>
                           <span className="shrink-0 text-2xs text-muted">{fmtDate(t.updated_at)}</span>
                         </div>
                       </button>
@@ -240,14 +273,14 @@ export default function AdminSupportPage() {
                 <div className="flex flex-wrap items-center gap-3 border-b border-line-soft px-4 py-3 sm:px-5">
                   <Button size="icon-sm" variant="ghost" icon={ArrowRightIcon} className="lg:hidden ltr:[&_svg]:rotate-180" aria-label={t('backList')} onClick={() => setActive(null)} />
                   <div className="min-w-0 flex-1">
-                    <h2 className="truncate text-sm font-semibold text-ink"><span dir="ltr" className="tabular text-muted">#{active.ticket_number}</span> · {active.subject}</h2>
+                    <h2 className="flex min-w-0 gap-1 text-sm font-semibold text-ink"><span className="shrink-0 tabular text-muted"><bdi>#{active.ticket_number}</bdi> ·</span><span dir="auto" className="min-w-0 truncate">{active.subject}</span></h2>
                     <p className="text-xs text-muted">{t('opened')} {fmtDate(active.created_at)}</p>
                   </div>
                   <Dropdown
                     label={t('changeStatus')}
                     triggerClassName="h-9 gap-2 rounded-xl border border-line px-3 text-sm hover:bg-surface-2"
                     trigger={<><Badge tone={TONE[active.status]} size="sm" dot>{statusLabel(active.status)}</Badge><span className="text-muted">{t('change')}</span></>}
-                    items={STATUSES.map(s => ({ label: statusLabel(s), selected: s === active.status, icon: s === active.status ? CheckIcon : undefined, disabled: s === active.status, onClick: () => updateStatus(active.id, s) }))}
+                    items={STATUSES.map(s => ({ label: statusLabel(s), selected: s === active.status, icon: s === active.status ? CheckIcon : undefined, disabled: s === active.status, onClick: () => { if (s === 'resolved') { setClosingText(''); setResolving(active) } else updateStatus(active.id, s) } }))}
                   />
                   {active.priority !== undefined && (() => {
                     const cur: Priority = active.priority || 'normal'
@@ -296,18 +329,20 @@ export default function AdminSupportPage() {
                 </div>
 
                 <div className="border-t border-line-soft p-3 sm:p-4">
+                  {noMailbox && <Notice tone="warning" icon={ExclamationTriangleIcon} className="mb-3">{t('noMailbox')}</Notice>}
                   <div className="flex items-end gap-2">
                     <Textarea
                       aria-label={t('reply')}
                       value={reply}
-                      onChange={e => setReply(e.target.value)}
+                      onChange={e => setReply(active.id, e.target.value)}
+                      disabled={sendingId === active.id}
                       onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendReply() } }}
                       placeholder={t('typeReplyEnterSend')}
                       rows={2}
                       maxLength={10000}
                       className="flex-1 resize-none"
                     />
-                    <Button icon={PaperAirplaneIcon} className="rtl:[&_svg]:-scale-x-100" loading={sending} disabled={!reply.trim()} onClick={sendReply}>{t('send')}</Button>
+                    <Button icon={PaperAirplaneIcon} className="rtl:[&_svg]:-scale-x-100" loading={sendingId === active.id} disabled={!reply.trim() || sending} onClick={() => sendReply()}>{t('send')}</Button>
                   </div>
                   <p className="mt-1.5 text-2xs text-muted">{t('customerGetsReplyEmail')}</p>
                 </div>
@@ -326,7 +361,7 @@ export default function AdminSupportPage() {
                 <div className="flex flex-col items-center gap-2 text-center">
                   <Avatar name={customer.name || customer.email || '?'} size="lg" />
                   <p className="font-semibold text-ink">{customer.name || '—'}</p>
-                  <p dir="ltr" className="break-all text-xs text-muted">{customer.email}</p>
+                  <p dir="ltr" className="break-all text-xs text-muted">{customer.contact_email || customer.email}</p>
                 </div>
                 <div className="grid gap-2">
                   <InfoTile label={t('ticket')} value={<span dir="ltr" className="tabular">#{active.ticket_number}</span>} />
@@ -355,7 +390,7 @@ export default function AdminSupportPage() {
         description={t('extraInformationAiUses')}
         footer={<>
           <Button variant="secondary" onClick={() => setShowKnowledge(false)}>{t('cancel')}</Button>
-          <Button loading={savingKnowledge} onClick={saveKnowledge}>{t('saveKnowledge')}</Button>
+          <Button loading={savingKnowledge} disabled={knowledgeState !== 'ready'} onClick={saveKnowledge}>{t('saveKnowledge')}</Button>
         </>}
       >
         <div className="space-y-4">
@@ -366,16 +401,32 @@ export default function AdminSupportPage() {
                 t('wabekFeaturesPricing'),
                 t('bulkCampaignsChatbotTeam'),
                 t('supportsCloudApiWhatsapp'),
-                t('businessHours9am6pm'),
-                t('supportEmailSupportWaabek'),
+                ...(builtIn ? [t('businessHours9am6pm', { start: `${builtIn.hours.start}:00`, end: `${builtIn.hours.end}:00`, tz: builtIn.hours.timezone }),
+                t('supportEmailSupportWaabek', { email: builtIn.support_email })] : []),
               ].map(item => <li key={item} className="flex items-center gap-2"><CheckIcon className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden="true" />{item}</li>)}
             </ul>
           </div>
-          <Field label={t('customKnowledge')} hint={t('plainTextAiUses')}>
+          {knowledgeState === 'loading' ? <Skeleton className="h-56" /> : knowledgeState === 'error' ? <ErrorState onRetry={openKnowledge} /> : <Field label={t('customKnowledge')} hint={t('plainTextAiUses')}>
             <Textarea rows={9} value={knowledge} onChange={e => setKnowledge(e.target.value)} className="font-mono text-sm"
               placeholder={t('examplesRefundPolicyFull')} />
-          </Field>
+          </Field>}
         </div>
+      </Modal>
+
+      <Modal
+        open={!!resolving}
+        onClose={() => setResolving(null)}
+        icon={CheckIcon}
+        title={t('resolveTitle', { number: resolving?.ticket_number ?? '' })}
+        description={t('resolveDesc')}
+        footer={<>
+          <Button variant="secondary" disabled={sending} onClick={() => resolving && updateStatus(resolving.id, 'resolved')}>{t('resolveSilently')}</Button>
+          <Button loading={sending} disabled={!closingText.trim()} onClick={() => resolving && sendReply({ ticket: resolving, text: closingText })}>{t('sendAndResolve')}</Button>
+        </>}
+      >
+        <Field label={t('closingMessage')}>
+          <Textarea rows={5} dir="auto" maxLength={10000} value={closingText} onChange={e => setClosingText(e.target.value)} placeholder={t('closingPlaceholder')} />
+        </Field>
       </Modal>
       <ImpersonateDialog target={imp?.target || null} ticket={imp?.ticket || null} onClose={() => setImp(null)} />
     </AdminLayout>

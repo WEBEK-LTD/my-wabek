@@ -3,7 +3,8 @@
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
 import { GROWTH_LANGS, isGrowthLang, type GrowthLang, type LangText } from './messages'
-import { sanitizeCartSteps } from './core/schedule'
+import { cartStepsProblem, sanitizeCartSteps } from './core/schedule'
+import { pageLink } from '@/lib/journeys/landing-blocks'
 
 export interface BrandSettings {
   company_name: string
@@ -117,15 +118,44 @@ function langText(v: unknown, max = 2000): Partial<LangText> {
   return out
 }
 
-/** https URL or '' (never javascript:, data:, http on public pages). */
-export function cleanHttpsUrl(v: unknown, max = 500): string {
-  const raw = s(v, max)
-  if (!raw) return ''
-  try {
-    const u = new URL(raw)
-    return u.protocol === 'https:' ? u.toString() : ''
-  } catch { return '' }
+/** A link typed without https:// gets it. '' = not usable: never javascript:, data:, or http where a page loads it (`http`: a link people click). */
+export function cleanUrl(v: unknown, http = false): string {
+  const raw = s(v, 500)
+  const link = pageLink(raw)
+  if (link || !http) return link
+  return pageLink(raw.replace(/^http:/i, 'https:')) && raw.replace(/^http:/i, 'http:')
 }
+const templateName = (v: unknown) => s(v, 120).toLowerCase().replace(/[\s-]+/g, '_').replace(/[^a-z0-9_]/g, '')
+
+export const MAX_OWN_WORDS = 10, MAX_WORD = 30
+
+export interface SettingsProblem { error: string; code: string; field: string; step?: number }
+
+/** What a person typed that cannot be stored; the form keeps it and shows why at `field`. */
+export function settingsProblem(raw: unknown, current: GrowthSettings): SettingsProblem | null {
+  const r = obj(raw), br = obj(r.brand), lo = obj(r.loyalty), c = obj(r.cart)
+  const typed = (v: unknown) => s(v, 1000)
+  const links: Array<[field: string, v: unknown, http: boolean]> = [
+    ['brand.logo_url', br.logo_url, false], ['brand.website', br.website, true], ['reviews.google_review_url', obj(r.reviews).google_review_url, false],
+  ]
+  for (const [field, v, http] of links) {
+    if (typed(v) && !(typed(v).length <= 500 && cleanUrl(v, http))) return { error: http ? 'Enter a web address' : 'Enter an https address', code: http ? 'link_invalid' : 'link_https', field }
+  }
+  if (typed(br.color) && !HEX.test(typed(br.color))) return { error: 'Enter a colour such as #0B8A92', code: 'color_invalid', field: 'brand.color' }
+  const tpl = obj(r.messaging).template_name
+  if (typed(tpl) && !/[a-z0-9]/.test(templateName(tpl))) return { error: 'A template name has only letters a-z, digits and _', code: 'template_name_invalid', field: 'messaging.template_name' }
+  if (Array.isArray(lo.extra_keywords)) {
+    const words = lo.extra_keywords.map(typed).filter(Boolean)
+    if (words.length > MAX_OWN_WORDS || words.some(w => w.length > MAX_WORD)) return { error: `Up to ${MAX_OWN_WORDS} words of ${MAX_WORD} characters`, code: 'too_many_words', field: 'loyalty.extra_keywords' }
+  }
+  if (Array.isArray(c.steps) || c.expire_days !== undefined) {
+    const steps = Array.isArray(c.steps) ? c.steps.map(x => ({ delay_minutes: n(obj(x).delay_minutes, 15, 20160, 60) })) : current.cart.steps
+    const p = cartStepsProblem(steps, c.expire_days === undefined ? current.cart.expire_days : expireDays(c.expire_days))
+    if (p) return { error: p.code === 'cart_steps_order' ? 'Each reminder must come later than the one before' : 'A reminder must come before the cart is given up', code: p.code, field: 'cart.steps', step: p.step }
+  }
+  return null
+}
+const expireDays = (v: unknown) => Math.floor(n(v, 1, 60, 7))
 
 const HEX = /^#[0-9a-fA-F]{6}$/
 const CURRENCY = /^[A-Z]{3}$/
@@ -144,13 +174,13 @@ export function sanitizeSettings(raw: unknown, base: GrowthSettings = DEFAULT_SE
   return {
     brand: {
       company_name: pick(br, 'company_name', v => s(v, 120), base.brand.company_name),
-      logo_url: pick(br, 'logo_url', v => cleanHttpsUrl(v), base.brand.logo_url),
+      logo_url: pick(br, 'logo_url', v => cleanUrl(v), base.brand.logo_url),
       color: has(br, 'color') ? (HEX.test(color) ? color.toUpperCase() : base.brand.color) : base.brand.color,
       address: pick(br, 'address', v => s(v, 400), base.brand.address),
       tax_id: pick(br, 'tax_id', v => s(v, 60), base.brand.tax_id),
       email: pick(br, 'email', v => s(v, 160), base.brand.email),
       phone: pick(br, 'phone', v => s(v, 40), base.brand.phone),
-      website: pick(br, 'website', v => cleanHttpsUrl(v), base.brand.website),
+      website: pick(br, 'website', v => cleanUrl(v, true), base.brand.website),
       footer: pick(br, 'footer', v => s(v, 500), base.brand.footer),
     },
     quotes: {
@@ -170,7 +200,7 @@ export function sanitizeSettings(raw: unknown, base: GrowthSettings = DEFAULT_SE
       min_order: pick(lo, 'min_order', v => n(v, 0, 1e9, 0), base.loyalty.min_order),
       notify_earned: pick(lo, 'notify_earned', v => b(v, true), base.loyalty.notify_earned),
       keywords_enabled: pick(lo, 'keywords_enabled', v => b(v, true), base.loyalty.keywords_enabled),
-      extra_keywords: pick(lo, 'extra_keywords', v => (Array.isArray(v) ? v : []).map(x => s(x, 30)).filter(Boolean).slice(0, 10), base.loyalty.extra_keywords),
+      extra_keywords: pick(lo, 'extra_keywords', v => (Array.isArray(v) ? v : []).map(x => s(x, MAX_WORD)).filter(Boolean).slice(0, MAX_OWN_WORDS), base.loyalty.extra_keywords),
       reward_valid_days: pick(lo, 'reward_valid_days', v => Math.floor(n(v, 1, 365, 30)), base.loyalty.reward_valid_days),
     },
     referrals: {
@@ -183,7 +213,7 @@ export function sanitizeSettings(raw: unknown, base: GrowthSettings = DEFAULT_SE
     },
     reviews: {
       enabled: pick(rv, 'enabled', v => b(v, false), base.reviews.enabled),
-      google_review_url: pick(rv, 'google_review_url', v => cleanHttpsUrl(v), base.reviews.google_review_url),
+      google_review_url: pick(rv, 'google_review_url', v => cleanUrl(v), base.reviews.google_review_url),
       threshold: pick(rv, 'threshold', v => Math.round(n(v, 1, 5, 4)), base.reviews.threshold),
       delay_hours: pick(rv, 'delay_hours', v => n(v, 0, 24 * 30, 2), base.reviews.delay_hours),
       on_purchase: pick(rv, 'on_purchase', v => b(v, true), base.reviews.on_purchase),
@@ -194,14 +224,14 @@ export function sanitizeSettings(raw: unknown, base: GrowthSettings = DEFAULT_SE
     cart: {
       enabled: pick(c, 'enabled', v => b(v, false), base.cart.enabled),
       steps,
-      expire_days: pick(c, 'expire_days', v => Math.floor(n(v, 1, 60, 7)), base.cart.expire_days),
+      expire_days: pick(c, 'expire_days', expireDays, base.cart.expire_days),
       sources: has(c, 'sources') ? {
         woocommerce: b(obj(c.sources).woocommerce, true), wix: b(obj(c.sources).wix, true), api: b(obj(c.sources).api, true),
       } : base.cart.sources,
     },
     messaging: {
       default_language: pick(m, 'default_language', v => (isGrowthLang(v) ? v : 'ar'), base.messaging.default_language),
-      template_name: pick(m, 'template_name', v => s(v, 120).replace(/[^a-z0-9_]/g, ''), base.messaging.template_name),
+      template_name: pick(m, 'template_name', templateName, base.messaging.template_name),
       template_language: pick(m, 'template_language', v => s(v, 10).replace(/[^A-Za-z_]/g, ''), base.messaging.template_language),
       instance_id: pick(m, 'instance_id', v => s(v, 64), base.messaging.instance_id),
     },
@@ -219,6 +249,24 @@ export async function loadSettings(userId: string): Promise<GrowthSettings> {
   return sanitizeSettings(data?.settings || {}, DEFAULT_SETTINGS)
 }
 
+const WORDS_TTL_MS = 30_000
+const wordsCache = new Map<string, { words: string[]; until: number }>()
+
+/** The account's own words for "balance" (none while the program or its answers are off). Read for every short customer message, so kept for 30 seconds. */
+export async function balanceWords(userId: string): Promise<string[]> {
+  const hit = wordsCache.get(userId)
+  if (hit && hit.until > Date.now()) return hit.words
+  let loyalty: LoyaltySettings
+  try { loyalty = (await loadSettings(userId)).loyalty } catch (e) {
+    console.error('[growth/settings] balance words:', (e as Error)?.message)
+    return []
+  }
+  const words = loyalty.enabled && loyalty.keywords_enabled ? loyalty.extra_keywords : []
+  if (wordsCache.size > 5000) wordsCache.clear()
+  wordsCache.set(userId, { words, until: Date.now() + WORDS_TTL_MS })
+  return words
+}
+
 /** Merge a partial update (only the sections / keys sent) into the stored settings. */
 export async function saveSettings(userId: string, patch: unknown): Promise<GrowthSettings> {
   const current = await loadSettings(userId)
@@ -226,16 +274,23 @@ export async function saveSettings(userId: string, patch: unknown): Promise<Grow
   const { error } = await supabaseAdmin().from('growth_settings')
     .upsert({ user_id: userId, settings: next, updated_at: new Date().toISOString() }, { onConflict: 'user_id' })
   if (error) throw error
+  wordsCache.delete(userId)
   return next
+}
+
+/** The language saved on the contact, null when none (or one we have no texts in). */
+export function customerLangOf(contactVars?: Record<string, unknown> | null): GrowthLang | null {
+  for (const v of [contactVars?.language, contactVars?.lang]) {
+    const l = typeof v === 'string' ? v.trim().toLowerCase().slice(0, 2) : ''
+    if (isGrowthLang(l)) return l
+  }
+  return null
 }
 
 /** Pick the language for a customer: their saved contact language, else the account default. */
 export function customerLang(settings: GrowthSettings, contactVars?: Record<string, unknown> | null, hint?: string | null): GrowthLang {
-  for (const v of [hint, contactVars?.language, contactVars?.lang]) {
-    const l = typeof v === 'string' ? v.toLowerCase().slice(0, 2) : ''
-    if (isGrowthLang(l)) return l
-  }
-  return settings.messaging.default_language
+  const l = String(hint || '').toLowerCase().slice(0, 2)
+  return isGrowthLang(l) ? l : customerLangOf(contactVars) || settings.messaging.default_language
 }
 
 /** Company name for messages: brand setting → white-label brand name → account name. */

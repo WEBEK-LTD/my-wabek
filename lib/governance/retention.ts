@@ -68,23 +68,27 @@ export async function applyRetention(ownerId: string, target: RetentionTarget, d
 
 /**
  * Cron: runs enabled, confirmed policies (each at most once a day once caught
- * up; a large backlog is worked off a slice per hourly run).
+ * up; a large backlog is worked off a slice per hourly run). The policy looked at
+ * longest ago goes first, so none waits behind those that are skipped or fail.
  */
 export async function runRetention(now = new Date(), maxPolicies = 5, maxRowsPerPolicy = 2000): Promise<{ policies: number; deleted: number }> {
   const db = supabaseAdmin()
   const dayAgo = new Date(now.getTime() - 23 * 3600_000).toISOString()
   const { data, error } = await db.from('retention_policies').select('id, user_id, target, days')
-    .eq('enabled', true).not('confirmed_at', 'is', null).or(`last_run_at.is.null,last_run_at.lt.${dayAgo}`).limit(maxPolicies)
+    .eq('enabled', true).not('confirmed_at', 'is', null).or(`last_run_at.is.null,last_run_at.lt.${dayAgo}`)
+    .order('last_tried_at', { ascending: true, nullsFirst: true }).limit(100)
   if (error) { if (isMissingDbObject(error)) return { policies: 0, deleted: 0 }; throw error }
   let deleted = 0, policies = 0
   for (const p of (data || []) as { id: string; user_id: string; target: RetentionTarget; days: number }[]) {
+    if (policies >= maxPolicies) break
+    await db.from('retention_policies').update({ last_tried_at: now.toISOString() }).eq('id', p.id)
     if (!isRetentionTarget(p.target) || !validDays(p.days)) continue
     // Plan no longer includes it → the policy pauses (nothing is deleted).
     if (!(await govPlanOf(p.user_id)).allow_retention_policies) continue
+    policies++
     try {
       const n = await applyRetention(p.user_id, p.target, p.days, { now, max: maxRowsPerPolicy })
       deleted += n
-      policies++
       // More left (a large backlog) → no last_run_at, so the next hourly run continues.
       await db.from('retention_policies').update(n < maxRowsPerPolicy ? { last_run_at: now.toISOString(), last_deleted: n } : { last_deleted: n }).eq('id', p.id)
     } catch (e) {

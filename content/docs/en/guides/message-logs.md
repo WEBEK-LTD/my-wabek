@@ -18,7 +18,7 @@ Open **Reports → Message logs** in the dashboard. The page answers three quest
 |---|---|
 | **API** | Messages sent with your API keys: `POST /api/v1/send`, the WhatsApp gateway (`/api/gateway/whatsapp`), the Zapier / Make trigger (`/api/webhooks/trigger`), `POST /api/v1/channels/messages` and the WhatsApp Flows send API. It also lists **requests rejected before sending** (see below). |
 | **System** | Everything WABEK sent for you: campaigns, auto campaigns, automations, sequences, journeys, chatbot, AI assistant, notifications, inbox replies by your team, WhatsApp Flows, orders, appointments and more. |
-| **Webhooks** | Outgoing webhook deliveries (Integrations → Webhooks) **whose first attempt failed**, with the retries, the last HTTP status and the last error. Deliveries that succeeded on the first try are not stored, so they are not listed. |
+| **Webhooks** | Outgoing webhook deliveries (Integrations → Webhooks) **whose first attempt failed**, with the retries, the last HTTP status and the last error. Deliveries that succeeded on the first try are not stored, so they are not listed. Members limited to some numbers do not see this tab, because a delivery can be about any number. |
 | **Email** | Every marketing email: campaign recipients, emails sent with `POST /api/v1/email-marketing/send` and journey email steps — one row per recipient, with the subject, the campaign or source, the status and the reason when it did not go out. See [Email tab](#email-tab). |
 | **Groups & Channels** | Every message posted to a WhatsApp group (replies from the group inbox, bulk sends to groups, `POST /api/v1/wa-groups/{id}/send`) and every WhatsApp Channel post — one row per group or Channel. See [Groups & Channels tab](#groups--channels-tab). |
 
@@ -34,7 +34,7 @@ For the selected range and filters:
 
 ## Filters
 
-Date range (today, 7, 30 or 90 days, or custom up to 92 days), status (delivered / read, sent, failed), channel, number, source (System tab), API key (API tab) and a search by phone number. **Export CSV** downloads the filtered view (up to 5,000 rows, newest first); the file has a reason key and the raw error code and message for each failed row.
+Date range (today, 7, 30 or 90 days, or custom up to 92 days), status (delivered / read, sent, failed), channel, number, source (System tab), API key (API tab) and a search by phone number. **Export CSV** downloads the filtered view (up to 5,000 rows, newest first); the file has a reason key and the raw error code and message for each failed row. Days run from midnight to midnight in your browser’s time zone, the same zone the times in the table use. A custom period longer than 92 days starts 92 days before its end; the page says so next to **From**.
 
 ## Sources
 
@@ -70,9 +70,12 @@ The table shows the reason in plain words; the details show the raw code and mes
 | 368 | Blocked for a policy violation | Review Meta's messaging policies. |
 | Instance not connected | The WhatsApp number is disconnected | Reconnect the number (scan the QR code). |
 | plan_limit | Monthly message limit reached | Upgrade, or wait for the next month. |
+| account_suspended | Your account was suspended | Contact support. Once the account is active again, send again. |
 | opted_out / blocked | The contact opted out or is blocked | — |
 | outside_window | Outside the 24-hour window | Use a template. |
 | no_instance | No connected number | Connect a number. |
+| too_late | An automation, chatbot or AI step was more than 30 minutes late and was dropped | Answer the customer yourself if it still matters. |
+| not_confirmed | Sending was cut off, so the message may or may not have arrived | Check the chat before you send it again. |
 
 ## Details
 

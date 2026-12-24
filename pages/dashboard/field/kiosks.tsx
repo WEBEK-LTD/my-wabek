@@ -16,6 +16,8 @@ import { LoadError } from '@/components/analytics/LoadError'
 import { FieldGate, usageText, useFieldErrorText } from '@/components/field-team/FieldGate'
 import { QrCode } from '@/components/appointments/QrCode'
 import { useT } from '@/lib/i18n-local'
+import { sendErrorText } from '@/lib/send-error-text'
+import { OfficialTemplates } from '@/components/whatsapp/OfficialTemplates'
 import { LANGUAGES } from '@/lib/i18n'
 import messages from '@/locales/dashboard/field-team/kiosks'
 import common from '@/locales/dashboard/field-team/common'
@@ -36,12 +38,12 @@ interface ListResponse {
 interface Stats { totals: Record<'checkin' | 'loyalty' | 'feedback' | 'catalog' | 'offline_synced', number>; avg_score: number | null; recent: { id: string; mode: Mode; name: string | null; phone: string | null; score: number | null; result: Record<string, unknown>; created_at: string; product?: { name?: string } | null }[] }
 
 interface Form {
-  name: string; branch_label: string; modes: Mode[]; queue_line_id: string; instance_id: string; exit_pin: string
+  name: string; branch_label: string; modes: Mode[]; queue_line_id: string; instance_id: string; exit_pin: string; remove_pin: boolean
   welcome: string; consent_text: string; signup_points: string; catalog_category: string; idle_seconds: string; language: string; country_code: string; brand_color: string; logo_url: string
 }
-const EMPTY: Form = { name: '', branch_label: '', modes: ['checkin', 'loyalty', 'feedback', 'catalog'], queue_line_id: '', instance_id: '', exit_pin: '', welcome: '', consent_text: '', signup_points: '0', catalog_category: '', idle_seconds: '60', language: 'auto', country_code: '', brand_color: '#12B5BE', logo_url: '' }
+const EMPTY: Form = { name: '', branch_label: '', modes: ['checkin', 'loyalty', 'feedback', 'catalog'], queue_line_id: '', instance_id: '', exit_pin: '', remove_pin: false, welcome: '', consent_text: '', signup_points: '0', catalog_category: '', idle_seconds: '60', language: 'auto', country_code: '', brand_color: '#12B5BE', logo_url: '' }
 const toForm = (d: Device): Form => ({
-  name: d.name, branch_label: d.branch_label || '', modes: d.modes, queue_line_id: d.queue_line_id || '', instance_id: d.instance_id || '', exit_pin: '',
+  name: d.name, branch_label: d.branch_label || '', modes: d.modes, queue_line_id: d.queue_line_id || '', instance_id: d.instance_id || '', exit_pin: '', remove_pin: false,
   welcome: d.settings.welcome || '', consent_text: d.settings.consent_text || '', signup_points: String(d.settings.signup_points || 0), catalog_category: d.settings.catalog_category || '',
   idle_seconds: String(d.settings.idle_seconds || 60), language: d.settings.language || 'auto', country_code: d.settings.country_code || '', brand_color: d.settings.brand_color || '#12B5BE', logo_url: d.settings.logo_url || '',
 })
@@ -53,26 +55,29 @@ function DeviceModal({ open, onClose, device, data, onSaved }: { open: boolean; 
   const errText = useFieldErrorText()
   const [f, setF] = useState<Form>(EMPTY)
   const [busy, setBusy] = useState(false)
-  useEffect(() => { if (open) setF(device ? toForm(device) : EMPTY) }, [open, device])
+  const [err, setErr] = useState<Record<string, string>>({})
+  useEffect(() => { if (open) { setF(device ? toForm(device) : EMPTY); setErr({}) } }, [open, device])
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF(p => ({ ...p, [k]: v }))
   const pinOk = !f.exit_pin || /^\d{4,8}$/.test(f.exit_pin)
   const valid = f.name.trim() && f.modes.length && pinOk
   const save = async () => {
-    setBusy(true)
+    setBusy(true); setErr({})
     const payload = {
       name: f.name.trim(), branch_label: f.branch_label.trim() || null, modes: f.modes, queue_line_id: f.queue_line_id || null, instance_id: f.instance_id || null,
-      ...(f.exit_pin ? { exit_pin: f.exit_pin } : {}),
+      ...(f.exit_pin ? { exit_pin: f.exit_pin } : f.remove_pin ? { exit_pin: null } : {}),
       settings: {
-        welcome: f.welcome, consent_text: f.consent_text, signup_points: Number(f.signup_points) || 0, catalog_category: f.catalog_category || null,
-        idle_seconds: Number(f.idle_seconds) || 60, language: f.language, country_code: f.country_code, brand_color: f.brand_color, logo_url: f.logo_url,
+        welcome: f.welcome, consent_text: f.consent_text, signup_points: f.signup_points || '0', catalog_category: f.catalog_category || null,
+        idle_seconds: f.idle_seconds || '60', language: f.language, country_code: f.country_code, brand_color: f.brand_color, logo_url: f.logo_url,
       },
     }
     try {
       const r = device ? await axios.patch(`/api/field/kiosks/${device.id}`, payload) : await axios.post('/api/field/kiosks', payload)
       onSaved(r.data.device, !device)
     } catch (e) {
-      const code = (e as { response?: { data?: { code?: string } } })?.response?.data?.code
-      toast.error(code && `err_${code}` in messages.en ? t(`err_${code}` as 'err_invalid_pin') : errText(e))
+      const d = (e as { response?: { data?: { code?: string; field?: string } } })?.response?.data
+      const msg = d?.code && `err_${d.code}` in messages.en ? t(`err_${d.code}` as 'err_invalid_pin') : errText(e)
+      if (d?.field) setErr({ [d.field.replace('settings.', '')]: msg })
+      toast.error(msg)
     } finally { setBusy(false) }
   }
   return (
@@ -110,7 +115,7 @@ function DeviceModal({ open, onClose, device, data, onSaved }: { open: boolean; 
               options={[{ value: '', label: t('f_number_auto') }, ...data.numbers.map(n => ({ value: n.id, label: `${n.display_name || n.name || ''} ${n.phone_number}`.trim() }))]} />
           </Field>
           {f.modes.includes('loyalty') && (
-            <Field label={t('f_points')} hint={t('f_points_hint')}><Input type="number" inputMode="numeric" min={0} max={100000} value={f.signup_points} onChange={e => set('signup_points', e.target.value)} /></Field>
+            <Field label={t('f_points')} hint={t('f_points_hint')} error={err.signup_points}><Input type="number" inputMode="numeric" min={0} max={100000} value={f.signup_points} onChange={e => set('signup_points', e.target.value)} /></Field>
           )}
           {f.modes.includes('catalog') && (
             <Field label={t('f_category')}>
@@ -127,19 +132,20 @@ function DeviceModal({ open, onClose, device, data, onSaved }: { open: boolean; 
             <Select value={f.language} onChange={e => set('language', e.target.value)}
               options={[{ value: 'auto', label: t('f_language_auto') }, ...LANGUAGES.map(l => ({ value: l.code, label: l.name }))]} />
           </Field>
-          <Field label={t('f_idle')}><Input type="number" inputMode="numeric" min={15} max={600} value={f.idle_seconds} onChange={e => set('idle_seconds', e.target.value)} /></Field>
-          <Field label={t('f_cc')} hint={t('f_cc_hint')}><Input dir="ltr" inputMode="numeric" maxLength={4} value={f.country_code} placeholder="966" onChange={e => set('country_code', e.target.value.replace(/\D/g, ''))} /></Field>
-          <Field label={t('f_color')}>
+          <Field label={t('f_idle')} error={err.idle_seconds}><Input type="number" inputMode="numeric" min={15} max={600} value={f.idle_seconds} onChange={e => set('idle_seconds', e.target.value)} /></Field>
+          <Field label={t('f_cc')} hint={t('f_cc_hint')} error={err.country_code}><Input dir="ltr" inputMode="numeric" maxLength={4} value={f.country_code} placeholder="966" onChange={e => set('country_code', e.target.value.replace(/\D/g, ''))} /></Field>
+          <Field label={t('f_color')} error={err.brand_color}>
             <div className="flex items-center gap-2">
               <input type="color" aria-label={t('f_color')} value={f.brand_color} onChange={e => set('brand_color', e.target.value)} className="h-11 w-14 cursor-pointer rounded-lg border border-line bg-surface" />
               <Input dir="ltr" value={f.brand_color} maxLength={7} onChange={e => set('brand_color', e.target.value)} className="font-mono" />
             </div>
           </Field>
-          <Field label={t('f_logo')} className="sm:col-span-2"><Input dir="ltr" type="url" value={f.logo_url} placeholder="https://" onChange={e => set('logo_url', e.target.value)} /></Field>
+          <Field label={t('f_logo')} error={err.logo_url} className="sm:col-span-2"><Input dir="ltr" type="url" value={f.logo_url} placeholder="https://" onChange={e => set('logo_url', e.target.value)} /></Field>
         </section>
         <section className="grid gap-4 sm:grid-cols-2">
           <h3 className="eyebrow sm:col-span-2">{t('section_lock')}</h3>
-          <Field label={t('f_pin')} hint={device?.has_exit_pin && !f.exit_pin ? t('f_pin_set') : t('f_pin_hint')} error={!pinOk ? t('err_invalid_pin') : undefined}>
+          <Field label={t('f_pin')} hint={!device?.has_exit_pin || f.exit_pin ? t('f_pin_hint') : f.remove_pin ? t('f_pin_removed') : t('f_pin_set')} error={!pinOk ? t('err_invalid_pin') : undefined}
+            labelAction={device?.has_exit_pin && !f.exit_pin ? <button type="button" className="text-xs font-medium text-link hover:text-link-hover" onClick={() => set('remove_pin', !f.remove_pin)}>{f.remove_pin ? t('f_pin_keep') : t('f_pin_remove')}</button> : undefined}>
             <Input dir="ltr" inputMode="numeric" type="password" autoComplete="new-password" maxLength={8} value={f.exit_pin} onChange={e => set('exit_pin', e.target.value.replace(/\D/g, ''))} />
           </Field>
         </section>
@@ -178,7 +184,7 @@ function PairModal({ device, onClose, onNewCode, busy }: { device: Device | null
 }
 
 function ActivityModal({ device, onClose }: { device: Device | null; onClose: () => void }) {
-  const { t, fmtNumber, fmtRelative } = useT(messages)
+  const { t, lang, fmtNumber, fmtRelative } = useT(messages)
   const { t: tc } = useT(common)
   const q = useQuery<{ stats: Stats }>(['kiosk-stats', device?.id], () => axios.get(`/api/field/kiosks/${device!.id}`).then(r => r.data), { enabled: !!device })
   const s = q.data?.stats
@@ -205,6 +211,7 @@ function ActivityModal({ device, onClose }: { device: Device | null; onClose: ()
                     <li key={r.id} className="flex items-center gap-3 px-3 py-2.5 text-sm">
                       <Icon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
                       <span className="min-w-0 flex-1 truncate text-ink" dir="auto">{r.name || (r.phone ? `+${r.phone}` : t('anonymous'))}</span>
+                      {r.result?.message_sent === false && <Badge size="sm" tone="warning" title={r.result.message_error === 'stale' ? t('sent_late') : sendErrorText(r.result.message_error, lang)}>{r.result.message_error === 'stale' ? t('sent_late') : t('not_sent')}</Badge>}
                       {detail && <span className="shrink-0 text-xs text-muted" dir="auto">{detail}</span>}
                       <span className="shrink-0 text-xs text-muted">{fmtRelative(r.created_at)}</span>
                     </li>
@@ -315,6 +322,7 @@ function KiosksScreen() {
         <DeviceModal open={!!editing} onClose={() => setEditing(null)} device={editing === 'new' ? null : editing} data={data}
           onSaved={(d, created) => { setEditing(null); qc.invalidateQueries('field-kiosks'); toast.success(tc('saved')); if (created) setPairing(d) }} />
       )}
+      {!!data?.devices.length && <OfficialTemplates area="kiosk" />}
       <PairModal device={pairing} onClose={() => setPairing(null)} busy={patch.isLoading} onNewCode={() => pairing && patch.mutate({ id: pairing.id, body: { new_code: true } })} />
       <ActivityModal device={activity} onClose={() => setActivity(null)} />
       <ConfirmDialog open={!!confirm} onClose={() => setConfirm(null)} destructive

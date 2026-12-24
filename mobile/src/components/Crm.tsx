@@ -1,6 +1,6 @@
 // CRM building blocks for the app: option sheets, "Remind me", task rows.
 import React from 'react'
-import { ActionSheetIOS, Alert, Platform, Pressable, View } from 'react-native'
+import { Alert, Pressable, View } from 'react-native'
 import { router } from 'expo-router'
 import { useI18n, type Key } from '@/i18n'
 import { api } from '@/lib/api'
@@ -8,22 +8,11 @@ import { createReminder, presetTime, taskBucket, type CrmTask, type Preset } fro
 import { useErrorText } from '@/lib/useApi'
 import { C } from '@/lib/theme'
 import { Icon } from './Icon'
+import { showOptions, type SheetItem } from './OptionsSheet'
 import { Badge, T, useToast } from './ui'
+import { usePhone } from '@/lib/usePhone'
 
-export interface SheetItem { label: string; run: () => void; destructive?: boolean }
-
-/** Native option sheet (iOS action sheet, Android dialog). */
-export function showOptions(title: string, items: SheetItem[], cancel: string, message?: string) {
-  if (Platform.OS === 'ios') {
-    const destructive = items.map((x, i) => (x.destructive ? i : -1)).filter(i => i >= 0)
-    ActionSheetIOS.showActionSheetWithOptions(
-      { options: [...items.map(i => i.label), cancel], cancelButtonIndex: items.length, destructiveButtonIndex: destructive, title, message },
-      i => items[i]?.run(),
-    )
-  } else {
-    Alert.alert(title, message, [...items.map(i => ({ text: i.label, onPress: i.run, style: i.destructive ? ('destructive' as const) : undefined })), { text: cancel, style: 'cancel' as const }])
-  }
-}
+export { showOptions, type SheetItem }
 
 /** "Remind me" quick picks for a customer. Returns a function that opens the sheet. */
 export function useRemindMe() {
@@ -56,6 +45,7 @@ const PRIO_TONE: Record<string, 'neutral' | 'warning' | 'danger' | 'brand'> = { 
 export function TaskItem({ task, me, onChanged, last, hideContact }: { task: CrmTask; me: string; onChanged: () => void; last?: boolean; hideContact?: boolean }) {
   const { t, fmtDate, fmtTime, fmtRelative } = useI18n()
   const toast = useToast()
+  const { who } = usePhone()
   const errText = useErrorText()
   const done = task.status === 'done'
   const bucket = done ? null : taskBucket(task.due_at)
@@ -107,7 +97,7 @@ export function TaskItem({ task, me, onChanged, last, hideContact }: { task: Crm
           {!hideContact && task.contact ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '60%' }}>
               <Icon name="user" size={13} color={C.chipInk} />
-              <T size={12} color={C.chipInk} numberOfLines={1}>{task.contact.name || `+${task.contact.phone}`}</T>
+              <T size={12} color={C.chipInk} numberOfLines={1}>{who(task.contact.name, task.contact.phone)}</T>
             </View>
           ) : null}
           {task.assignee && task.assignee.id !== me ? <T size={12} color={C.muted} numberOfLines={1}>· {task.assignee.name}</T> : null}

@@ -26,9 +26,9 @@ Every reply, event and fast-forward is a step. Use the slider (or the arrows) to
 
 ## Checks and saved tests
 
-In **Checks**, add what must be true at the end of the run: a message contains a text, no message contains a text, a step is (or is never) reached, the journey ends as converted / completed / exited, the contact has (or does not have) a tag, a field equals a value, or at least / at most N messages. Each check shows pass or fail and the actual value.
+In **Checks**, add what must be true at the end of the run: a message contains a text, no message contains a text, a step is (or is never) reached, the journey ends as converted / completed / exited, the contact has (or does not have) a tag, a field equals a value, or at least / at most N messages (0 to 500). Each check shows pass or fail and the actual value.
 
-**Save as test** keeps the contact, the script and the checks. Run saved tests again after every change from the **Saved tests** tab.
+**Save as test** keeps the contact, the script, the checks, the **Apply quiet hours & caps** switch and the time of day of the run, so a test gives the same answer whenever you run it. Run saved tests again after every change from the **Saved tests** tab.
 
 ## Test on your own phone
 

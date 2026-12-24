@@ -4,6 +4,7 @@ import { handleCors, rateLimitAsync, rateLimitByKey } from '@/lib/middleware'
 import { authenticateApiKey, apiKeyHasPermission, apiPlanAllowed, apiAuthMemberCan, PLAN_NO_API_ERROR, permissionDeniedError, MEMBER_FORBIDDEN_ERROR } from '@/lib/api-key-auth'
 import { hasFeature } from '@/lib/number-health/server/access'
 import { isWebInstance } from '@/lib/number-health/server/health'
+import { isOffline, numberState } from '@/lib/number-state'
 import { cloudSeverity, normQuality } from '@/lib/number-health/tiers'
 
 const ipLimiter = rateLimitAsync({ maxRequests: 300, windowMs: 60 * 1000 })
@@ -37,7 +38,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         phone_number: i.phone_number || null,
         type: web ? 'wa_web' : 'cloud_api',
         connection_status: i.status,
-        health: web ? (s.web_score === null || s.web_score === undefined ? 'unknown' : s.web_score >= 80 ? 'ok' : s.web_score >= 60 ? 'warning' : 'critical')
+        health: isOffline(numberState({ ...i, status: i.status, has_register_pin: !!i.register_pin })) ? 'critical' : web ? (s.web_score === null || s.web_score === undefined ? 'unknown' : s.web_score >= 80 ? 'ok' : s.web_score >= 60 ? 'warning' : 'critical')
           : cloudSeverity({ quality: s.quality_rating, status: s.number_status, flagged: s.flagged }),
         quality_rating: web ? null : normQuality(s.quality_rating),
         messaging_limit_tier: web ? null : s.messaging_limit_tier || null,

@@ -19,6 +19,8 @@ This release brings the CRM roadmap's waves B, C and D to every account, accordi
 - **The WhatsApp spend budget counts WhatsApp only.** It no longer holds back SMS or email journey steps. Inside journeys, frequency caps and quiet hours still apply to every channel. See [Number health and safe sending](/docs/guides/number-health).
 - **Record and branch access reach more lists.** Members limited to their own, their team's or their branch's records now see only those in the inbox, contacts, appointments, quotes, tickets and pipeline counts. Restricted members still see the unassigned inbox queue. See [Governance](/docs/guides/governance).
 - **Migration service priced by data size.** On monthly plans the price depends on the number of records (under 1,000 / 1,000–10,000 / 10,000–50,000); larger projects always get a custom quote. It stays free on annual plans. See [Move your data to WABEK](/docs/guides/migration).
+- **AI reviews pick up every new reply.** A chat is reviewed again whenever you or a team member replies in it, on any channel. **Review new chats** reviews the waiting ones at once instead of after the quiet period, and team members can open **Team** to see their own performance, reviews and your notes. See [Team and roles](/docs/guides/team-roles).
+- **Instagram messages from journeys follow the 24-hour rule.** They are sent only within 24 hours of the customer's last message. See [Journeys](/docs/guides/journeys).
 - **One mobile app for everyone.** The mobile app ships as the single WABEK app for every account.
 
 ### New

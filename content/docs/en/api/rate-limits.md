@@ -69,7 +69,7 @@ async function sendWithRetry(payload, maxAttempts = 4) {
 
 ## Other endpoints
 
-`/api/gateway/whatsapp` has the same limits as `/api/v1/*` (100 per minute per key, counted separately from `/api/v1`). No separate request limit currently applies to `/api/webhooks/trigger` or `/api/webhooks/wix`. The limits below still apply to every endpoint.
+`/api/gateway/whatsapp` has the same limits as `/api/v1/*` (100 per minute per key, counted separately from `/api/v1`). `/api/webhooks/trigger` shares the 100 requests per minute of `/api/v1/*`. `/api/webhooks/wix` allows 100 requests per minute per key, counted separately. The limits below still apply to every endpoint.
 
 ## Limits that affect sending
 

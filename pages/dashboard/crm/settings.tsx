@@ -7,13 +7,14 @@ import {
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import {
-  Badge, Button, Card, CardHeader, ConfirmDialog, Dropdown, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, Switch, Textarea, cn,
+  Badge, Button, Card, CardHeader, ConfirmDialog, Dropdown, EmptyState, Field, Input, Modal, NumberInput, PageHeader, Select, Skeleton, Switch, Textarea, cn,
 } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
 import { Notice } from '@/components/settings/Shared'
 import { crmErrorText, useCrmAccess, useCrmT, usePlanFeatures } from '@/components/crm/shared'
 import { DEFAULT_SCORE_RULES, FIELD_TYPES, PER_OCCURRENCE_RULES, SCORE_RULE_KEYS, type ScoreRules } from '@/lib/crm/core'
 import { errorBody } from '@/components/campaigns/shared'
+import { CurrencyField } from '@/components/CurrencyField'
 import { useT } from '@/lib/i18n-local'
 import dict from '@/locales/dashboard/crm/settings'
 import scoreDict from '@/locales/dashboard/crm/score'
@@ -85,9 +86,7 @@ function FieldModal({ open, onClose, field, presetKey }: { open: boolean; onClos
           </Field>
         )}
         {type === 'currency' && (
-          <Field label={t('field_currency')}>
-            <Input value={currency} maxLength={3} dir="ltr" className="w-28 uppercase" onChange={e => setCurrency(e.target.value.replace(/[^a-z]/gi, '').toUpperCase())} />
-          </Field>
+          <CurrencyField label={t('field_currency')} value={currency} onChange={setCurrency} wrapperClassName="w-28" />
         )}
         {err && <p role="alert" className="text-sm text-danger">{err}</p>}
       </form>
@@ -130,19 +129,19 @@ function ScoringCard({ enabled, canEdit }: { enabled: boolean; canEdit: boolean 
               const per = PER_OCCURRENCE_RULES.includes(k)
               return (
                 <li key={k} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3 sm:px-6">
-                  <div className="min-w-0 flex-1 basis-56">
+                  <div className="min-w-0 flex-1 basis-40 sm:basis-56">
                     <p className="text-sm font-medium text-ink">{ts(`rule_${k}` as SKey)}</p>
                     <p className="text-xs text-muted">{ts(`rule_${k}_desc` as SKey)}</p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <div className="w-20 shrink-0"><Input size="sm" type="number" min={-100} max={100} value={r.points} aria-label={t('points_aria', { rule: ts(`rule_${k}` as SKey) })}
-                      onChange={e => set(k, { points: Math.max(-100, Math.min(100, Math.round(Number(e.target.value) || 0))) })} className="tabular" dir="ltr" />
+                  <div className="order-last flex basis-full items-center gap-2 sm:order-none sm:basis-auto">
+                    <div className="w-20 shrink-0"><NumberInput size="sm" min={-100} max={100} value={r.points} aria-label={t('points_aria', { rule: ts(`rule_${k}` as SKey) })}
+                      onChange={n => set(k, { points: Math.round(n) })} className="tabular" />
                     </div>
                     <span className="w-12 text-xs text-muted">{per ? t('per_item') : ''}</span>
                     <div className={cn('flex items-center gap-2', !per && 'invisible')} aria-hidden={!per || undefined}>
                       <span className="whitespace-nowrap text-xs text-muted">{t('col_cap')}</span>
-                      <div className="w-20 shrink-0"><Input size="sm" type="number" min={0} max={100} value={r.cap} tabIndex={per ? undefined : -1} aria-label={t('cap_aria', { rule: ts(`rule_${k}` as SKey) })}
-                        onChange={e => set(k, { cap: Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0))) })} className="tabular" dir="ltr" /></div>
+                      <div className="w-20 shrink-0"><NumberInput size="sm" min={0} max={100} value={r.cap} tabIndex={per ? undefined : -1} aria-label={t('cap_aria', { rule: ts(`rule_${k}` as SKey) })}
+                        onChange={n => set(k, { cap: Math.round(n) })} className="tabular" /></div>
                     </div>
                   </div>
                   <Switch size="sm" checked={r.enabled} onChange={v => set(k, { enabled: v })} label={<span className="sr-only">{t('col_on')}</span>} />

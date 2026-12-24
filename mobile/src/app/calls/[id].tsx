@@ -8,12 +8,13 @@ import { useOpsT, type OpsKey } from '@/i18n/ops'
 import { api } from '@/lib/api'
 import { useApi } from '@/lib/useApi'
 import { useFeatures } from '@/lib/features'
-import { fmtDuration } from '@/lib/ops/logic'
+import { fmtDuration, systemLine } from '@/lib/ops/logic'
 import type { CallDetail } from '@/lib/ops/types'
 import { C } from '@/lib/theme'
 import { Badge, Btn, Card, Loader, Ltr, Screen, T, TopBar, useToast } from '@/components/ui'
 import { CardTitle, GateView, InfoRow, useRunner } from '@/components/CrmKit'
 import { Guard } from '@/components/ops/OpsKit'
+import { usePhone } from '@/lib/usePhone'
 
 export default function CallScreen() {
   const o = useOpsT()
@@ -27,6 +28,7 @@ export default function CallScreen() {
 function CallBody() {
   const o = useOpsT()
   const { fmtDate, fmtTime } = useI18n()
+  const { who: nameOf } = usePhone()
   const { allowed } = useFeatures()
   const toast = useToast()
   const { busy, run } = useRunner(toast)
@@ -36,7 +38,7 @@ function CallBody() {
   if (d.loading && !x) return <><TopBar title={o('call_title')} /><Loader /></>
   if (!d.data || !x) return <><TopBar title={o('call_title')} /><GateView error={d.error} area={o('calls_title')} onRetry={d.reload} /></>
 
-  const who = d.data.contact?.name || x.from_number || o('calls_unknown')
+  const who = nameOf(d.data.contact?.name, x.from_number, o('calls_hidden'))
   const canWrite = allowed('voice_video', 'edit')
   const task = d.data.task
   const play = async () => {
@@ -61,10 +63,10 @@ function CallBody() {
             {x.language ? <Badge label={x.language.toUpperCase()} /> : null}
           </View>
           <View>
-            {x.from_number ? <InfoRow icon="call" label={o('call_from')} value={x.from_number} ltr /> : null}
+            {x.from_number ? <InfoRow icon="call" label={o('call_from')} value={x.from_number} ltr /> : x.caller_phone ? <InfoRow icon="call" label={o('call_given_number')} value={x.caller_phone} ltr /> : null}
             {d.data.number ? <InfoRow icon="phone" label={o('call_line')} value={d.data.number.label || d.data.number.phone_number} /> : null}
             <InfoRow icon="clock" label={o('call_duration')} value={fmtDuration(x.duration_seconds)} ltr />
-            {d.data.contact ? <InfoRow icon="user" label={o('call_customer')} value={d.data.contact.name || d.data.contact.phone || '—'} onPress={() => router.push(`/contact/${d.data!.contact!.id}`)} /> : null}
+            {d.data.contact ? <InfoRow icon="user" label={o('call_customer')} value={nameOf(d.data.contact.name, d.data.contact.phone)} onPress={() => router.push(`/contact/${d.data!.contact!.id}`)} /> : null}
             {x.forwarded_to ? <InfoRow icon="forward" label={o('call_forwarded_to')} value={x.forwarded_to} ltr /> : null}
             <InfoRow icon="whatsapp" label={o('call_followup')} value={o(`call_fu_${x.followup_status}` as OpsKey)} valueColor={x.followup_status === 'failed' ? C.danger : undefined} last />
           </View>
@@ -78,7 +80,7 @@ function CallBody() {
 
         <Card style={{ gap: 6 }}>
           <CardTitle>{o('call_summary')}</CardTitle>
-          <T size={14} color={x.summary ? C.ink : C.muted} selectable>{x.summary || (x.status === 'failed' ? o('call_failed') : o('call_summary_wait'))}</T>
+          <T size={14} color={x.summary ? C.ink : C.muted} selectable>{x.summary || (x.status === 'failed' ? o('call_failed') : x.processed_at ? o('call_summary_none') : o('call_summary_wait'))}</T>
           {x.agreed_list?.length ? (
             <View style={{ gap: 4, marginTop: 6 }}>
               <T w="semibold" size={13} color={C.muted}>{o('call_agreed')}</T>
@@ -104,7 +106,7 @@ function CallBody() {
         <Card style={{ gap: 10 }}>
           <CardTitle>{o('call_transcript')}</CardTitle>
           {!x.transcript?.length ? <T size={13.5} color={C.muted}>{o('call_no_transcript')}</T> : x.transcript.map((l, i) => {
-            if (l.role === 'system') return <T key={i} size={11.5} color={C.muted} style={{ textAlign: 'center' }}>{l.text}</T>
+            if (l.role === 'system') return <T key={i} size={11.5} color={C.muted} style={{ textAlign: 'center' }}>{o(systemLine(l.text))}</T>
             const bot = l.role === 'bot'
             return (
               <View key={i} style={{ alignSelf: bot ? 'flex-start' : 'flex-end', maxWidth: '86%', gap: 2 }}>

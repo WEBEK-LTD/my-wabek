@@ -14,6 +14,7 @@ import { Badge, Button, Card, Field, Input, PageHeader, Skeleton, Switch, Textar
 import { CopyButton, Notice, PlanGate, SectionTitle, rich } from '@/components/settings/Shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/white-label'
+import { hexColor } from '@/lib/hex-color'
 
 /** Same rule as the real theme (hooks/useWhiteLabel brandThemeCss): only light backgrounds are applied. */
 function isLight(hex) {
@@ -29,15 +30,16 @@ export default function WhiteLabelPage() {
   return <PlanGate feature="allow_white_label"><WhiteLabelContent /></PlanGate>
 }
 
-function ColorField({ label, value, onChange }) {
+function ColorField({ label, value, onChange, error }) {
+  const hex = hexColor(value) || '#000000'
   return (
-    <Field label={label}>
+    <Field label={label} error={error}>
       <div className="flex items-center gap-2">
-        <label className="relative h-11 w-11 shrink-0 cursor-pointer overflow-hidden rounded-field border border-line-strong" style={{ backgroundColor: value }}>
+        <label className="relative h-11 w-11 shrink-0 cursor-pointer overflow-hidden rounded-field border border-line-strong" style={{ backgroundColor: hex }}>
           <span className="sr-only">{label}</span>
-          <input type="color" value={/^#[0-9a-f]{6}$/i.test(value) ? value : '#000000'} onChange={e => onChange(e.target.value)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
+          <input type="color" value={hex} onChange={e => onChange(e.target.value)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
         </label>
-        <Input value={value} onChange={e => onChange(e.target.value)} dir="ltr" className="font-mono" aria-label={`${label} (HEX)`} />
+        <Input value={value} onChange={e => onChange(e.target.value)} onBlur={() => { const v = hexColor(value); if (v && v !== value) onChange(v) }} invalid={!!error} dir="ltr" className="font-mono" aria-label={`${label} (HEX)`} />
       </div>
     </Field>
   )
@@ -98,7 +100,7 @@ function WhiteLabelContent() {
       onError: (e) => {
         const msg = apiError(e, t('saveError'))
         const field = e?.response?.data?.field
-        if (field === 'brand_logo' || field === 'favicon_url') setFieldErrors({ [field]: msg })
+        if (field) setFieldErrors({ [field]: msg })
         toast.error(msg)
       },
     }
@@ -164,9 +166,9 @@ function WhiteLabelContent() {
                   <Field label={t('logoUrl')} hint={t('logoHint')} error={fieldErrors.brand_logo}>
                     <Input value={form.brand_logo} onChange={e => set('brand_logo', e.target.value)} placeholder="https://..." dir="ltr" />
                   </Field>
-                  <ColorField label={t('primaryColor')} value={form.brand_color} onChange={v => set('brand_color', v)} />
+                  <ColorField label={t('primaryColor')} value={form.brand_color} onChange={v => set('brand_color', v)} error={fieldErrors.brand_color} />
                   <div>
-                    <ColorField label={t('bgColor')} value={form.brand_secondary_color} onChange={v => set('brand_secondary_color', v)} />
+                    <ColorField label={t('bgColor')} value={form.brand_secondary_color} onChange={v => set('brand_secondary_color', v)} error={fieldErrors.brand_secondary_color} />
                     <p className="mt-1 text-xs text-muted">{t('bgColorHint')}</p>
                   </div>
                   <Field label={t('faviconUrl')} className="sm:col-span-2" error={fieldErrors.favicon_url}>
@@ -282,7 +284,7 @@ function WhiteLabelContent() {
                   <span className="h-2.5 w-2.5 rounded-full bg-[#F28B9B]" /><span className="h-2.5 w-2.5 rounded-full bg-[#F5C26B]" /><span className="h-2.5 w-2.5 rounded-full bg-[#8BE07A]" />
                   <span className="ms-2 flex-1 truncate rounded-md bg-white px-2 py-0.5 text-[11px] text-[#4A6668]" dir="ltr">{form.custom_domain || 'app.mycompany.com'}</span>
                 </div>
-                <div className="flex min-h-[15rem]" style={{ backgroundColor: isLight(form.brand_secondary_color) ? form.brand_secondary_color : '#F3F7F6' }}>
+                <div className="flex min-h-[15rem]" style={{ backgroundColor: isLight(hexColor(form.brand_secondary_color)) ? hexColor(form.brand_secondary_color) : '#F3F7F6' }}>
                   <div className="flex w-32 flex-col gap-2 bg-[#04282C] p-3">
                     <div className="mb-2 flex items-center gap-1.5">
                       {form.brand_logo && !logoError ? (
@@ -291,11 +293,11 @@ function WhiteLabelContent() {
                       ) : (
                         <span className="flex h-6 w-6 items-center justify-center rounded bg-white/25 text-[11px] font-bold text-white">{(form.brand_name || 'B')[0]}</span>
                       )}
-                      <span className="truncate text-[11px] font-bold text-white">{form.brand_name || t('previewBrand')}</span>
+                      <span className="truncate text-[11px] font-bold text-white" dir="auto">{form.brand_name || t('previewBrand')}</span>
                     </div>
                     {[HomeIcon, ChatBubbleLeftRightIcon, UsersIcon].map((I, i) => (
                       <span key={i} className={`flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[10px] text-white ${i === 0 ? '' : 'opacity-80'}`}
-                        style={i === 0 ? { backgroundColor: form.brand_color } : undefined}>
+                        style={i === 0 ? { backgroundColor: hexColor(form.brand_color) || '#00D46A' } : undefined}>
                         <I className="h-3 w-3" aria-hidden="true" /><span className="h-1.5 w-12 rounded-full bg-white/60" />
                       </span>
                     ))}
@@ -309,7 +311,7 @@ function WhiteLabelContent() {
                       {[0, 1].map(i => <div key={i} className="h-12 rounded-lg bg-white shadow-sm" />)}
                     </div>
                     <div className="h-16 rounded-lg bg-white shadow-sm" />
-                    <span className="mt-auto inline-flex w-fit rounded-md px-2.5 py-1 text-[10px] font-semibold text-white" style={{ backgroundColor: form.brand_color }}>{t('primaryButton')}</span>
+                    <span className="mt-auto inline-flex w-fit rounded-md px-2.5 py-1 text-[10px] font-semibold text-white" style={{ backgroundColor: hexColor(form.brand_color) || '#00D46A' }}>{t('primaryButton')}</span>
                   </div>
                 </div>
               </div>

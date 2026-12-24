@@ -4,7 +4,8 @@ import { useRouter } from 'next/router'
 import { Bars3Icon, XMarkIcon, LanguageIcon } from '@heroicons/react/24/outline'
 import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { useAuthStore } from '@/lib/store'
-import { LANGUAGES, getStoredLang, setStoredLang, t, isRtlLang, whenLangLoaded } from '@/lib/i18n'
+import { LANGUAGES, getStoredLang, t, isRtlLang, whenLangLoaded } from '@/lib/i18n'
+import { changeLanguage } from '@/lib/change-language'
 import { Logo } from '@/components/ui/Logo'
 import { Button } from '@/components/ui/Button'
 import { Dropdown } from '@/components/ui/Dropdown'
@@ -22,9 +23,11 @@ export interface PublicNavProps {
    * deep  — transparent bar for the deep-teal hero (wrap header + hero in `.bg-deep-landing`)
    */
   variant?: 'light' | 'deep'
+  /** Only these languages in the menu (the docs exist in two). */
+  languages?: readonly string[]
 }
 
-export default function PublicNav({ active = '', lang: langProp = '', onLangChange = null, variant = 'light' }: PublicNavProps) {
+export default function PublicNav({ active = '', lang: langProp = '', onLangChange = null, variant = 'light', languages }: PublicNavProps) {
   const router = useRouter()
   const { brandName, customLogo } = useWhiteLabel()
   const user = useAuthStore(s => s.user)
@@ -64,18 +67,11 @@ export default function PublicNav({ active = '', lang: langProp = '', onLangChan
     return () => window.removeEventListener('keydown', onKey)
   }, [menuOpen])
 
-  // Switches once the dictionary is loaded (right away when it already is).
-  const changeLang = (code: string) => {
-    whenLangLoaded(code, () => {
-      setLang(code)
-      setStoredLang(code)
-      onLangChange?.(code)
-      window.dispatchEvent(new CustomEvent('langchange', { detail: code }))
-    })
-  }
+  const changeLang = (code: string) => changeLanguage(code, () => { setLang(code); onLangChange?.(code) })
 
   const deep = variant === 'deep'
   const dir = isRtlLang(lang) ? 'rtl' : 'ltr'
+  const shownLangs = LANGUAGES.filter(l => !languages || languages.includes(l.code))
   const current = LANGUAGES.find(l => l.code === lang) || LANGUAGES[0]
   const signedIn = mounted && !!user
 
@@ -131,7 +127,7 @@ export default function PublicNav({ active = '', lang: langProp = '', onLangChan
             width="w-44"
             triggerClassName={cn('h-10 px-3 text-sm', deep ? 'text-[#EAF7F5] hover:bg-white/10' : 'text-body hover:bg-surface-3 hover:text-ink')}
             trigger={<><LanguageIcon className="h-5 w-5" aria-hidden="true" /><span dir="ltr" className="text-xs font-semibold">{current.label}</span></>}
-            items={LANGUAGES.map(l => ({
+            items={shownLangs.map(l => ({
               label: <span lang={l.code} dir={l.code === 'ar' ? 'rtl' : 'ltr'}>{l.name}</span>,
               hint: <span dir="ltr">{l.label}</span>,
               selected: l.code === lang,
@@ -201,7 +197,7 @@ export default function PublicNav({ active = '', lang: langProp = '', onLangChan
             )}
           </div>
           <div className="mt-5 flex flex-wrap gap-2" role="group" aria-label={t(lang, 'shell_language')}>
-            {LANGUAGES.map(l => (
+            {shownLangs.map(l => (
               <button
                 key={l.code}
                 type="button"

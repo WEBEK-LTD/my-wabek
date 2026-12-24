@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/router'
 import axios from 'axios'
-import { ArrowDownTrayIcon, CheckCircleIcon, ClockIcon, DocumentTextIcon, XCircleIcon } from '@heroicons/react/24/outline'
+import { ArrowDownTrayIcon, CheckCircleIcon, ClockIcon, DocumentTextIcon, ExclamationTriangleIcon, XCircleIcon } from '@heroicons/react/24/outline'
 import { Button, Field, Input, Modal, Skeleton, Textarea, cn } from '@/components/ui'
 import { PublicShell, usePublicT, type PublicBrand, type PublicLang } from '@/components/growth/PublicShell'
+import { inkOn } from '@/lib/portal/core'
 
 interface PublicQuote {
   number: string; title: string | null; language: PublicLang; currency: string
@@ -20,18 +21,22 @@ export default function PublicQuotePage() {
   const router = useRouter()
   const token = String(router.query.token || '')
   const preview = router.query.preview === '1'
-  const [data, setData] = useState<{ brand: PublicBrand; quote: PublicQuote } | null>(null)
+  const [data, setData] = useState<{ brand: PublicBrand; quote: PublicQuote; version?: string } | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading')
   const [dialog, setDialog] = useState<'accept' | 'decline' | null>(null)
   const [name, setName] = useState('')
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [changed, setChanged] = useState(false)
   const [done, setDone] = useState<'accept' | 'decline' | null>(null)
   const viewId = useRef<string | null>(null)
   const visibleSeconds = useRef(0)
 
-  const lang: PublicLang = data?.quote.language || 'en'
+  // Until the quote is there: the language of the browser, known only after the first render.
+  const [own, setOwn] = useState<PublicLang>('en')
+  useEffect(() => { setOwn((['ar', 'fr', 'tr'] as const).find(l => navigator.language?.startsWith(l)) || 'en') }, [])
+  const lang: PublicLang = data?.quote.language || own
   const { t, money, date, num } = usePublicT(lang)
   const api = `/api/growth/public/quote/${encodeURIComponent(token)}`
 
@@ -64,17 +69,23 @@ export default function PublicQuotePage() {
   const decide = async (decision: 'accept' | 'decline') => {
     setBusy(true); setError('')
     try {
-      await axios.post(api, { action: decision, name, reason })
-      setDone(decision); setDialog(null)
+      await axios.post(api, { action: decision, name, reason, version: data?.version })
+      setDone(decision); setDialog(null); setChanged(false)
       const r = await axios.get(api); setData(r.data)
-    } catch {
-      setError(t('error'))
+    } catch (e) {
+      // Expired, answered or changed in the meantime: show the quote as it is now.
+      const refused = axios.isAxiosError(e) && e.response?.status === 409 ? String(e.response.data?.code) : ''
+      const now = refused ? await axios.get(api).catch(() => null) : null
+      if (now) {
+        setData(now.data); setDialog(null); setChanged(refused === 'quote_changed')
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+      } else setError(t('error'))
     } finally { setBusy(false) }
   }
 
   if (state !== 'ready' || !data) {
     return (
-      <PublicShell brand={null} lang={(['ar', 'fr', 'tr'].find(l => typeof navigator !== 'undefined' && navigator.language?.startsWith(l)) as PublicLang) || 'en'} title={state === 'missing' ? t('not_found') : t('quote')}>
+      <PublicShell brand={null} lang={lang} title={state === 'missing' ? t('not_found') : t('quote')}>
         {state === 'loading' ? (
           <div className="flex flex-col gap-4"><Skeleton className="h-28 w-full" /><Skeleton className="h-72 w-full" /></div>
         ) : (
@@ -97,6 +108,10 @@ export default function PublicQuotePage() {
     <PublicShell brand={brand} lang={lang} title={`${t('quote')} ${q.number} · ${brand.company}`}>
       <div className="flex flex-col gap-5">
         {/* Status banners */}
+        {changed && open && (
+          <div role="alert" className="flex items-start gap-3 rounded-card bg-warning-bg p-4 text-warning"><ExclamationTriangleIcon className="h-6 w-6 shrink-0" aria-hidden="true" />
+            <p className="text-sm font-medium">{t('quote_changed', { company: brand.company })}</p></div>
+        )}
         {(done === 'accept' || q.status === 'accepted') && (
           <div role="status" className="flex items-start gap-3 rounded-card bg-success-bg p-4 text-success"><CheckCircleIcon className="h-6 w-6 shrink-0" aria-hidden="true" />
             <p className="text-sm font-medium">{done === 'accept' ? t('thanks_accept', { company: brand.company }) : t('accepted_banner', { date: date(q.accepted_at), company: brand.company })}</p></div>
@@ -176,7 +191,7 @@ export default function PublicQuotePage() {
               <div className="flex justify-between"><dt className="text-muted">{t('subtotal')}</dt><dd className="tabular">{money(q.subtotal, q.currency)}</dd></div>
               {q.discount_total > 0 && <div className="flex justify-between"><dt className="text-muted">{t('discount')}{q.discount_type === 'percent' ? ` (${num(q.discount_value)}%)` : ''}</dt><dd className="tabular">{money(-q.discount_total, q.currency)}</dd></div>}
               {q.tax_total > 0 && <div className="flex justify-between"><dt className="text-muted">{t('tax')}</dt><dd className="tabular">{money(q.tax_total, q.currency)}</dd></div>}
-              <div className="mt-1 flex items-baseline justify-between rounded-xl px-3 py-2.5 text-white" style={{ background: color }}>
+              <div className="mt-1 flex items-baseline justify-between rounded-xl px-3 py-2.5" style={{ background: color, color: inkOn(color) }}>
                 <dt className="font-semibold">{t('total')}</dt><dd className="tabular text-xl font-bold">{money(q.total, q.currency)}</dd>
               </div>
             </dl>
@@ -196,7 +211,7 @@ export default function PublicQuotePage() {
           {open && !done && (
             <div className="flex flex-col-reverse gap-3 sm:flex-row">
               <Button variant="ghost" onClick={() => { setError(''); setDialog('decline') }}>{t('decline')}</Button>
-              <Button size="lg" icon={CheckCircleIcon} onClick={() => { setError(''); setDialog('accept') }} className="border-0 text-white" style={{ background: color }}>{t('accept')}</Button>
+              <Button size="lg" icon={CheckCircleIcon} onClick={() => { setError(''); setDialog('accept') }} className="border-0" style={{ background: color, color: inkOn(color) }}>{t('accept')}</Button>
             </div>
           )}
         </div>

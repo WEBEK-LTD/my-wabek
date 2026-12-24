@@ -11,6 +11,7 @@ import { useT } from '@/lib/i18n-local'
 import { LANGUAGES, setStoredLang, whenLangLoaded } from '@/lib/i18n'
 import messages from '@/locales/public/business-card'
 import type { PublicCard } from '@/lib/field-team/cards'
+import { inkOn } from '@/lib/portal/core'
 
 interface Props { card: PublicCard | null }
 const SOCIAL_LABEL: Record<string, string> = { linkedin: 'LinkedIn', instagram: 'Instagram', facebook: 'Facebook', x: 'X', tiktok: 'TikTok', youtube: 'YouTube' }
@@ -70,7 +71,7 @@ export default function BusinessCardPage({ card }: Props) {
                 {card.photo_url
                   // eslint-disable-next-line @next/next/no-img-element
                   ? <img src={card.photo_url} alt="" className="h-24 w-24 rounded-full object-cover ring-4 ring-surface" />
-                  : <span aria-hidden="true" className="flex h-24 w-24 items-center justify-center rounded-full text-3xl font-bold text-white ring-4 ring-surface" style={{ background: color }}>{initials(card.full_name)}</span>}
+                  : <span aria-hidden="true" className="flex h-24 w-24 items-center justify-center rounded-full text-3xl font-bold ring-4 ring-surface" style={{ background: color, color: inkOn(color) }}>{initials(card.full_name)}</span>}
                 <h1 className="mt-4 text-2xl font-bold leading-tight" dir="auto">{card.full_name}</h1>
                 {subtitle && <p className="mt-1 text-[15px] text-body" dir="auto">{subtitle}</p>}
                 {card.branch && <p className="mt-0.5 text-sm text-muted" dir="auto">{card.branch}</p>}
@@ -83,7 +84,7 @@ export default function BusinessCardPage({ card }: Props) {
                     <ChatBubbleLeftRightIcon className="h-6 w-6" aria-hidden="true" />{t('chat')}
                   </a>
                 )}
-                <a href={`/api/public/cards/${encodeURIComponent(card.slug)}/vcard`} className={cn(action, 'border-transparent text-white')} style={{ background: color }}>
+                <a href={`/api/public/cards/${encodeURIComponent(card.slug)}/vcard`} className={cn(action, 'border-transparent')} style={{ background: color, color: inkOn(color) }}>
                   <ArrowDownTrayIcon className="h-5 w-5" aria-hidden="true" />{t('save')}
                 </a>
                 <div className="grid grid-cols-2 gap-2.5">

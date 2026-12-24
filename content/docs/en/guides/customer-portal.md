@@ -29,7 +29,7 @@ The customer portal is a page with your name, logo and colour at `https://waabek
 | Orders | Their orders with items, status and payment status, and a **Pay now** button when an unexpired payment link exists |
 | Invoices | Invoices from your connected accounting tool and receipts of paid payments |
 | Quotes | Quotes you sent, with a link to view, accept or decline them |
-| Support | Their tickets with your public replies; they can reply and open new requests. Internal notes are never shown |
+| Support | Their tickets with your public replies; they can reply and open new requests. Internal notes, and the description your team wrote on a ticket, are never shown |
 | Appointments | Upcoming and past bookings; **Reschedule or cancel** opens the booking page, which follows your cancellation rules |
 | Warranties | Registered products and warranty end dates |
 | Files | Only files you marked **Show in customer portal** in the customer's file library |
@@ -48,6 +48,8 @@ Sign-in protection:
 - codes expire after 10 minutes and work once
 
 Sign-in codes are sent from your number like the [OTP API](/docs/api/send-otp) codes and count toward your plan's monthly messages. A customer who turned off offers and news can still sign in.
+
+The customer page never says that a code could not be sent. If codes fail, **CRM → Customer portal** shows a warning with the reason, and the **Activity** tab lists each case. The warning goes away when a customer signs in again. Codes from an official (Cloud API) number need an approved authentication template.
 
 ## Share a file in the portal
 

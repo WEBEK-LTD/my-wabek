@@ -3,7 +3,7 @@ import { requireAuth } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { pick } from '@/lib/security'
 import { hitRateLimit } from '@/lib/middleware'
-import { getSetting } from '@/lib/settings'
+import { getSetting, settingNumber } from '@/lib/settings'
 import { createPendingOtp, verifyPendingOtp } from '@/lib/otp'
 import { sendOtpWhatsApp } from '@/lib/otp-sender'
 
@@ -47,7 +47,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(400).json({ error: 'Invalid timezone', code: 'invalid_input' })
     }
 
-    const { data: current } = await db.from('users').select('phone').eq('id', selfId).maybeSingle()
+    const { data: current } = await db.from('users').select('phone, phone_verified').eq('id', selfId).maybeSingle()
     if (!current) return res.status(404).json({ error: 'User not found' })
 
     // ── Phone change: must be proven with an OTP sent to the NEW number ──────
@@ -57,7 +57,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const newPhone = normalizePhone(body.phone.trim())
       const oldPhone = current.phone ? normalizePhone(current.phone) : ''
 
-      if (newPhone !== oldPhone) {
+      // verify_phone: prove the number that is already there (typed at sign-up).
+      const prove = body.verify_phone === true && !!newPhone && current.phone_verified !== current.phone
+      if (newPhone !== oldPhone || prove) {
         if (newPhone && !/^\+?\d{6,15}$/.test(newPhone)) return res.status(400).json({ error: 'Invalid phone number', code: 'invalid_phone' })
 
         // New number → code goes to the new number. Removing the number →
@@ -70,12 +72,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           const check = await verifyPendingOtp({ userId: selfId, purpose: 'phone_change', otp: body.phone_otp, phone: target })
           if (!check.ok) return res.status(400).json({ error: check.error, code: 'invalid_code', requiresPhoneVerification: true })
           updates.phone = newPhone || null
+          updates.phone_verified = newPhone || null
           phoneStatus = newPhone ? 'updated' : 'removed'
         } else {
+          if (!(await getSetting('otp_instance_id', ''))) {
+            return res.status(503).json({ error: 'Changing the phone number is not available at the moment. Contact support to change it.', code: 'phone_code_not_set_up' })
+          }
           if (!(await hitRateLimit(`otp-send:${selfId}`, 5, 15 * 60))) {
             return res.status(429).json({ error: 'Too many verification codes requested. Please try again later.', code: 'rate_limited' })
           }
-          const expiryMinutes = Number(await getSetting('otp_expiry_minutes', 10)) || 10
+          const expiryMinutes = await settingNumber('otp_expiry_minutes')
           const code = await createPendingOtp({ userId: selfId, phone: target, purpose: 'phone_change', expiryMinutes })
           const sent = await sendOtpWhatsApp(target, `🔐 *WABEK Phone Verification*\n\nYour code: *${code}*\n\nExpires in ${expiryMinutes} minutes. Do not share this code.`, code)
           if (!sent) {

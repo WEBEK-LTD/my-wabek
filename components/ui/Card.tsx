@@ -20,6 +20,9 @@ const variantClasses = {
   gradient: 'bg-brand-gradient-soft text-[#04282C] border border-transparent',
 }
 
+/** True inside a card that pads its content itself: its header and body must not indent a second time. */
+const PaddedContext = React.createContext(false)
+
 /**
  * Card — the base surface (radius 22px, hairline border, soft shadow).
  *
@@ -37,7 +40,7 @@ export function Card({ padding = 'md', interactive, variant = 'default', as: Tag
       )}
       {...(rest as React.HTMLAttributes<HTMLElement>)}
     >
-      {children}
+      <PaddedContext.Provider value={padding !== 'none'}>{children}</PaddedContext.Provider>
     </Tag>
   )
 }
@@ -56,17 +59,18 @@ export interface CardHeaderProps extends Omit<React.HTMLAttributes<HTMLDivElemen
 }
 
 export function CardHeader({ title, subtitle, icon: Icon, action, as: H = 'h2', divider, className, ...rest }: CardHeaderProps) {
+  const padded = React.useContext(PaddedContext)
   return (
-    <div className={cn('flex items-center justify-between gap-4 px-5 py-4 sm:px-[22px] sm:py-[18px]', divider && 'border-b border-line-soft', className)} {...rest}>
-      <div className="flex min-w-0 items-center gap-3">
+    <div className={cn('flex flex-wrap items-center justify-between gap-x-4 gap-y-2', padded ? 'pb-4' : 'px-5 py-4 sm:px-[22px] sm:py-[18px]', divider && 'border-b border-line-soft', className)} {...rest}>
+      <div className="flex min-w-0 flex-1 basis-56 items-center gap-3 sm:basis-40">
         {Icon && (
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-chip text-brand-ink">
             <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
           </span>
         )}
         <div className="min-w-0">
-          <H className="truncate text-[17px] font-semibold leading-snug text-ink">{title}</H>
-          {subtitle && <p className="mt-0.5 truncate text-[13px] text-muted">{subtitle}</p>}
+          <H className="break-words text-[17px] font-semibold leading-snug text-ink">{title}</H>
+          {subtitle && <p className="mt-0.5 break-words text-[13px] text-muted">{subtitle}</p>}
         </div>
       </div>
       {action && <div className="flex shrink-0 items-center gap-2 text-[13px]">{action}</div>}
@@ -75,7 +79,7 @@ export function CardHeader({ title, subtitle, icon: Icon, action, as: H = 'h2', 
 }
 
 export function CardBody({ className, ...rest }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('px-5 pb-5 sm:px-[22px] sm:pb-[22px]', className)} {...rest} />
+  return <div className={cn(!React.useContext(PaddedContext) && 'px-5 pb-5 sm:px-[22px] sm:pb-[22px]', className)} {...rest} />
 }
 
 export function CardFooter({ className, ...rest }: React.HTMLAttributes<HTMLDivElement>) {

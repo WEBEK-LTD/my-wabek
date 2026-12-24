@@ -17,6 +17,8 @@ export { Field, useField } from './Field'
 export type { FieldProps } from './Field'
 export { Input, Textarea, Select, Checkbox, Switch } from './Input'
 export type { InputProps, TextareaProps, SelectProps, SelectOption, CheckboxProps, SwitchProps } from './Input'
+export { NumberInput } from './NumberInput'
+export { ParsedInput } from './ParsedInput'
 export { SearchInput } from './SearchInput'
 export type { SearchInputProps } from './SearchInput'
 

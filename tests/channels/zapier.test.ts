@@ -10,9 +10,10 @@ import {
   nextRunAt, isDue, parseServiceAccount, jwtClaims, signServiceAccountJwt, validateJobInput, SHEETS_SCOPE,
 } from '../../lib/automation-hooks/sheets-core'
 import { readFileSync } from 'node:fs'
+import path from 'node:path'
 
 // lib/outgoing-webhooks.ts imports the database client: read its event list from the source.
-const src = readFileSync(new URL('../../lib/outgoing-webhooks.ts', import.meta.url), 'utf8')
+const src = readFileSync(path.join(process.cwd(), 'lib/outgoing-webhooks.ts'), 'utf8')
 const WEBHOOK_EVENTS = Array.from(src.slice(src.indexOf('WEBHOOK_EVENTS = ['), src.indexOf('] as const')).matchAll(/'([a-z_.]+)'/g)).map(m => m[1])
 
 test('every trigger is an outgoing webhook event (one delivery system)', () => {

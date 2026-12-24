@@ -1,6 +1,7 @@
 // Pure rules of the mobile inbox (no React / Expo imports, so node:test can load them).
 // Mirrors the web: lib/channels/rules.ts + types.ts (limits, Meta window, SMS parts),
 // components/ai-crm/inbox.tsx (sentiment / intent filters) and lib/crm-automation/logic.ts (mentions).
+import type { Template } from '../types'
 
 export const CHANNELS = ['whatsapp', 'instagram', 'messenger', 'telegram', 'sms', 'email'] as const
 export type Channel = (typeof CHANNELS)[number]
@@ -26,10 +27,10 @@ export const CHANNEL_TINT: Record<Channel, { fg: string; bg: string }> = {
   email: { fg: '#5B3FD6', bg: '#F1EEFF' },
 }
 
-/** Channel of an /api/inbox row: channel conversations carry channel + channel_account_id. */
+/** Channel of an /api/inbox row. Without channel_account_id the account was removed: still no WhatsApp conversation. */
 export function channelOf(c: { channel?: string | null; channel_account_id?: string | null; channel_account?: { channel?: string } | null }): Channel {
   const ch = c.channel_account?.channel || c.channel
-  return c.channel_account_id && isChannel(ch) ? ch : 'whatsapp'
+  return isChannel(ch) ? ch : 'whatsapp'
 }
 
 const DAY = 24 * 3600 * 1000
@@ -59,11 +60,20 @@ export function smsSegments(text: string): number {
   return units === 0 ? 0 : units <= 160 ? 1 : Math.ceil(units / 153)
 }
 
+/** UTF-8 bytes of a text (web: lib/channels/rules.ts). */
+function utf8Bytes(text: string): number {
+  let n = 0
+  for (const ch of text) { const c = ch.codePointAt(0) || 0; n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4 }
+  return n
+}
+
 export interface ComposerState {
   channel: Channel
   maxText: number
   length: number
+  /** Characters over the limit, or left. */
   over: number
+  left: number
   /** Show the "n characters left" counter (close to the limit). */
   nearLimit: boolean
   attachments: boolean
@@ -75,12 +85,16 @@ export interface ComposerState {
 /** What the composer of a channel conversation allows right now (web: channelThreadState). */
 export function composerState(channel: Channel, text: string, lastInboundAt: string | null | undefined, now = Date.now()): ComposerState {
   const lim = CHANNEL_LIMITS[channel]
-  const length = text.trim().length
-  const over = Math.max(0, length - lim.maxText)
-  const left = lim.maxText - length
+  const typed = text.trim()
+  const length = typed.length
+  const size = channel === 'instagram' ? utf8Bytes(typed) : length
+  // Characters, at what one takes on average here (Instagram counts bytes: an Arabic letter is two).
+  const room = (lim.maxText - size) / (length ? size / length : 1)
+  const over = room < 0 ? Math.ceil(-room) : 0
+  const left = Math.max(0, Math.floor(room))
   const window = lim.window === 'meta_24h' ? metaWindow(lastInboundAt, now) : null
   return {
-    channel, maxText: lim.maxText, length, over,
+    channel, maxText: lim.maxText, length, over, left,
     nearLimit: left <= Math.min(200, Math.floor(lim.maxText * 0.15)),
     attachments: lim.attachments,
     window,
@@ -104,18 +118,57 @@ export function threadSubject(messages: { meta?: unknown; created_at: string }[]
   return null
 }
 
+// ── Approved templates ───────────────────────────────────────────────────────
+
+// Values are kept by variable name; "#" cannot be part of one.
+export const TPL_HEADER = '#header'
+export const tplLink = (index: number) => `#link${index}`
+
+/** Body variables in order: "1", "2" … or their names. */
+export const tplVars = (tpl: Template): string[] =>
+  tpl.parameterFormat === 'NAMED' ? tpl.paramNames : Array.from({ length: tpl.variableCount }, (_, i) => String(i + 1))
+
+/** The kind of file a template starts with. */
+export const tplFile = (tpl: Template) => (['image', 'video', 'document'] as const).find(k => k === tpl.headerFormat?.toLowerCase())
+
+/** `template` of /api/whatsapp/chat-send (web: components/inbox/TemplatesModal.tsx). */
+export function templateRequest(tpl: Template, values: Record<string, string>, media: { url: string; filename: string; mime_type: string } | null) {
+  const v = (key: string) => (values[key] || '').trim()
+  const file = tplFile(tpl)
+  return {
+    name: tpl.name,
+    language: tpl.language,
+    params: tpl.parameterFormat === 'NAMED' ? Object.fromEntries(tplVars(tpl).map(k => [k, v(k)])) : tplVars(tpl).map(v),
+    ...(tpl.headerVariableCount ? { header_params: tpl.headerParamName ? { [tpl.headerParamName]: v(TPL_HEADER) } : [v(TPL_HEADER)] } : {}),
+    ...(file && media ? { header_media: { type: file, ...media } } : {}),
+    ...(tpl.urlButtons?.length ? { button_params: tpl.urlButtons.map(b => ({ index: b.index, text: v(tplLink(b.index)) })) } : {}),
+  }
+}
+
+/** The files of a message after the first one (media_url): meta.attachments lists them all. */
+export function extraFiles(m: { media_url?: string | null; meta?: unknown }): { url: string; mime: string; filename: string | null }[] {
+  const list = m.meta && typeof m.meta === 'object' ? (m.meta as { attachments?: unknown }).attachments : null
+  if (!Array.isArray(list)) return []
+  return list.flatMap(a => {
+    const f = (a || {}) as { url?: unknown; mime?: unknown; filename?: unknown }
+    if (typeof f.url !== 'string' || !/^https:/i.test(f.url) || f.url === m.media_url) return []
+    return [{ url: f.url, mime: typeof f.mime === 'string' ? f.mime : '', filename: typeof f.filename === 'string' ? f.filename : null }]
+  })
+}
+
 // ── CRM AI ───────────────────────────────────────────────────────────────────
 
 export type Sentiment = 'positive' | 'neutral' | 'negative' | 'angry'
 export type Intent = 'none' | 'low' | 'medium' | 'high'
 export interface Insight { sentiment?: Sentiment | null; intent?: Intent | null; sentiment_score?: number | null; intent_score?: number | null }
-export type AiFilter = 'unhappy' | 'hot'
+export type AiFilter = 'unhappy' | 'hot' | 'awaiting'
 
 export const isUnhappy = (i: Insight | null | undefined) => i?.sentiment === 'negative' || i?.sentiment === 'angry'
 export const isHot = (i: Insight | null | undefined) => i?.intent === 'high'
 
-export function matchesAiFilter(i: Insight | null | undefined, f: AiFilter | null): boolean {
+export function matchesAiFilter(i: Insight | null | undefined, f: AiFilter | null, lastFrom?: string | null): boolean {
   if (!f) return true
+  if (f === 'awaiting') return lastFrom === 'inbound'
   return f === 'unhappy' ? isUnhappy(i) : isHot(i)
 }
 

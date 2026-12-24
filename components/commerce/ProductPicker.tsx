@@ -48,7 +48,7 @@ export function ProductPicker({ onPick, exclude = [], placeholder, autoFocus }: 
                 className={cn('flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-start transition', out ? 'cursor-not-allowed opacity-55' : 'hover:bg-surface-2')}>
                 <ProductThumb src={p.image_url} alt="" className="h-9 w-9" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium text-ink">{p.name}</span>
+                  <span className="block truncate text-sm font-medium text-ink" dir="auto">{p.name}</span>
                   <span className="block truncate text-xs text-muted">
                     {p.sku ? <span dir="ltr">{p.sku}</span> : null}{p.sku ? ' · ' : ''}
                     {p.track_inventory ? (out ? t('out_of_stock') : t('in_stock_n', { n: fmtNumber(p.stock_qty) })) : t('not_tracked')}

@@ -181,7 +181,7 @@ export default function SegmentsPage() {
                         {preview.contacts.slice(0, 5).map(c => (
                           <li key={c.id} className="flex items-center gap-2.5">
                             <Avatar name={contactLabel(c)} size="xs" />
-                            <span className="min-w-0 flex-1 truncate text-sm text-ink">{c.name || t('no_name')}</span>
+                            <span className="min-w-0 flex-1 truncate text-sm text-ink" dir="auto">{c.name || t('no_name')}</span>
                             <span dir="ltr" className="tabular font-mono text-xs text-muted">{phoneText(c.phone)}</span>
                           </li>
                         ))}
@@ -217,7 +217,7 @@ export default function SegmentsPage() {
                     <div className="flex min-w-0 items-center gap-3">
                       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-chip text-brand-ink"><UserGroupIcon className="h-5 w-5" aria-hidden="true" /></span>
                       <div className="min-w-0">
-                        <h3 className="truncate font-semibold text-ink">{seg.name}</h3>
+                        <h3 className="truncate font-semibold text-ink" dir="auto">{seg.name}</h3>
                         <p className="text-xs text-muted">{t('created_on', { date: fmtDate(seg.created_at) })}</p>
                       </div>
                     </div>

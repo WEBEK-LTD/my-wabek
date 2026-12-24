@@ -2,6 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireAdmin } from '@/lib/auth'
 import { escapeFilterValue } from '@/lib/security'
+import { planByCode } from '@/lib/plan-codes'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -41,8 +42,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (planId === 'free') {
       // Free = the Free plan (owners without a plan are moved onto it by migration 044).
       // A single filter: a second or= next to the search one would not combine as intended.
-      const { data: freeRows } = await db.from('plans').select('id').ilike('name', 'free').limit(1)
-      const freeId = freeRows?.[0]?.id
+      const freeId = (await planByCode(db, 'free'))?.id
       query = freeId ? query.eq('plan_id', freeId) : query.is('plan_id', null)
     }
     else if (planId && planId !== 'all') query = query.eq('plan_id', planId)

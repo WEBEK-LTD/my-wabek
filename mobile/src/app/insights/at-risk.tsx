@@ -12,6 +12,7 @@ import { C } from '@/lib/theme'
 import { useSalesT, type SalesKey } from '@/i18n/sales'
 import { Avatar, Badge, Btn, Card, Chips, Empty, Loader, Screen, T, TopBar, useToast } from '@/components/ui'
 import { GateView, SearchBox, useDebounced, useRunner } from '@/components/CrmKit'
+import { usePhone } from '@/lib/usePhone'
 
 interface Cust {
   id: string; contact_id: string; churn_risk: number; churn_level: 'low' | 'medium' | 'high'; churn_drivers: { key: string; points: number }[]
@@ -23,6 +24,7 @@ type Level = 'all' | 'high' | 'medium'
 export default function AtRisk() {
   const { fmtNumber } = useI18n()
   const st = useSalesT()
+  const { who } = usePhone()
   const money = useMoney()
   const toast = useToast()
   const { can } = useFeatures()
@@ -66,7 +68,7 @@ export default function AtRisk() {
           ListFooterComponent={list.loadingMore ? <ActivityIndicator color={C.teal} /> : undefined}
           ListEmptyComponent={<Empty icon="checkCircle" title={st('in_at_risk_empty')} />}
           renderItem={({ item: c }) => {
-            const name = c.contact?.name || (c.contact ? `+${c.contact.phone}` : '—')
+            const name = who(c.contact?.name, c.contact?.phone)
             return (
               <Card style={{ gap: 8 }}>
                 <Pressable accessibilityRole="button" accessibilityLabel={name} onPress={() => router.push({ pathname: '/contact/[id]', params: { id: c.contact_id } })}

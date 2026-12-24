@@ -3,6 +3,7 @@ import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { getAllowedInstances } from '@/lib/inbox-access'
 import { markConversationRead } from '@/lib/inbox-unread'
+import { outOfScope } from '@/lib/governance/scope'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -21,7 +22,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const { data: conv } = await db.from('conversation_assignments').select('id, instance_id')
     .eq('id', id).eq('owner_id', user.userId).maybeSingle()
-  if (!conv) return res.status(404).json({ error: 'Conversation not found' })
+  if (!conv || await outOfScope(user, 'conversation', id)) return res.status(404).json({ error: 'Conversation not found' })
   const allowed = await getAllowedInstances(db, user.actualUserId || user.userId, user.userId)
   if (allowed && (!conv.instance_id || !allowed.includes(conv.instance_id))) {
     return res.status(403).json({ error: 'Access denied to this inbox' })

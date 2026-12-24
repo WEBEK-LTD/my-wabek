@@ -1,9 +1,11 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireAdmin, bumpTokenVersion } from '@/lib/auth'
+import { stopSuspendedAccount } from '@/lib/account-state'
 import { logAction, getClientIp } from '@/lib/middleware'
 import { pick } from '@/lib/security'
 import { cancelStripeSubscription, upsertSubscriptionRow, LIVE_SUB_STATUSES } from '@/lib/stripe'
+import { planByCode } from '@/lib/plan-codes'
 
 const SENSITIVE_USER_FIELDS = ['password_hash', 'api_key', 'api_key_hash', 'otp_secret', 'two_factor_secret', 'totp_secret', 'reset_token', 'reset_token_expires', 'token_version']
 
@@ -21,8 +23,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { data: rawInstances } = await db.from('whatsapp_instances').select('*').eq('user_id', id)
     // Never ship tokens/session blobs to the browser.
     const instances = (rawInstances || []).map(i => {
-      const { access_token, session_data, qr_code, webhook_secret, verify_token, webhook_verify_token, ...rest } = i as Record<string, unknown>
-      void access_token; void session_data; void qr_code; void webhook_secret; void verify_token; void webhook_verify_token
+      const { access_token, session_data, qr_code, webhook_secret, verify_token, webhook_verify_token, register_pin, ...rest } = i as Record<string, unknown>
+      void access_token; void session_data; void qr_code; void webhook_secret; void verify_token; void webhook_verify_token; void register_pin
       return rest
     })
     const { count: msgCount } = await db.from('messages').select('*', { count: 'exact', head: true }).eq('user_id', id)
@@ -31,7 +33,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { data: subscription } = await db.from('subscriptions').select('*, plans(*)').eq('user_id', id).in('status', [...LIVE_SUB_STATUSES]).order('created_at', { ascending: false }).limit(1).maybeSingle()
     const sid = String(subscription?.stripe_subscription_id || '')
     // 'reseller' = billed on the reseller's own Stripe account ('rs:' ids, lib/reseller-stripe.ts).
-    const billing_source = !subscription ? null : sid.startsWith('apple:') ? 'apple' : sid.startsWith('rs:') ? 'reseller' : sid ? 'stripe' : 'manual'
+    const billing_source = !subscription ? null : sid.startsWith('apple:') ? 'apple' : sid.startsWith('google:') ? 'google' : sid.startsWith('rs:') ? 'reseller' : sid ? 'stripe' : 'manual'
     return res.status(200).json({ user, instances, subscription, billing_source, stats: { messages: msgCount, contacts: contactCount } })
   }
 
@@ -82,8 +84,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       // Choosing the Free plan = removing the paid plan (cancels billing below); the DB
       // trigger (migration 044) then puts the account on Free.
       if (newPlanId) {
-        const { data: freeRows } = await db.from('plans').select('id, name').ilike('name', 'free').limit(1)
-        if (freeRows?.[0]?.id === newPlanId && current.plan_id !== newPlanId) newPlanId = null
+        if ((await planByCode(db, 'free'))?.id === newPlanId && current.plan_id !== newPlanId) newPlanId = null
       }
 
       if (newPlanId) {
@@ -91,14 +92,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (!plan) return res.status(400).json({ error: 'Plan not found' })
       }
 
-      const appleBilled = String(liveSub?.stripe_subscription_id || '').startsWith('apple:')
-      if (liveSub && appleBilled) {
-        // Apple In-App Purchase: only the customer (Apple ID settings) or Apple can cancel or refund.
+      const liveSid = String(liveSub?.stripe_subscription_id || '')
+      const appleBilled = liveSid.startsWith('apple:')
+      const googleBilled = liveSid.startsWith('google:')
+      if (liveSub && (appleBilled || googleBilled)) {
+        // App Store / Google Play: only the customer (store settings) or the store can cancel or refund.
         // Removing the plan here would come back on the next renewal notification.
         if (hasPlan && newPlanId !== current.plan_id) {
-          return res.status(409).json({ error: 'This user pays through Apple In-App Purchase. The plan can only be changed or cancelled by the user in their Apple ID settings (or refunded by Apple).', code: 'apple_billed' })
+          return appleBilled
+            ? res.status(409).json({ error: 'This user pays through Apple In-App Purchase. The plan can only be changed or cancelled by the user in their Apple ID settings (or refunded by Apple).', code: 'apple_billed' })
+            : res.status(409).json({ error: 'This user pays through Google Play. The plan can only be changed or cancelled by the user in Google Play (or refunded in Play Console).', code: 'google_billed' })
         }
-        if (hasExpiry) notes.push('apple_expiry_unchanged')
+        if (hasExpiry) notes.push(appleBilled ? 'apple_expiry_unchanged' : 'google_expiry_unchanged')
       } else if (liveSub) {
         if (hasPlan && newPlanId === null) {
           // Admin removes the plan → stop the Stripe billing too (platform
@@ -147,17 +152,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const roleChanged = 'role' in update && update.role !== current.role
     const suspended = update.is_active === false && current.is_active !== false
     if (roleChanged || suspended) await bumpTokenVersion(id)
+    if (suspended) await stopSuspendedAccount(id)
 
     try {
       if (subscriptionAction === 'assign' && newPlanId) {
-        const expires = (update.plan_expires_at as string | null) || new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
         await upsertSubscriptionRow(db, {
           user_id: id,
           plan_id: newPlanId,
           status: 'active',
           billing_cycle: 'monthly',
           current_period_start: new Date().toISOString(),
-          current_period_end: expires,
+          current_period_end: (update.plan_expires_at as string | null) || null,
           cancel_at_period_end: false,
           stripe_subscription_id: null,
           updated_at: new Date().toISOString(),
@@ -181,6 +186,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (id === admin.userId) return res.status(400).json({ error: 'You cannot suspend your own account' })
     await db.from('users').update({ is_active: false }).eq('id', id)
     await bumpTokenVersion(id)
+    await stopSuspendedAccount(id)
     await logAction({ userId: admin.userId, action: 'admin_suspend_user', resource: 'user', resourceId: id, ipAddress: getClientIp(req) })
     return res.status(200).json({ success: true })
   }

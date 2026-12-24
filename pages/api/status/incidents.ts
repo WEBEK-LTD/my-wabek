@@ -3,12 +3,11 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireAdmin } from '@/lib/auth'
 import { pick } from '@/lib/security'
 import { logAction, getClientIp } from '@/lib/middleware'
-import { notifyStatusSubscribers, type StatusIncident } from '@/lib/status-notify'
+import { queueStatusMail } from '@/lib/status-notify'
+import { kickCronRoute } from '@/lib/cron-kick'
 
 const STATUSES = ['investigating', 'identified', 'monitoring', 'resolved']
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
-// Subscriber emails are best-effort: the response waits at most this long.
-const NOTIFY_WAIT_MS = 8000
 
 function validate(body: Record<string, unknown>, partial: boolean): string | null {
   if (!partial || body.title !== undefined) {
@@ -23,25 +22,42 @@ function validate(body: Record<string, unknown>, partial: boolean): string | nul
   return null
 }
 
-/** Emails subscribers without holding the response for more than NOTIFY_WAIT_MS. */
-async function notifyBestEffort(incident: StatusIncident, change: 'created' | 'updated') {
-  const work = notifyStatusSubscribers(incident, change, { budgetMs: NOTIFY_WAIT_MS - 1000 })
-    .catch(e => { console.error('[status/incidents] notify failed:', e instanceof Error ? e.message : e); return null })
-  const timeout = new Promise<'timeout'>(resolve => setTimeout(() => resolve('timeout'), NOTIFY_WAIT_MS))
-  const r = await Promise.race([work, timeout])
-  return r === 'timeout' ? { pending: true } : r
+/** Starts telling the subscribers; the job goes on by itself. null = the incident is saved, but the mailing could not be started. */
+async function notifySubscribers(incidentId: string, change: 'created' | 'updated') {
+  try {
+    const { total } = await queueStatusMail(incidentId, change)
+    if (total) await kickCronRoute('/api/status/notify', {}, 1000)
+    return { total }
+  } catch (e) {
+    console.error('[status/incidents] notify failed:', (e as Error)?.message)
+    return null
+  }
 }
+
+const PUBLIC_COLUMNS = 'id, title, status, duration, incident_date, created_at, updated_at'
+const MAIL_COLUMNS = 'notify_change, notify_total, notify_sent, notify_failed, notify_started_at, notify_finished_at'
+/** The page draws this many days. */
+const DAYS = 90
+const AT_LEAST = 20
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const db = supabaseAdmin()
 
   if (req.method === 'GET') {
-    const { data, error } = await db.from('status_incidents').select('*').order('incident_date', { ascending: false }).limit(20)
-    if (error) {
-      console.error('[status/incidents] list error:', error.message)
+    // ?manage=1 (admins): everything, with how the e-mails are going. Visitors: the days the
+    // page draws and whatever is still open, and never fewer than the newest few.
+    const manage = req.query.manage === '1'
+    if (manage && !(await requireAdmin(req, res))) return
+    const list = (columns: string) => db.from('status_incidents').select(columns)
+      .order('incident_date', { ascending: false }).order('created_at', { ascending: false }).order('id')
+    const from = new Date(Date.now() - DAYS * 86_400_000).toISOString().slice(0, 10)
+    let r = await (manage ? list(`${PUBLIC_COLUMNS}, ${MAIL_COLUMNS}`) : list(PUBLIC_COLUMNS).or(`incident_date.gte.${from},status.neq.resolved`)).limit(1000)
+    if (!manage && !r.error && (r.data || []).length < AT_LEAST) r = await list(PUBLIC_COLUMNS).limit(AT_LEAST)
+    if (r.error) {
+      console.error('[status/incidents] list error:', r.error.message)
       return res.status(500).json({ error: 'Failed to load incidents' })
     }
-    return res.status(200).json({ incidents: data || [] })
+    return res.status(200).json({ incidents: r.data || [] })
   }
 
   const admin = await requireAdmin(req, res)
@@ -64,7 +80,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(500).json({ error: 'Failed to create incident' })
     }
     await logAction({ userId: admin.userId, action: 'admin_create_incident', resource: 'status_incident', resourceId: data.id, details: { title: data.title, status: data.status, notify }, ipAddress: getClientIp(req) })
-    const notified = notify ? await notifyBestEffort(data as StatusIncident, 'created') : null
+    const notified = notify ? await notifySubscribers(data.id, 'created') : null
     return res.status(200).json({ incident: data, notified })
   }
 
@@ -84,7 +100,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     await logAction({ userId: admin.userId, action: 'admin_update_incident', resource: 'status_incident', resourceId: id, details: { fields, notify }, ipAddress: getClientIp(req) })
     // Subscribers hear about status changes only (not typo fixes).
     const statusChanged = fields.status !== undefined && fields.status !== before.status
-    const notified = notify && statusChanged ? await notifyBestEffort(data as StatusIncident, 'updated') : null
+    const notified = notify && statusChanged ? await notifySubscribers(id, 'updated') : null
     return res.status(200).json({ success: true, incident: data, notified })
   }
 

@@ -9,7 +9,7 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/campaign-components'
 import common from '@/locales/dashboard/common-a'
 import { DeliveryBar, funnel } from './DeliveryBar'
-import { campaignStatusOf, deliveredCount, isCampaignActive, pct } from './shared'
+import { campaignStatusOf, campaignTrouble, deliveredCount, isCampaignActive, pct } from './shared'
 import { ForwardArrowIcon } from './icons'
 
 export interface CampaignRowData {
@@ -26,6 +26,7 @@ export interface CampaignRowData {
   completed_at?: string | null
   template_name?: string | null
   meta?: Record<string, any> | null
+  instance_id?: string | null
 }
 
 export type CampaignRowAction = 'start' | 'pause' | 'cancel' | 'duplicate'
@@ -45,9 +46,12 @@ export function CampaignRow({ c, canWrite, busy, onAction, onDelete }: {
   const progress = pct(f.sent + f.failed, f.total)
   // Sending, between two batches, or queued behind another campaign of the same number
   const running = isCampaignActive(c)
-  const startable = ['draft', 'scheduled', 'paused'].includes(c.status) && !running
+  const startable = ['draft', 'scheduled', 'paused'].includes(c.status) && !running && c.meta?.paused_reason !== 'audience_required'
   const stoppable = ['draft', 'scheduled', 'running', 'paused'].includes(c.status)
-  const limitPaused = c.status === 'paused' && c.meta?.paused_reason === 'plan_limit'
+  const pausedText = c.status !== 'paused' ? null : c.meta?.paused_reason === 'plan_limit' ? tc('err_month_limit')
+    : c.meta?.paused_reason === 'account_suspended' ? t('row_suspended') : null
+  const trouble = campaignTrouble(c)
+  const numberDeleted = startable && c.instance_id === null
   const href = `/dashboard/campaigns/${c.id}`
 
   return (
@@ -55,7 +59,7 @@ export function CampaignRow({ c, canWrite, busy, onAction, onDelete }: {
       <div className="flex flex-col gap-4 p-4 sm:p-5 lg:flex-row lg:items-center">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="min-w-0 truncate text-[15px] font-semibold text-ink">
+            <h3 className="min-w-0 truncate text-[15px] font-semibold text-ink" dir="auto">
               <Link href={href} className="text-ink hover:text-link focus-visible:text-link">{c.name}</Link>
             </h3>
             <StatusPill status={c.status} tone={st.tone} pulse={c.status === 'running'}>
@@ -69,8 +73,14 @@ export function CampaignRow({ c, canWrite, busy, onAction, onDelete }: {
             ) : (
               <span className="flex items-center gap-1"><ClockIcon className="h-3.5 w-3.5" aria-hidden="true" />{fmtDate(c.completed_at || c.created_at)}</span>
             )}
-            {limitPaused && (
-              <span className="flex items-center gap-1 text-danger"><ExclamationTriangleIcon className="h-3.5 w-3.5" aria-hidden="true" />{tc('err_month_limit')}</span>
+            {pausedText && (
+              <span className="flex items-center gap-1 text-danger"><ExclamationTriangleIcon className="h-3.5 w-3.5" aria-hidden="true" />{pausedText}</span>
+            )}
+            {numberDeleted && (
+              <span className="flex items-center gap-1 text-danger"><ExclamationTriangleIcon className="h-3.5 w-3.5" aria-hidden="true" />{t('row_number_deleted')}</span>
+            )}
+            {trouble && !numberDeleted && (
+              <span className="flex items-center gap-1 text-warning"><ExclamationTriangleIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{t(trouble)}</span>
             )}
             {c.template_name && (
               <span className="flex min-w-0 items-center gap-1"><CheckBadgeIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span dir="ltr" className="truncate font-mono">{c.template_name}</span></span>
@@ -94,7 +104,7 @@ export function CampaignRow({ c, canWrite, busy, onAction, onDelete }: {
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          {canWrite && startable && (
+          {canWrite && startable && !numberDeleted && (
             <Button size="sm" icon={PlayIcon} loading={busy} onClick={() => onAction('start')}>
               {c.status === 'paused' ? t('row_resume') : c.status === 'scheduled' ? t('row_start_now') : t('row_start')}
             </Button>

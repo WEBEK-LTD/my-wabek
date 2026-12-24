@@ -2,6 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { WIX_EVENTS, WIX_EVENT_GROUPS, WIX_PLACEHOLDERS, pickWixLanguage, isUntouchedDefault } from '@/lib/wix-events'
+import { settingObject } from '@/lib/settings'
 
 const KEY_RE = /^[a-z_]{1,40}$/
 const MAX_TEMPLATE_LENGTH = 2000
@@ -29,8 +30,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const enaKey = `wix_notify_enabled_${user.userId}`
 
   const loadSaved = async () => {
-    const { data } = await db.from('system_settings').select('key, value').in('key', [tplKey, enaKey])
-    const byKey = new Map((data || []).map(r => [r.key as string, r.value]))
+    const { data, error } = await db.from('system_settings').select('key, value').in('key', [tplKey, enaKey])
+    if (error) throw error
+    const byKey = new Map((data || []).map(r => [r.key as string, settingObject(r.value)]))
     return {
       templates: (byKey.get(tplKey) || {}) as Record<string, string>,
       enabled: (byKey.get(enaKey) || {}) as Record<string, boolean>,

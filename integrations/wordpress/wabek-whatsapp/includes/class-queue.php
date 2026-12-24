@@ -14,7 +14,9 @@ defined( 'ABSPATH' ) || exit;
  * fallback) so checkout and admin screens never wait on the API.
  *
  * Retry policy: timeouts, network errors and HTTP 5xx are retried with
- * backoff (1, 5, 15 minutes); HTTP 4xx is never retried.
+ * backoff (1, 5, 15 minutes). When the platform answers 429 (more than 100
+ * messages a minute) the message waits as long as it asks and goes out later,
+ * so a bulk action on many orders loses nothing. Other HTTP 4xx are never retried.
  */
 final class Queue {
 
@@ -27,6 +29,11 @@ final class Queue {
 	 * @var int[]
 	 */
 	private static $backoff = array( 60, 300, 900 );
+
+	/**
+	 * A message is tried at most this often in all, waiting for the rate limit included.
+	 */
+	const MAX_ATTEMPTS = 20;
 
 	/**
 	 * Registers the worker.
@@ -59,14 +66,40 @@ final class Queue {
 	 * @return void
 	 */
 	public static function schedule( $log_id, $delay ) {
-		$args = array( (int) $log_id );
+		self::later( self::SEND_HOOK, array( (int) $log_id ), $delay );
+	}
+
+	/**
+	 * Runs a hook in the background: Action Scheduler, or WP-Cron without it.
+	 *
+	 * @param string $hook  Hook.
+	 * @param array  $args  Arguments.
+	 * @param int    $delay Seconds from now.
+	 * @return void
+	 */
+	public static function later( $hook, array $args, $delay = 0 ) {
 		if ( $delay <= 0 && function_exists( 'as_enqueue_async_action' ) ) {
-			as_enqueue_async_action( self::SEND_HOOK, $args, self::GROUP );
+			as_enqueue_async_action( $hook, $args, self::GROUP );
 		} elseif ( function_exists( 'as_schedule_single_action' ) ) {
-			as_schedule_single_action( time() + max( 0, (int) $delay ), self::SEND_HOOK, $args, self::GROUP );
+			as_schedule_single_action( time() + max( 0, (int) $delay ), $hook, $args, self::GROUP );
 		} else {
-			wp_schedule_single_event( time() + max( 0, (int) $delay ), self::SEND_HOOK, $args );
+			wp_schedule_single_event( time() + max( 0, (int) $delay ), $hook, $args );
 		}
+	}
+
+	/**
+	 * Seconds to wait before the next try. After "too many requests": what the platform
+	 * asks for, spread over a minute so that the waiting jobs do not all come back at once.
+	 *
+	 * @param array $result  API result.
+	 * @param int   $seconds Normal delay for other errors.
+	 * @return int
+	 */
+	public static function delay( array $result, $seconds ) {
+		if ( 429 !== (int) $result['code'] ) {
+			return (int) $seconds;
+		}
+		return max( 60, isset( $result['retry_after'] ) ? (int) $result['retry_after'] : 0 ) + wp_rand( 0, 60 );
 	}
 
 	/**
@@ -150,7 +183,10 @@ final class Queue {
 			return;
 		}
 
-		$retry = $result['retryable'] && $attempts <= count( self::$backoff );
+		// Waiting for the rate limit does not use up the three retries for real errors.
+		$limited = 429 === (int) $result['code'];
+		$tries   = isset( $row['http_code'] ) && 429 === (int) $row['http_code'] ? 1 : $attempts;
+		$retry   = $result['retryable'] && $attempts < self::MAX_ATTEMPTS && ( $limited || $tries <= count( self::$backoff ) );
 		Logger::update(
 			$id,
 			array(
@@ -160,7 +196,7 @@ final class Queue {
 			)
 		);
 		if ( $retry ) {
-			self::schedule( $id, self::$backoff[ max( 0, $attempts - 1 ) ] );
+			self::schedule( $id, self::delay( $result, $limited ? 0 : self::$backoff[ max( 0, $tries - 1 ) ] ) );
 		} else {
 			Logger::diagnostic( 'warning', sprintf( 'Send #%d (%s to %s) failed: HTTP %d %s', $id, $row['event'], Phone::mask( $row['phone'] ), (int) $result['code'], (string) $result['error'] ) );
 		}

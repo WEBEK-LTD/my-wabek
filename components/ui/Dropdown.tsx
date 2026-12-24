@@ -1,6 +1,7 @@
 import React, { Fragment, useRef, useState } from 'react'
 import Link from 'next/link'
 import { Menu, Portal, Transition } from '@headlessui/react'
+import { Button } from './Button'
 import { cn } from './utils'
 import { useFloatingPosition } from './Floating'
 
@@ -20,7 +21,7 @@ export interface DropdownItem {
 }
 
 export interface DropdownProps {
-  /** The trigger content; rendered inside a Menu.Button. */
+  /** The trigger content, rendered inside the menu button; a <Button> becomes the menu button. */
   trigger: React.ReactNode
   /** Accessible name for icon-only triggers. */
   label?: string
@@ -62,16 +63,21 @@ function DropdownInner({ trigger, label, items = [], children, header, align = '
   const dir = typeof document !== 'undefined' && buttonRef.current ? getComputedStyle(buttonRef.current).direction : undefined
   return (
     <>
-      <Menu.Button
-        ref={buttonRef}
-        aria-label={label}
-        className={cn(
-          'inline-flex items-center gap-2 rounded-btn transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-teal',
-          triggerClassName,
-        )}
-      >
-        {trigger}
-      </Menu.Button>
+      {React.isValidElement(trigger) && trigger.type === Button ? (
+        // A <Button> is the menu button itself: a button inside a button is invalid and takes two tab stops.
+        <Menu.Button ref={buttonRef} as={Fragment} {...(label ? { 'aria-label': label } : {})}>{trigger}</Menu.Button>
+      ) : (
+        <Menu.Button
+          ref={buttonRef}
+          aria-label={label}
+          className={cn(
+            'inline-flex items-center gap-2 rounded-btn transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-teal',
+            triggerClassName,
+          )}
+        >
+          {trigger}
+        </Menu.Button>
+      )}
       <Portal>
         <Transition
           show={open}

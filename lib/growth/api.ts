@@ -5,6 +5,10 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess, type JWTPayload } from '@/lib/auth'
 import { requireGrowthFeature, type GrowthFeature, type GrowthPlan } from './plan'
 import { isMissingDbObject } from '@/lib/db-compat'
+import { accountCountryCode, typedPhone } from '@/lib/country-code'
+import { normalizePhone, phoneProblem } from '@/lib/integrations/util'
+import { supabaseAdmin } from '@/lib/supabase'
+import { digits } from './core/loyalty-core'
 
 export interface GrowthCtx { user: JWTPayload; ownerId: string; actorId: string; plan: GrowthPlan | null }
 
@@ -26,9 +30,28 @@ export function dbFail(res: NextApiResponse, err: unknown, what: string) {
   return res.status(500).json({ error: `Failed to ${what}` })
 }
 
-export const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
-export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-export const idParam = (req: NextApiRequest) => {
-  const v = String(req.query.id || '')
-  return UUID_RE.test(v) ? v : null
+/** A number typed into a form → digits with the country code, '' when it cannot be one. A local number ("0100…") gets the account's country. */
+export async function enteredPhone(ownerId: string, raw: unknown): Promise<string> {
+  const d = digits(raw)
+  return /^0[1-9]/.test(d) ? await typedPhone(supabaseAdmin(), ownerId, d) || '' : d.replace(/^00/, '')
 }
+
+/** The same for a list of numbers. */
+export async function enteredPhones(ownerId: string, raw: unknown[]): Promise<string[]> {
+  const all = raw.map(digits)
+  const cc = all.some(d => /^0[1-9]/.test(d)) ? (await accountCountryCode(supabaseAdmin(), ownerId)) || undefined : undefined
+  return all.map(d => (/^0[1-9]/.test(d) ? (phoneProblem(d, cc) ? '' : normalizePhone(d, cc) || '') : d.replace(/^00/, '')))
+}
+
+export const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+
+/** ?page= (from 1) and ?limit= of a list as a range. Without them the first 300 rows, which app 1.1.0 asks for. */
+export function pageRange(req: NextApiRequest): [from: number, to: number] {
+  const n = (v: unknown, max: number, fallback: number) => { const x = Math.floor(Number(v)); return x >= 1 ? Math.min(x, max) : fallback }
+  const limit = n(req.query.limit, 300, 300), from = (n(req.query.page, 100_000, 1) - 1) * limit
+  return [from, from + limit - 1]
+}
+
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+export const uuid = (v: unknown): string | null => (typeof v === 'string' && UUID_RE.test(v) ? v : null)
+export const idParam = (req: NextApiRequest) => uuid(String(req.query.id || ''))

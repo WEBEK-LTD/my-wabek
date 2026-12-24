@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  normalizePhone, parseCodReply, parseCodPayload, codPayload, scoreOrderRisk, codKpis,
+  normalizePhone, parseCodPayload, codPayload, scoreOrderRisk, codKpis,
   parseAmount, parseReceiptJson, matchReceipt, decideReceipt, AUTO_MATCH_FLOOR,
   extractLinkRef, prefilledWithTag, waMeUrl, newLinkCode, parseReferral, roiRow, proratedCost, renderTemplate,
 } from './logic.ts'
@@ -17,25 +17,6 @@ test('normalizePhone', () => {
   assert.equal(normalizePhone('201001234567@s.whatsapp.net'), '201001234567')
   assert.equal(normalizePhone('123'), null)
   assert.equal(normalizePhone(null), null)
-})
-
-test('parseCodReply: numbers, keywords, languages', () => {
-  assert.equal(parseCodReply('1'), 'confirm')
-  assert.equal(parseCodReply(' ٢ '), 'cancel')
-  assert.equal(parseCodReply('3'), 'reschedule')
-  assert.equal(parseCodReply('3', { allowReschedule: false }), null)
-  assert.equal(parseCodReply('Yes!'), 'confirm')
-  assert.equal(parseCodReply('نعم'), 'confirm')
-  assert.equal(parseCodReply('✅ تأكيد الطلب'), 'confirm')
-  assert.equal(parseCodReply('إلغاء'), 'cancel')
-  assert.equal(parseCodReply('no, cancel'), 'cancel')
-  assert.equal(parseCodReply('Evet'), 'confirm')
-  assert.equal(parseCodReply('iptal'), 'cancel')
-  assert.equal(parseCodReply('annuler'), 'cancel')
-  assert.equal(parseCodReply('تغيير الموعد'), 'reschedule')
-  assert.equal(parseCodReply('where is my order? I paid yesterday and still waiting for it'), null)
-  assert.equal(parseCodReply('hello'), null)
-  assert.equal(parseCodReply(undefined), null)
 })
 
 test('COD payloads round-trip', () => {
@@ -74,6 +55,18 @@ test('codKpis', () => {
   assert.equal(k.confirmedValue, 150)
   assert.equal(k.cancelledValue, 100)
   assert.equal(codKpis([], 5).confirmationRate, null)
+})
+
+test('codKpis: different currencies are listed, never added', () => {
+  const k = codKpis([
+    { status: 'confirmed', total: '100.10', currency: 'EGP' },
+    { status: 'confirmed', total: 0.2, currency: null }, // stored before the account had a currency
+    { status: 'rescheduled', total: 900, currency: 'SAR' },
+    { status: 'cancelled', total: 40, currency: 'USD' },
+  ], 0, 'EGP')
+  assert.deepEqual(k.confirmedTotals, [{ currency: 'EGP', amount: 100.3 }, { currency: 'SAR', amount: 900 }])
+  assert.deepEqual(k.cancelledTotals, [{ currency: 'USD', amount: 40 }])
+  assert.deepEqual([k.confirmedValue, k.cancelledValue], [100.3, 0])
 })
 
 test('parseAmount', () => {
@@ -116,6 +109,14 @@ test('matchReceipt: same amount, unknown sender → ambiguous', () => {
   assert.equal(m.ambiguous, true)
 })
 
+test('matchReceipt: the same number in another currency is not the same amount', () => {
+  const m = matchReceipt({ amount: 1250, currency: 'usd', paid_at: '2026-12-09T14:30:00Z', reference: 'Order 1042', sender_name: 'Ahmed Ali' }, orders, { contactId: 'c1', receivedAt: '2026-12-09T14:31:00Z' })
+  assert.ok(m.ranked.every(c => c.reasons.includes('currency_differs') && !c.reasons.includes('amount_exact')))
+  assert.equal(decideReceipt({ isReceipt: true, amount: 1250, match: m, extractionConfidence: 1, autoMarkPaid: true, autoThreshold: 0.8 }).status, 'needs_review')
+  // a currency nobody could read, or the name of one, says nothing against the order
+  for (const currency of [null, 'جنيه']) assert.ok(matchReceipt({ amount: 1250, currency, paid_at: null, reference: null, sender_name: null }, orders, { contactId: null, receivedAt: '2026-12-09T14:31:00Z' }).best?.reasons.includes('amount_exact'))
+})
+
 test('matchReceipt: reference with order number wins', () => {
   const m = matchReceipt({ amount: 1250, currency: 'EGP', paid_at: null, reference: 'Order #1043', sender_name: null }, orders, { contactId: null, receivedAt: '2026-12-09T14:31:00Z' })
   assert.equal(m.best?.orderId, 'b')
@@ -125,6 +126,7 @@ test('matchReceipt: reference with order number wins', () => {
 test('decideReceipt never auto-marks below the floor or when ambiguous', () => {
   const good = matchReceipt({ amount: 1250, currency: 'EGP', paid_at: '2026-12-09T14:30:00Z', reference: '1042', sender_name: 'Ahmed Ali' }, orders, { contactId: 'c1', receivedAt: '2026-12-09T14:31:00Z' })
   assert.equal(decideReceipt({ isReceipt: true, amount: 1250, match: good, extractionConfidence: 0.95, autoMarkPaid: true, autoThreshold: 0.9 }).status, 'auto_matched')
+  assert.equal(decideReceipt({ isReceipt: true, amount: 1250, match: good, extractionConfidence: 0.95, autoMarkPaid: true, autoThreshold: 0.9, duplicate: true }).status, 'needs_review')
   // a threshold set below the floor is raised to the floor
   assert.equal(decideReceipt({ isReceipt: true, amount: 1250, match: good, extractionConfidence: AUTO_MATCH_FLOOR - 0.05, autoMarkPaid: true, autoThreshold: 0.1 }).status, 'needs_review')
   assert.equal(decideReceipt({ isReceipt: true, amount: 1250, match: good, extractionConfidence: 0.99, autoMarkPaid: false, autoThreshold: 0.9 }).status, 'needs_review')

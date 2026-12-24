@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { chDbError, requireChannels } from '@/lib/channels/plan'
 import { normEmail } from '@/lib/channels/email-transport'
 import { escapeFilterValue } from '@/lib/security'
+import { chunks } from '@/lib/contacts-query'
 
 const REASONS = ['unsubscribed', 'bounced', 'complained', 'manual']
 
@@ -23,7 +24,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       let query = db.from('email_mkt_suppressions').select('id, email, reason, note, campaign_id, created_at', { count: 'exact' }).eq('user_id', ownerId)
       if (q) query = query.ilike('email', `%${q}%`)
       if (reason) query = query.eq('reason', reason)
-      const { data, error, count } = await query.order('created_at', { ascending: false }).range((page - 1) * 50, page * 50 - 1)
+      const { data, error, count } = await query.order('created_at', { ascending: false }).order('id').range((page - 1) * 50, page * 50 - 1)
       if (error) throw error
       return res.status(200).json({ suppressions: data || [], total: count || 0, page, has_more: (count || 0) > page * 50 })
     }
@@ -44,6 +45,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         valid.slice(i, i + 500).map(email => ({ user_id: ownerId, email, reason: 'manual', note })),
         { onConflict: 'user_id,email', ignoreDuplicates: true })
       if (error) throw error
+      // Somebody who unsubscribed could come back on their own; not any more once the business has blocked them.
+      for (const part of chunks(valid.slice(i, i + 500), 100)) {
+        const { error: uErr } = await db.from('email_mkt_suppressions').update({ reason: 'manual', ...(note ? { note } : {}) }).eq('user_id', ownerId).eq('reason', 'unsubscribed').in('email', part)
+        if (uErr) throw uErr
+      }
     }
     return res.status(200).json({ added: valid.length, invalid: list.length - valid.length })
   } catch (e) { return chDbError(res, e, 'suppressions') }

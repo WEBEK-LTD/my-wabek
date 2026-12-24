@@ -14,7 +14,7 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/number-health/health'
 import common from '@/locales/dashboard/number-health/common'
 
-interface Overview { access: NhAccess; numbers: Array<NumberHealth & { warmup: WarmupRow | null }>; alerts: AlertRow[]; locked?: boolean; not_migrated?: boolean }
+interface Overview { access: NhAccess; numbers: Array<NumberHealth & { warmup: WarmupRow | null }>; alerts: AlertRow[]; locked?: boolean; not_migrated?: boolean; timezone?: string }
 
 export default function NumberHealthPage() {
   const { t, fmtNumber } = useT(messages)
@@ -73,7 +73,7 @@ export default function NumberHealthPage() {
                 <TabPanel idPrefix="nh" id="numbers" active={tab}>
                   <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
                     <div className="grid gap-4 lg:grid-cols-2">
-                      {numbers.map(n => <HealthCard key={n.id} n={n} canEdit={canEdit} onChanged={() => refetch()} />)}
+                      {numbers.map(n => <HealthCard key={n.id} n={n} onChanged={() => refetch()} />)}
                     </div>
                     <Card variant="muted" className="h-fit">
                       <h2 className="flex items-center gap-2 font-semibold text-ink"><InformationCircleIcon className="h-5 w-5 text-brand-ink" aria-hidden="true" />{t('exp_title')}</h2>
@@ -86,10 +86,10 @@ export default function NumberHealthPage() {
                   </div>
                 </TabPanel>
                 <TabPanel idPrefix="nh" id="warmup" active={tab}>
-                  {warmupAllowed ? <WarmupPanel numbers={numbers} canEdit={canEdit} onChanged={() => refetch()} /> : <PlanLock feature="allow_warmup" />}
+                  {warmupAllowed ? <WarmupPanel numbers={numbers} timezone={data.timezone} canEdit={canEdit} onChanged={() => refetch()} /> : <PlanLock feature="allow_warmup" />}
                 </TabPanel>
                 <TabPanel idPrefix="nh" id="alerts" active={tab}>
-                  <AlertList alerts={data.alerts} canEdit={canEdit} onChanged={() => refetch()} />
+                  <AlertList alerts={data.alerts} onChanged={() => refetch()} />
                 </TabPanel>
               </>
             )}

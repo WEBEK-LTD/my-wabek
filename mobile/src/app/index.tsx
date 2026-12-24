@@ -4,7 +4,6 @@ import { router } from 'expo-router'
 import { LinearGradient } from 'expo-linear-gradient'
 import { useAuth } from '@/lib/auth'
 import { useI18n } from '@/i18n'
-import { lockGate } from '@/lib/lock'
 import { LogoTile } from '@/components/Brand'
 import { T } from '@/components/ui'
 import { C } from '@/lib/theme'
@@ -38,7 +37,7 @@ function Ring({ delay, color }: { delay: number; color: string }) {
 
 /** Animated splash: shown on every launch while the session is restored, then routes on. */
 export default function Splash() {
-  const { status } = useAuth()
+  const { status, ended } = useAuth()
   const { t } = useI18n()
   const float = useRef(new Animated.Value(0)).current
   const rise = useRef(new Animated.Value(0)).current
@@ -56,11 +55,11 @@ export default function Splash() {
   useEffect(() => {
     if (status === 'loading') return
     const id = setTimeout(() => {
-      if (status === 'signedIn') router.replace(lockGate.active ? '/lock' : '/home')
-      else router.replace('/welcome')
+      if (status === 'signedIn') router.replace('/home')
+      else router.replace(ended ? '/login' : '/welcome')
     }, 1500)
     return () => clearTimeout(id)
-  }, [status])
+  }, [status, ended])
 
   const riseStyle = (d: number) => ({
     opacity: rise.interpolate({ inputRange: [0, 1], outputRange: [0, 1] }),

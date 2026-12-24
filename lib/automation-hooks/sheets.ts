@@ -16,7 +16,7 @@ import { decryptSecret, encryptSecret } from '@/lib/secret-box'
 import { appBaseUrl } from '@/lib/email'
 import { getChPlan } from '@/lib/channels/plan'
 import {
-  MAX_ROWS, SHEETS_SCOPE, a1Range, buildRows, isDue, nextRunAt, quoteSheet, signServiceAccountJwt,
+  MAX_ROWS, SHEETS_SCOPE, a1Range, buildRows, columnLetter, isDue, nextRunAt, quoteSheet, signServiceAccountJwt,
   type Dataset, type Schedule, type ServiceAccount,
 } from './sheets-core'
 
@@ -114,9 +114,11 @@ export async function revokeConnection(c: ConnectionRow): Promise<void> {
 // ── Access tokens ───────────────────────────────────────────────────────────
 
 const tokenCache = new Map<string, { token: string; exp: number }>()
+// The row keeps its id when another account is connected in its place.
+const cacheKey = (c: ConnectionRow) => `${c.id}:${c.updated_at}`
 
 export async function accessTokenFor(c: ConnectionRow): Promise<string> {
-  const hit = tokenCache.get(c.id)
+  const hit = tokenCache.get(cacheKey(c))
   if (hit && hit.exp > Date.now() + 60_000) return hit.token
   const cred = openCredentials(c)
   if (!cred) throw new Error('credentials_unreadable')
@@ -133,7 +135,7 @@ export async function accessTokenFor(c: ConnectionRow): Promise<string> {
   if (r.status !== 200 || typeof token !== 'string') {
     throw new Error(r.json.error === 'invalid_grant' ? 'google_access_revoked' : `google_token_${r.status}`)
   }
-  tokenCache.set(c.id, { token, exp: Date.now() + (Number(r.json.expires_in) || 3600) * 1000 })
+  tokenCache.set(cacheKey(c), { token, exp: Date.now() + (Number(r.json.expires_in) || 3600) * 1000 })
   return token
 }
 
@@ -147,7 +149,7 @@ export async function testServiceAccount(sa: ServiceAccount): Promise<boolean> {
 
 async function sheetsCall(token: string, method: string, url: string, body?: unknown): Promise<Record<string, unknown>> {
   const ctrl = new AbortController()
-  const t = setTimeout(() => ctrl.abort(), 30000)
+  const t = setTimeout(() => ctrl.abort(), 20000)
   try {
     const r = await fetch(url, {
       method, signal: ctrl.signal,
@@ -164,22 +166,44 @@ async function sheetsCall(token: string, method: string, url: string, body?: unk
 
 /** Title of the spreadsheet (and proves access to it). */
 export async function spreadsheetTitle(token: string, spreadsheetId: string): Promise<{ title: string; tabs: string[] }> {
-  const meta = await sheetsCall(token, 'GET', `${SHEETS_API}/${spreadsheetId}?fields=properties.title,sheets.properties.title`)
-  const tabs = ((meta.sheets as { properties?: { title?: string } }[] | undefined) || []).map(s => String(s.properties?.title || ''))
+  const { title, tabs } = await spreadsheetInfo(token, spreadsheetId)
+  return { title, tabs: tabs.map(t => t.title) }
+}
+
+interface TabInfo { id: number; title: string; rows: number; cols: number }
+async function spreadsheetInfo(token: string, spreadsheetId: string): Promise<{ title: string; tabs: TabInfo[] }> {
+  const meta = await sheetsCall(token, 'GET', `${SHEETS_API}/${spreadsheetId}?fields=properties.title,sheets.properties(sheetId,title,gridProperties(rowCount,columnCount))`)
+  type Props = { sheetId?: number; title?: string; gridProperties?: { rowCount?: number; columnCount?: number } }
+  const tabs = ((meta.sheets as { properties?: Props }[] | undefined) || []).map(({ properties: p }) => (
+    { id: Number(p?.sheetId) || 0, title: String(p?.title || ''), rows: Number(p?.gridProperties?.rowCount) || 0, cols: Number(p?.gridProperties?.columnCount) || 0 }))
   return { title: String((meta.properties as { title?: string } | undefined)?.title || ''), tabs }
 }
 
-async function writeTab(token: string, spreadsheetId: string, sheetName: string, rows: (string | number | boolean)[][]): Promise<void> {
-  const { tabs } = await spreadsheetTitle(token, spreadsheetId)
-  if (!tabs.includes(sheetName)) {
-    await sheetsCall(token, 'POST', `${SHEETS_API}/${spreadsheetId}:batchUpdate`, { requests: [{ addSheet: { properties: { title: sheetName } } }] })
+export async function writeTab(token: string, spreadsheetId: string, sheetName: string, rows: (string | number | boolean)[][]): Promise<void> {
+  const cols = rows[0]?.length || 1
+  const change = (request: unknown) => sheetsCall(token, 'POST', `${SHEETS_API}/${spreadsheetId}:batchUpdate`, { requests: [request] })
+  const tab = (await spreadsheetInfo(token, spreadsheetId)).tabs.find(t => t.title === sheetName)
+  if (!tab) {
+    await change({ addSheet: { properties: { title: sheetName, gridProperties: { rowCount: Math.max(1000, rows.length), columnCount: Math.max(26, cols) } } } })
+  } else if (tab.rows < rows.length || tab.cols < cols) {
+    // Google refuses values outside the grid (a new tab has 1,000 rows).
+    await change({ updateSheetProperties: {
+      properties: { sheetId: tab.id, gridProperties: { rowCount: Math.max(tab.rows, rows.length), columnCount: Math.max(tab.cols, cols) } },
+      fields: 'gridProperties.rowCount,gridProperties.columnCount',
+    } })
   }
-  // Whole tab cleared, then header + rows written from A1.
-  await sheetsCall(token, 'POST', `${SHEETS_API}/${spreadsheetId}/values/${encodeURIComponent(quoteSheet(sheetName))}:clear`, {})
-  const range = a1Range(sheetName, rows[0]?.length || 1, rows.length)
+  const range = a1Range(sheetName, cols, rows.length)
   await sheetsCall(token, 'PUT', `${SHEETS_API}/${spreadsheetId}/values/${encodeURIComponent(range)}?valueInputOption=USER_ENTERED`, {
     range, majorDimension: 'ROWS', values: rows,
   })
+  // What an earlier, longer or wider sync left behind goes last, so that a failed run never leaves the tab empty.
+  if (tab) {
+    const rest = [
+      ...(tab.rows > rows.length ? [`${quoteSheet(sheetName)}!A${rows.length + 1}:${columnLetter(tab.cols)}${tab.rows}`] : []),
+      ...(tab.cols > cols ? [`${quoteSheet(sheetName)}!${columnLetter(cols + 1)}1:${columnLetter(tab.cols)}${tab.rows}`] : []),
+    ]
+    if (rest.length) await sheetsCall(token, 'POST', `${SHEETS_API}/${spreadsheetId}/values:batchClear`, { ranges: rest })
+  }
 }
 
 // ── Datasets ────────────────────────────────────────────────────────────────
@@ -194,30 +218,33 @@ async function pageAll(fetchPage: (from: number, to: number) => PromiseLike<{ da
     out.push(...(data || []))
     if (!data || data.length < PAGE) break
   }
-  return out
+  return out.reverse()
 }
 
+/** The rows of a sync, oldest first. An account with more than MAX_ROWS gets its newest ones. */
 export async function loadDataset(db: DB, userId: string, dataset: Dataset): Promise<Record<string, unknown>[]> {
   if (dataset === 'contacts') {
     return pageAll((a, b) => db.from('contacts').select('id, name, phone, email, tags, lifecycle_stage, lead_score, source, opted_out, created_at')
-      .eq('user_id', userId).order('created_at', { ascending: true }).range(a, b))
+      .eq('user_id', userId).order('created_at', { ascending: false }).order('id').range(a, b))
   }
   if (dataset === 'orders') {
     return pageAll((a, b) => db.from('commerce_orders').select('number, status, payment_status, customer_name, customer_phone, currency, total, amount_paid, payment_method, source, created_at')
-      .eq('user_id', userId).order('created_at', { ascending: true }).range(a, b))
+      .eq('user_id', userId).order('created_at', { ascending: false }).order('id').range(a, b))
   }
   const deals = await pageAll((a, b) => db.from('crm_deals').select('id, title, value, currency, status, stage_id, pipeline_id, contact_id, expected_close_date, created_at, closed_at')
-    .eq('user_id', userId).order('created_at', { ascending: true }).range(a, b))
+    .eq('user_id', userId).order('created_at', { ascending: false }).order('id').range(a, b))
   const [stages, pipelines] = await Promise.all([
     db.from('crm_stages').select('id, name').eq('user_id', userId),
     db.from('crm_pipelines').select('id, name').eq('user_id', userId),
   ])
+  if (stages.error || pipelines.error) throw stages.error || pipelines.error
   const stageName = new Map((stages.data || []).map(s => [s.id as string, s.name as string]))
   const pipeName = new Map((pipelines.data || []).map(p => [p.id as string, p.name as string]))
   const contactIds = Array.from(new Set(deals.map(d => d.contact_id).filter(Boolean) as string[]))
   const contacts = new Map<string, { name: string | null; phone: string | null }>()
   for (let i = 0; i < contactIds.length; i += 200) {
-    const { data } = await db.from('contacts').select('id, name, phone').eq('user_id', userId).in('id', contactIds.slice(i, i + 200))
+    const { data, error } = await db.from('contacts').select('id, name, phone').eq('user_id', userId).in('id', contactIds.slice(i, i + 200))
+    if (error) throw error
     for (const c of data || []) contacts.set(c.id as string, { name: (c.name as string) || null, phone: (c.phone as string) || null })
   }
   return deals.map(d => ({
@@ -246,18 +273,22 @@ export async function runJob(db: DB, job: JobRow): Promise<{ ok: boolean; rows?:
     .select('id')
   if (!claimed?.length) return { ok: false, error: 'running' }
   const finish = async (patch: Record<string, unknown>) => {
-    await db.from('sheets_sync_jobs').update({ ...patch, next_run_at: nextRunAt(job.schedule, startedAt).toISOString(), updated_at: new Date().toISOString() }).eq('id', job.id)
+    await db.from('sheets_sync_jobs').update({ ...patch, next_run_at: nextRunAt(job.schedule, startedAt, job.next_run_at).toISOString(), updated_at: new Date().toISOString() }).eq('id', job.id)
   }
+  let conn: ConnectionRow | null = null
   try {
-    const { data: conn } = await db.from('google_sheets_connections').select('*').eq('id', job.connection_id).eq('user_id', job.user_id).maybeSingle()
+    const found = await db.from('google_sheets_connections').select('*').eq('id', job.connection_id).eq('user_id', job.user_id).maybeSingle()
+    if (found.error) throw found.error
+    conn = found.data as ConnectionRow | null
     if (!conn) throw new Error('credentials_unreadable')
-    const token = await accessTokenFor(conn as ConnectionRow)
+    const token = await accessTokenFor(conn)
     const records = await loadDataset(db, job.user_id, job.dataset)
     const rows = buildRows(job.dataset, records)
     await writeTab(token, job.spreadsheet_id, job.sheet_name, rows)
     await finish({ last_status: 'ok', last_error: null, last_rows: rows.length - 1 })
     return { ok: true, rows: rows.length - 1 }
   } catch (e) {
+    if (conn && (e as Error)?.message === 'sheets_401') tokenCache.delete(cacheKey(conn))
     const code = errorCode(e)
     if (code === 'failed') console.error('[sheets] job failed:', job.id, (e as Error)?.message)
     await finish({ last_status: 'error', last_error: code })
@@ -272,8 +303,12 @@ export function allowedJobIds(jobs: Pick<JobRow, 'id' | 'is_active' | 'created_a
   return new Set((max < 0 ? active : active.slice(0, Math.max(0, max))).map(j => j.id))
 }
 
-/** Cron: every due job (≤ 25 per run), honouring the plan flag and max_sheets_syncs. */
-export async function runDueJobs(now = new Date()): Promise<{ ran: number; succeeded: number; skipped: number }> {
+/**
+ * Cron: the due jobs, longest waiting first, honouring the plan flag and max_sheets_syncs.
+ * What there is no time for stays due and is taken by the next call.
+ */
+export async function runDueJobs(now = new Date(), budgetMs = 20_000): Promise<{ ran: number; succeeded: number; skipped: number }> {
+  const until = Date.now() + budgetMs
   const db = supabaseAdmin()
   const { data, error } = await db.from('sheets_sync_jobs').select('*').eq('is_active', true)
     .or(`next_run_at.is.null,next_run_at.lte.${now.toISOString()}`).order('next_run_at', { ascending: true, nullsFirst: true }).limit(25)
@@ -282,20 +317,23 @@ export async function runDueJobs(now = new Date()): Promise<{ ran: number; succe
   const allowedByUser = new Map<string, Set<string> | null>()
   let ran = 0, succeeded = 0, skipped = 0
   for (const job of due) {
+    // The first one always gets its turn; the others only when a usual run still fits.
+    if (ran && until - Date.now() < 8000) break
     if (!allowedByUser.has(job.user_id)) {
       try {
         const plan = await getChPlan(job.user_id)
         if (!plan.features.allow_google_sheets) allowedByUser.set(job.user_id, null)
         else {
-          const { data: all } = await db.from('sheets_sync_jobs').select('id, is_active, created_at').eq('user_id', job.user_id)
+          const { data: all, error: failed } = await db.from('sheets_sync_jobs').select('id, is_active, created_at').eq('user_id', job.user_id)
+          if (failed) throw failed
           allowedByUser.set(job.user_id, allowedJobIds((all || []) as JobRow[], plan.limits.max_sheets_syncs))
         }
-      } catch { allowedByUser.set(job.user_id, null) }
+      } catch (e) { console.error('[sheets] plan:', (e as Error)?.message); continue } // still due: asked again at the next call
     }
     const allowed = allowedByUser.get(job.user_id)
     if (!allowed || !allowed.has(job.id)) {
       skipped++
-      await db.from('sheets_sync_jobs').update({ last_status: 'error', last_error: allowed ? 'limit' : 'plan', next_run_at: nextRunAt(job.schedule, now).toISOString() }).eq('id', job.id)
+      await db.from('sheets_sync_jobs').update({ last_status: 'error', last_error: allowed ? 'limit' : 'plan', next_run_at: nextRunAt(job.schedule, now, job.next_run_at).toISOString() }).eq('id', job.id)
       continue
     }
     ran++

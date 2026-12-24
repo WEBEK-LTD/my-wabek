@@ -1,5 +1,5 @@
 // Warranties → QR registration pages: create pages, show / download / print their QR codes.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
@@ -76,14 +76,16 @@ function QrCard({ page, url, canEdit, onEdit, onDelete }: { page: RegPage; url: 
   )
 }
 
-export default function QrPagesTab({ canEdit, createSignal }: { canEdit: boolean; createSignal: number }) {
-  const { t } = useT(messages)
+export default function QrPagesTab({ canEdit, create, onCreateSeen }: { canEdit: boolean; /** The page's "New QR page" button was pressed. */ create: boolean; onCreateSeen: () => void }) {
+  const { t, fmtNumber } = useT(messages)
   const qc = useQueryClient()
   const [editing, setEditing] = useState<RegPage | 'new' | null>(null)
   const [deleting, setDeleting] = useState<RegPage | null>(null)
   const [slugError, setSlugError] = useState<string | null>(null)
-  const [lastSignal, setLastSignal] = useState(createSignal)
-  if (createSignal !== lastSignal) { setLastSignal(createSignal); setEditing('new'); setSlugError(null) }
+  useEffect(() => {
+    if (!create) return
+    setEditing('new'); setSlugError(null); onCreateSeen()
+  }, [create, onCreateSeen])
 
   const { data, isLoading, isError, error, refetch } = useQuery<{ pages: RegPage[]; base_url: string }>('crm-wpages',
     () => axios.get('/api/crm/warranties/pages').then(r => r.data), { retry: false })
@@ -103,9 +105,13 @@ export default function QrPagesTab({ canEdit, createSignal }: { canEdit: boolean
       else toast.error(apiError(e, t('save_failed')))
     },
   })
+  const close = useMutation((id: string) => axios.patch(`/api/crm/warranties/pages/${id}`, { is_active: false }), {
+    onSuccess: () => { qc.invalidateQueries('crm-wpages'); setDeleting(null); toast.success(t('saved')) },
+    onError: (e: unknown) => void toast.error(apiError(e, t('save_failed'))),
+  })
   const del = useMutation((id: string) => axios.delete(`/api/crm/warranties/pages/${id}`), {
     onSuccess: () => { qc.invalidateQueries('crm-wpages'); setDeleting(null); toast.success(t('deleted')) },
-    onError: (e: unknown) => void toast.error(apiError(e, t('delete_failed'))),
+    onError: (e: unknown) => { if (errorCode(e) === 'has_labels') { setDeleting(null); qc.invalidateQueries('crm-wpages') } toast.error(apiError(e, t('delete_failed'))) },
   })
 
   return (
@@ -127,7 +133,10 @@ export default function QrPagesTab({ canEdit, createSignal }: { canEdit: boolean
       )}
       <PageFormModal open={editing !== null} initial={current} instances={instances} baseUrl={base} saving={save.isLoading} slugError={slugError}
         onClose={() => setEditing(null)} onSave={v => { setSlugError(null); save.mutate(v) }} />
-      <ConfirmDialog destructive open={!!deleting} onClose={() => setDeleting(null)} onConfirm={() => { if (deleting) del.mutate(deleting.id) }}
+      <ConfirmDialog open={!!deleting?.labels} onClose={() => setDeleting(null)} onConfirm={() => { if (deleting?.is_active) close.mutate(deleting.id); else setDeleting(null) }}
+        title={t('labels_p_title')} description={t(deleting?.is_active ? 'labels_p_desc' : 'labels_p_off', { n: fmtNumber(deleting?.labels || 0) })}
+        confirmLabel={t(deleting?.is_active ? 'labels_p_close' : 'labels_p_ok')} loading={close.isLoading} />
+      <ConfirmDialog destructive open={!!deleting && !deleting.labels} onClose={() => setDeleting(null)} onConfirm={() => { if (deleting) del.mutate(deleting.id) }}
         title={t('delete_p_title')} description={t('delete_p_desc')} confirmLabel={t('delete')} loading={del.isLoading} />
     </>
   )

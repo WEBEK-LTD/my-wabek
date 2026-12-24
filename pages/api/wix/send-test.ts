@@ -3,6 +3,8 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { resolveWixCaller } from '@/lib/wix-auth'
 import { getAuthUser, memberCan } from '@/lib/auth'
+import { getAllowedInstances } from '@/lib/inbox-access'
+import { typedPhone } from '@/lib/country-code'
 
 // POST /api/wix/send-test { to, message, wa_instance_id? } — test message for
 // the Wix notifications page (Wix app iframe or the WABEK dashboard).
@@ -28,12 +30,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
 
   // Instance (must be the caller's): the one asked for, else the default
-  // connected number, else the oldest connected one.
+  // connected number, else the oldest connected one. Members limited to some
+  // numbers send from those only.
+  const allowed = await getAllowedInstances(db, caller.session?.actualUserId || userId, userId)
   let q = db.from('whatsapp_instances')
     .select('id, user_id, status, is_default, instance_type, type, phone_number_id, access_token, created_at')
     .eq('user_id', userId)
   if (wa_instance_id) q = q.eq('id', String(wa_instance_id))
   else q = q.eq('status', 'connected')
+  if (allowed) q = q.in('id', allowed)
   const { data: rows } = await q.order('created_at', { ascending: true }).limit(wa_instance_id ? 1 : 20)
   const inst = rows?.find(r => r.is_default && r.status === 'connected') || rows?.[0]
 
@@ -42,8 +47,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     : { error: 'No connected WhatsApp instance', code: 'no_instance' })
   if (inst.status !== 'connected') return res.status(400).json({ error: 'WhatsApp not connected' })
 
-  // Clean phone
-  const phone = to.replace(/[^\d]/g, '').replace(/^0+/, '')
+  const phone = await typedPhone(db, userId, to)
+  if (!phone) return res.status(400).json({ error: 'Enter the phone number with its country code', code: 'invalid_phone' })
 
   // smartSend / smartSendWAWeb already insert the outbound message row
   const r = resolveProvider(inst) === 'wa_web'
@@ -51,6 +56,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     : await smartSend({ userId, instanceId: inst.id, phoneNumberId: inst.phone_number_id, accessToken: inst.access_token, to: phone, text: message, forceTemplate: false, source: 'notification' })
 
   if (r.error === 'outside_window') return res.status(422).json({ error: r.error, code: 'outside_window' })
-  if (r.error) return res.status(r.blocked ? 403 : 502).json({ error: r.error, ...(r.blocked ? { code: r.blocked } : {}) })
+  if (r.error) return res.status(r.blocked ? 403 : 502).json({ error: r.error, code: r.errorCode || r.blocked })
   return res.status(200).json({ success: true, instance_id: inst.id })
 }

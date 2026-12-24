@@ -3,11 +3,12 @@ import crypto from 'crypto'
 import { requireOwnerOrRole, hashPassword, generateApiKey } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { getSetting } from '@/lib/settings'
-import { checkPlanLimit, getSubAccountLink, hitRateLimit, ownerSubAccountCaps, parseSubAccountLimits, SubAccountLimits } from '@/lib/middleware'
+import { checkPlanLimit, hitRateLimit, managedByOwner, ownerSubAccountCaps, parseSubAccountLimits, SubAccountLimits } from '@/lib/middleware'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { getUserEmailLang } from '@/lib/email-templates'
 import { sendAccountInviteLink } from '@/lib/auth-flows'
 import { v4 as uuidv4 } from 'uuid'
+import { newPasswordProblem } from '@/lib/password-rule'
 
 const PUBLIC_USER_FIELDS = 'id, name, email, is_active, is_verified, created_at'
 
@@ -84,9 +85,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || cleanEmail.length > 254) return res.status(400).json({ error: 'Invalid email', code: 'invalid_email' })
     // Optional (older clients send one): the client can always choose their own from the emailed link.
     if (password !== undefined && password !== null && password !== '') {
-      if (typeof password !== 'string' || password.length < 8 || password.length > 256) {
-        return res.status(400).json({ error: 'Password must be at least 8 characters', code: 'password_too_short' })
-      }
+      const problem = await newPasswordProblem(typeof password === 'string' ? password : '')
+      if (problem) return res.status(400).json(problem)
     }
 
     const limits = parseSubAccountLimits(body, caps, true)
@@ -96,7 +96,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     // A sub-account cannot create sub-accounts of its own.
-    if (await getSubAccountLink(user.userId)) {
+    if (await managedByOwner(user.userId)) {
       return res.status(403).json({ error: 'Sub-accounts cannot create sub-accounts', code: 'sub_account_nested' })
     }
 

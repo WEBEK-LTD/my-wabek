@@ -50,7 +50,7 @@ All send endpoints return these with status `403`:
 
 | `code` on `/api/v1` | `code` on `/api/gateway/whatsapp` | Meaning |
 |---|---|---|
-| `plan_limit` | `PLAN_LIMIT` | You reached your plan's monthly message limit |
+| `plan_limit` | `PLAN_LIMIT` | You reached your plan's monthly message limit (sent only while the limit is enforced) |
 | `opted_out` | `OPTED_OUT` | The recipient opted out in your account |
 | `blocked` | `BLOCKED` | The recipient is blocked in your account |
 
@@ -59,11 +59,19 @@ All send endpoints return these with status `403`:
 | Status | `code` | Meaning |
 |---|---|---|
 | `403` | `plan_no_api` | Your plan does not include API access (`/api/v1/*`, `/api/gateway/whatsapp`). Upgrade the plan |
-| `403` | `permission_denied` | The API key lacks the permission the action needs; `required` names it (`send`, `contacts:read`, `contacts:write`, `otp`). See [API keys](/docs/security/api-keys) |
+| `403` | `permission_denied` | The API key lacks the permission the action needs; `required` names it (`send`, `contacts:read`, `contacts:write`, `otp`, `crm:read`, `crm:write`, `hooks`). See [API keys](/docs/security/api-keys) |
 | `403` | `member_forbidden` | Dashboard calls only: your team role (`viewer` / `agent`) may not make this change. See [Team roles](/docs/guides/team-roles) |
 | `403` | `plan_limit` | A plan limit was reached: monthly messages, contacts (`max_contacts`) or sub-accounts (`max_sub_accounts`); `limit` gives the value |
-| `422` | `outside_window` | The recipient is outside the 24-hour window and no template was given. WABEK never substitutes a different template for your text |
+| `422` | `outside_window` | The recipient is outside the 24-hour window and nothing could be delivered. Pass an approved `template`. Your text is never replaced by a template that says something else; `POST /api/v1/send` may only carry it, complete, [inside a template](/docs/api/send-message) |
 | `429` | `rate_limited` | Too many requests for this API key; wait `Retry-After` seconds |
+
+## Wrong values
+
+| Status | `code` | Meaning |
+|---|---|---|
+| `400` | `invalid_parameter` | A filter or a link in the request has a value that cannot be right, for example an unknown `status`, a `contact_id` that is not an ID, or a date that is not `YYYY-MM-DD`. `parameter` names it. It is refused so that you never get an unfiltered list by mistake |
+| `400` | `invalid_phone` | The number is not an international number of 7–15 digits |
+| `400` | `invalid_idempotency_key` | `Idempotency-Key` must have 8–100 characters: letters, digits, `. _ : -`. Nothing was sent |
 
 ## Error messages by endpoint
 
@@ -108,6 +116,7 @@ All send endpoints return these with status `403`:
 | 403 | The blocking reason, or `permission_denied` |
 | 404 | `No connected WhatsApp instance` |
 | 422 | `outside_window` |
+| 429 | `rate_limited` |
 | 405 | `Method not allowed` |
 | 502 | The failure reason |
 
@@ -117,7 +126,8 @@ All send endpoints return these with status `403`:
 |---|---|
 | 400 | `event field required. ...` |
 | 401 | `Invalid or missing API key` |
-| 403 | `Failed to send` with `code` |
+| 403 | `Failed to send` with `code`, `plan_no_api` or `permission_denied` |
+| 429 | `rate_limited` |
 | 404 | `No connected WhatsApp instance found` |
 | 405 | `Method not allowed` |
 | 422 | `outside_window` |

@@ -1,4 +1,4 @@
-// Weekly business hours: 24/7, or one opening range per day.
+// Weekly business hours: 24/7 ({}), or one opening range per day (a closed day is an empty list).
 import { Input, Switch, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/voice-video/voice'
@@ -16,9 +16,7 @@ export function HoursEditor({ value, onChange }: { value: Hours; onChange: (h: H
   const { t } = useT(messages)
   const always = !Object.keys(value || {}).length
   const set = (d: Day, r: { start: string; end: string } | null) => {
-    const next = { ...value }
-    if (r) next[d] = [r]; else delete next[d]
-    onChange(next)
+    onChange({ ...value, [d]: r ? [r] : [] })
   }
   return (
     <div className="flex flex-col gap-3">
@@ -35,6 +33,7 @@ export function HoursEditor({ value, onChange }: { value: Hours; onChange: (h: H
                     <Input type="time" size="sm" aria-label={`${t(`day_${d}`)} ${t('hours_from')}`} value={r.start} onChange={e => set(d, { ...r, start: e.target.value })} wrapperClassName="w-28" />
                     <span className="text-muted">–</span>
                     <Input type="time" size="sm" aria-label={`${t(`day_${d}`)} ${t('hours_to')}`} value={r.end} onChange={e => set(d, { ...r, end: e.target.value })} wrapperClassName="w-28" />
+                    {r.start && r.end && r.end < r.start && <span className="text-xs text-muted" dir="auto">{t('hours_next_day')}</span>}
                   </div>
                 ) : <span className={cn('text-sm text-muted')}>{t('day_closed')}</span>}
               </li>

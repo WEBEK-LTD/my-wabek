@@ -1,7 +1,7 @@
 import { supabaseAdmin } from './supabase'
+import { limitedNumber, type NumberSetting } from './setting-limits'
 
-let cache: Record<string, unknown> = {}
-let cacheTime = 0
+const cache = new Map<string, { found: boolean; value: unknown; at: number }>()
 const CACHE_TTL = 60 * 1000 // 1 minute
 
 // ── Keys that are internal state, not configuration ──────────────────────────
@@ -9,38 +9,52 @@ const CACHE_TTL = 60 * 1000 // 1 minute
 // never writable through the generic admin settings endpoint.
 // platform_key: — encrypted platform keys, managed only by /admin/platform-keys
 // (lib/platform-keys.ts).
-const RESERVED_PREFIXES = ['magic_login_', 'meta_oauth_', 'platform_key:']
+// wix_sent_/wix_booking_start_/job_ — notes of the jobs themselves, thousands of rows.
+const RESERVED_PREFIXES = ['magic_login_', 'wix_link_', 'meta_oauth_', 'platform_key:', 'wix_sent_', 'wix_booking_start_', 'job_ok_', 'job_told_']
 const RESERVED_KEYS = new Set(['gsc_oauth'])
 
 export function isReservedSettingKey(key: string): boolean {
   return RESERVED_KEYS.has(key) || RESERVED_PREFIXES.some(p => key.startsWith(p))
 }
 
-export async function getSetting(key: string, defaultValue: unknown = null): Promise<unknown> {
+/**
+ * One setting, or `defaultValue` when it is not saved. Reads its own row only: the
+ * table also holds one row per message sent to Wix shoppers, and a query without a
+ * key stops at the API's row limit, so settings behind it looked as if not saved.
+ */
+export async function getSetting(key: string, defaultValue: unknown = null, maxAgeMs = CACHE_TTL): Promise<unknown> {
   if (isReservedSettingKey(key)) return defaultValue
-  const now = Date.now()
-  if (now - cacheTime > CACHE_TTL) {
+  let entry = cache.get(key)
+  if (!entry || Date.now() - entry.at > maxAgeMs) {
     try {
-      const db = supabaseAdmin()
-      let q = db.from('system_settings').select('key, value')
-      for (const p of RESERVED_PREFIXES) q = q.not('key', 'like', `${p}%`)
-      const { data } = await q
-      cache = {}
-      for (const row of data || []) {
-        if (isReservedSettingKey(row.key)) continue
-        try { cache[row.key] = JSON.parse(row.value) } catch { cache[row.key] = row.value }
-      }
-      cacheTime = now
-    } catch { return defaultValue }
+      const { data, error } = await supabaseAdmin().from('system_settings').select('value').eq('key', key).maybeSingle()
+      if (error) throw error
+      let value: unknown = data?.value
+      try { value = JSON.parse(value as string) } catch { /* not JSON text: the value as it is */ }
+      entry = { found: !!data, value, at: Date.now() }
+      cache.set(key, entry)
+    } catch (e) {
+      // The database did not answer: the last value we know is better than the default.
+      console.error(`[settings] reading ${key} failed:`, (e as { message?: string })?.message)
+    }
   }
-  return key in cache ? cache[key] : defaultValue
+  return entry?.found ? entry.value : defaultValue
 }
 
-export async function getSettings(keys: string[]): Promise<Record<string, unknown>> {
-  const result: Record<string, unknown> = {}
-  for (const key of keys) result[key] = await getSetting(key)
-  return result
+/** A number of Admin → Settings: the default when it is not saved, never outside its limits. */
+export async function settingNumber(key: NumberSetting): Promise<number> {
+  return limitedNumber(key, await getSetting(key, null))
 }
+
+/** A saved object, also when an old import stored it as text inside text; {} when it is something else. */
+export function settingObject(value: unknown): Record<string, unknown> {
+  let v = value
+  if (typeof v === 'string') { try { v = JSON.parse(v) } catch { return {} } }
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
+}
+
+/** After saving settings: this server instance reads them again (others within CACHE_TTL). */
+export function clearSettingsCache() { cache.clear() }
 
 // ── Secret redaction for values sent to the browser ──────────────────────────
 export const REDACTED_PREFIX = '••••'
@@ -72,7 +86,12 @@ export function redactSecrets(value: unknown, keyName = ''): unknown {
   if (Array.isArray(value)) return value.map(v => redactSecrets(v))
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {}
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = redactSecrets(v, k)
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      // A JSON text that was once spread into the object, one character per key:
+      // put together it is the old value with its password.
+      if (/^\d+$/.test(k) && typeof v === 'string' && v.length <= 2) continue
+      out[k] = redactSecrets(v, k)
+    }
     return out
   }
   return value

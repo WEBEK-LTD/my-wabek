@@ -53,9 +53,9 @@ Your first pipeline (*Sales pipeline*, in your account language) is created the 
 4. Choose the **Default currency** used for new deals.
 5. Click **Save changes**. Use **Make default** for the pipeline that opens first on the Deals page.
 
-When you remove a stage that has deals, you choose a stage to **Move its deals to**; the move happens when you save.
+When you remove a stage that has deals, you choose a stage to **Move its deals to**; the move happens when you save. If you then remove that stage too, you choose again for all of these deals.
 
-> **Warning:** **Delete pipeline** deletes its stages and all its deals for good. Your account always keeps at least one pipeline.
+> **Warning:** **Delete pipeline** deletes its stages and every deal in it, including deals of other team members. On the Business plan the deals go to the [recycle bin](/docs/guides/governance) and can be restored; on other plans they are gone for good. A team member who cannot see all of its deals cannot delete the pipeline. Your account always keeps at least one pipeline.
 
 ## 2. Work your deals
 
@@ -64,9 +64,9 @@ Open **CRM → Deals**. Switch between **Board** and **List**, pick a pipeline, 
 1. Click **New deal**, or **+** at the top of a stage. Enter the **Deal name**, **Value** and **Currency**, the stage, an optional **Win probability** (empty = the stage's %), **Expected close date**, **Owner**, **Contact**, **Source** and a **Description**.
 2. Drag cards between stages (keyboard: Space to pick up, arrows to move, Space to drop).
 3. Drop a card on **Won** or **Lost**, or use **Mark as won** / **Mark as lost** in the deal. A lost deal asks for a reason (Price too high, Chose a competitor, No budget, …). **Reopen deal** puts it back to open.
-4. Click a card to open the deal panel: edit details, **Open chat** with the contact, add notes for your team and read the **Activity** history (stage moves, value changes, owner changes, won/lost).
+4. Click a card to open the deal panel: edit details (changes you typed are saved together with a stage move or **Mark as won** / **Mark as lost**), **Open chat** with the contact, add notes for your team and read the **Activity** history (stage moves, value changes, owner changes, won/lost).
 
-The summary shows **Open deals**, **Pipeline value**, the **Weighted forecast** (each deal's value × its win probability) and how many open deals your plan allows. The board shows up to 500 deals; use filters to narrow it.
+The summary shows **Open deals**, **Pipeline value**, the **Weighted forecast** (each deal's value × its win probability) and how many open deals your plan allows. The amounts count every deal that matches the filters, with one amount per currency. The board shows the first 500 deals; use the filters or the list, which has pages and sorts by any column, to see the others.
 
 You can also create a deal from a conversation: the customer panel in **Conversations** has a **Deals** section with **New deal** (source *Inbox*).
 
@@ -77,7 +77,7 @@ To move deals automatically (when a stage is reached, a deal is won, it stays to
 **CRM → My tasks** lists open tasks grouped as **Overdue**, **Today**, **Upcoming** and **No due date**. Switch between **Mine** and **Everyone**, or show **Completed** tasks.
 
 1. Click **New task** (here or on a customer profile).
-2. Give a **Title**, optional **Details**, a **Priority** (Low, Normal, High, Urgent), a **Due date** and time, and a **Reminder**: at the due time, 15 minutes, 1 hour or 1 day before, or at a set time.
+2. Give a **Title**, optional **Details**, a **Priority** (Low, Normal, High, Urgent), a **Due date** and time, and a **Reminder**: at the due time, 15 minutes, 1 hour or 1 day before, at a set time, or no reminder.
 3. Choose the **Assignee**; when someone else assigns them a task, they get a bell notification and a push on their phone.
 
 **Remind me** (in a chat, on a customer profile and on a contact page) creates a reminder in one click: in 1 hour, tomorrow at 9:00, in 3 days, or a date you pick.
@@ -113,7 +113,7 @@ In **Activity**, write an internal note (only your team sees notes). Type `@` to
 - **Custom fields** — add typed fields: Text, Number, Date, Dropdown (up to 50 options), Amount (with a currency) or File link. The **Variable key** (letters, numbers, `_ . -`) can't be changed later; it is used as `{key}` in messages and as `var_key` columns in CSV import/export. Removing a field keeps its saved values on customers.
 - **Lead score rules** — the points and caps that add up to each customer's 0–100 score. Scores update automatically as customers are active. For scoring in depth, see [Insights and B2B](/docs/guides/b2b-insights).
 
-**CRM → Duplicates** finds customers that look like the same person: same phone (last 9 digits), same email or same full name, among your newest 20,000 customers. Choose the profile to **Keep this one** (the oldest is suggested), then **Merge**. Messages, conversations, tasks, notes and stage history move to the kept profile; tags and custom fields are combined; unsubscribed or blocked stays that way. Up to 10 profiles merge at once. **Not duplicates** hides a group for good.
+**CRM → Duplicates** finds customers that look like the same person: same phone (last 9 digits), same email or same full name, among your newest 20,000 customers. Choose the profile to **Keep this one** (the oldest one with a phone number is suggested), then **Merge**. Everything the other profiles have moves to the kept one: messages, conversations, deals, orders, tickets, appointments, files, warranties, tasks, notes, loyalty points and history. The kept profile's own details win and its empty ones (name, email, company, branch, owner…) are filled from the others; tags and custom fields are combined; unsubscribed or blocked stays that way. If only another profile has a number WhatsApp can reach, the kept profile gets it. A second number or email address is saved in the custom field `phone_2` or `email_2`. When both were in the same running sequence or journey, only the one that got further goes on. In a group of three or more, untick **Include in the merge** for anyone who is a different person. **Not duplicates** hides the whole group for good.
 
 > **Warning:** Merged profiles are deleted. A merge can't be undone.
 

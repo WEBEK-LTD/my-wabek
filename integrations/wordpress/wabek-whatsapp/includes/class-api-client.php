@@ -19,7 +19,8 @@ defined( 'ABSPATH' ) || exit;
  *   code      int    HTTP status (0 for network errors / timeouts).
  *   data      array  Decoded JSON body (empty when not JSON).
  *   error     string Human readable error ('' when ok).
- *   retryable bool   true for timeouts, network errors and 5xx; never for 4xx.
+ *   retryable bool   true for timeouts, network errors, 5xx and 429 (too many requests); never for other 4xx.
+ *   retry_after int  Seconds the platform asks to wait (429), else 0.
  */
 final class Api_Client {
 
@@ -78,7 +79,8 @@ final class Api_Client {
 	/**
 	 * Abandoned cart for WABEK CRM cart recovery: POST /api/v1/growth/carts.
 	 *
-	 * @param array $body cart_id, phone, name, total, currency, items, cart_url, language.
+	 * @param array $body cart_id, phone, name, total, currency, items, cart_url, language;
+	 *                    or cart_id, source and status 'cancelled' (no more reminders for this cart).
 	 * @return array
 	 */
 	public function crm_cart( array $body ) {
@@ -103,6 +105,17 @@ final class Api_Client {
 	 */
 	public function create_order( array $body ) {
 		return $this->request( 'POST', '/api/v1/orders', $body );
+	}
+
+	/**
+	 * The store cancelled or completed an order of the COD confirmation bot, or it was paid: POST /api/v1/orders/{id}.
+	 *
+	 * @param string $order_id WooCommerce order id.
+	 * @param string $action   cancel|mark_paid|complete.
+	 * @return array
+	 */
+	public function update_order( $order_id, $action ) {
+		return $this->request( 'POST', '/api/v1/orders/' . rawurlencode( $order_id ) . '?by=external_id&source=woocommerce', array( 'action' => $action ) );
 	}
 
 	/**
@@ -274,7 +287,12 @@ final class Api_Client {
 		}
 		$error = function_exists( 'mb_substr' ) ? mb_substr( $error, 0, 500 ) : substr( $error, 0, 500 );
 
-		return self::result( false, $code, $data, $error, $code >= 500 );
+		$result = self::result( false, $code, $data, $error, $code >= 500 || 429 === $code );
+		$wait   = wp_remote_retrieve_header( $response, 'retry-after' );
+		if ( $result['retryable'] && is_numeric( $wait ) ) {
+			$result['retry_after'] = min( HOUR_IN_SECONDS, max( 0, (int) $wait ) );
+		}
+		return $result;
 	}
 
 	/**
@@ -289,11 +307,12 @@ final class Api_Client {
 	 */
 	private static function result( $ok, $code, array $data, $error, $retryable ) {
 		return array(
-			'ok'        => $ok,
-			'code'      => $code,
-			'data'      => $data,
-			'error'     => $error,
-			'retryable' => $retryable,
+			'ok'          => $ok,
+			'code'        => $code,
+			'data'        => $data,
+			'error'       => $error,
+			'retryable'   => $retryable,
+			'retry_after' => 0,
 		);
 	}
 

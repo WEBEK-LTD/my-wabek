@@ -24,6 +24,9 @@ export interface MeResponse {
   profile: MyProfile | null
   stats?: { clicks: number; clicks_30d: number; signups: number; paid: number; current_rate_pct: number }
   balances?: Balance[]
+  open_request?: boolean
+  /** All rows; the lists hold the newest 100. */
+  totals?: { referrals: number; commissions: number; payouts: number }
   referrals?: MyReferral[]
   commissions?: Commission[]
   payouts?: Payout[]

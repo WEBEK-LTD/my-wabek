@@ -2,6 +2,8 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireAdmin } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { logAction, getClientIp } from '@/lib/middleware'
+import { platformBrand } from '@/lib/email'
+import { getSupportHours } from '@/lib/support-hours'
 
 const MAX_LENGTH = 50000
 
@@ -16,7 +18,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       console.error('[admin/support/knowledge] load failed:', error.message)
       return res.status(500).json({ error: 'Failed to load knowledge' })
     }
-    return res.status(200).json({ knowledge: typeof data?.value === 'string' ? data.value : '' })
+    return res.status(200).json({
+      knowledge: typeof data?.value === 'string' ? data.value : '',
+      // What the assistant is told anyway (pages/api/support/ai-reply.ts).
+      built_in: { hours: await getSupportHours(), support_email: (await platformBrand()).supportEmail },
+    })
   }
 
   if (req.method === 'POST') {

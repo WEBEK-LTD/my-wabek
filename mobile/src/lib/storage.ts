@@ -53,5 +53,6 @@ export const KEYS = {
   lang: 'wabek_lang',
   lock: 'wabek_lock',
   pushToken: 'wabek_push_token',
+  pushPrefs: 'wabek_push_prefs',
   onboarded: 'wabek_onboarded',
 } as const

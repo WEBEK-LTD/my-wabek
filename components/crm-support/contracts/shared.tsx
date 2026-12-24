@@ -2,7 +2,7 @@
 import { Badge, type Tone } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/crm-support/contracts'
-import { isPlaceholderPhone } from '@/lib/channels/types'
+import { displayPhone as phoneLabel, isHiddenNumber, isPlaceholderPhone } from '@/lib/channels/types'
 
 export type ContractStatus = 'draft' | 'sent' | 'viewed' | 'signed' | 'declined' | 'expired' | 'void'
 
@@ -23,6 +23,9 @@ export interface ContractSummary {
   has_pdf: boolean
   signed_pdf_hash: string | null
   body_hash: string | null
+  /** Chosen for the send while it is a draft. */
+  send_days?: number | null
+  send_message?: string | null
   signature_method: 'draw' | 'type' | null
   created_at: string
   updated_at: string
@@ -51,7 +54,8 @@ export function ContractStatusBadge({ status, size = 'sm' }: { status: ContractS
 }
 
 /** "+966 50 123 4567"-ish display of stored digits. */
-export const displayPhone = (p: string | null | undefined) => (p && !isPlaceholderPhone(p) ? `+${String(p).replace(/[^\d]/g, '')}` : '')
+export const displayPhone = (p: string | null | undefined) =>
+  (isHiddenNumber(p) ? phoneLabel(p)! : p && !isPlaceholderPhone(p) ? `+${String(p).replace(/[^\d]/g, '')}` : '')
 
 /** Latest meaningful time of a contract. */
 export const lastActivity = (c: ContractSummary) => c.signed_at || c.viewed_at || c.sent_at || c.updated_at || c.created_at

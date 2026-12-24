@@ -1,6 +1,7 @@
 // Knowledge-base search sheet for the ticket screen: find an article, insert its text into the reply.
 import React, { useCallback, useRef, useState } from 'react'
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View } from 'react-native'
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native'
+import { Modal } from '@/components/AppModal'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import * as WebBrowser from 'expo-web-browser'
 import { useI18n } from '@/i18n'

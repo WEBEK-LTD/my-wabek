@@ -37,6 +37,10 @@ export interface CallDetail {
     error: string | null
     recording: { url: string; seconds: number | null } | null
     recording_pending: boolean
+    /** Null while the summary and the follow-up are still being made. */
+    processed_at: string | null
+    /** The number a caller with hidden caller ID gave on the phone. */
+    caller_phone?: string | null
   }
   contact: { id: string; name: string | null; phone: string | null } | null
   number: { id: string; label: string | null; phone_number: string; business_name: string | null } | null
@@ -71,6 +75,10 @@ export interface VideoCampaign {
   completed_at: string | null
   template: { id: string; name: string; kind: string; provider: string } | null
   counts: VideoCounts
+  /** What can be done with it now (lib/voice-video/video/sending.ts of the website). */
+  actions?: ('pause' | 'resume' | 'cancel' | 'send_all')[]
+  pause_reason?: string | null
+  send_blocked_since?: string | null
 }
 export interface VideoItem {
   id: string
@@ -88,6 +96,8 @@ export interface VideoItem {
 
 // ── Number health (/api/number-health, /api/messaging-costs) — perm send_quality ──
 export interface HealthNumber {
+  /** lib/number-state.ts of the website */
+  state?: string
   id: string
   name: string | null
   phone_number: string | null

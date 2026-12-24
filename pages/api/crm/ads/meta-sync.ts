@@ -1,10 +1,10 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { rateLimitByKey } from '@/lib/middleware'
-import { dateRange, syncMetaAds } from '@/lib/crm-qw/reports'
+import { accountRange, syncMetaAds } from '@/lib/crm-qw/reports'
 import { actorOf, audit, dbError, loadSettings, openSecret, qwPlan, requireQwAccess, upgradeError } from '@/lib/crm-qw/server'
 
-// POST /api/crm/ads/meta-sync { from, to } → ad names, campaigns and daily spend from the Meta Marketing API
+// POST /api/crm/ads/meta-sync { days | from, to } → ad names, campaigns and daily spend from the Meta Marketing API
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   const user = await requireQwAccess(req, res, 'ads')
@@ -16,7 +16,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const s = await loadSettings(db, user.userId)
     const token = openSecret(user.userId, 'meta_ads_token', s.raw?.meta_ads_token_enc)
     if (!token || !s.meta.ad_account_id) return res.status(400).json({ error: 'Connect your Meta ads account first', code: 'meta_not_connected' })
-    const { from, to } = dateRange(req.body || {})
+    const { from, to } = await accountRange(db, user.userId, req.body || {})
     try {
       const r = await syncMetaAds(db, user.userId, { token, adAccountId: s.meta.ad_account_id, from, to, actorId: actorOf(user).actorId })
       await audit(db, { userId: user.userId, entity: 'cost', action: 'meta_synced', detail: { from, to, ...r }, ...actorOf(user) })

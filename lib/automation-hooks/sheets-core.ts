@@ -100,9 +100,19 @@ export function buildRows(dataset: Dataset, records: Record<string, unknown>[]):
   return out
 }
 
-/** Next run after `from` for a schedule (hourly: +1 h; daily: +24 h). */
-export function nextRunAt(schedule: Schedule, from: Date): Date {
-  return new Date(from.getTime() + (schedule === 'hourly' ? 3600_000 : 24 * 3600_000))
+const HOUR = 3600_000
+
+/**
+ * Next run after a run at `from`: always a full hour, so that a run which starts a few
+ * minutes late does not push the next one past its hour. Daily: the hour of `planned`
+ * (the time this run was meant for) stays, also when the run came late or by hand.
+ */
+export function nextRunAt(schedule: Schedule, from: Date, planned?: string | null): Date {
+  const soon = from.getTime() + 10 * 60_000
+  if (schedule === 'hourly') return new Date((Math.floor(soon / HOUR) + 1) * HOUR)
+  const plan = Date.parse(String(planned || ''))
+  const at = Math.floor((Number.isFinite(plan) ? plan : from.getTime()) / HOUR) * HOUR
+  return new Date(at + Math.max(0, Math.floor((soon - at) / (24 * HOUR)) + 1) * 24 * HOUR)
 }
 
 /** A job is due when active and next_run_at is unset or not in the future. */

@@ -24,6 +24,8 @@ const schema = z.object({
     ramadan_scope: z.enum(['muslim_countries', 'all']).optional(),
     default_tz: z.string().max(64).optional(),
   }).optional(),
+  /** Goes with monthly_budget null: the person wants no budget. Without it a saved budget is never cleared. */
+  no_budget: z.boolean().optional(),
   monthly_budget: z.number().min(0).max(10_000_000).nullable().optional(),
   budget_currency: z.string().regex(/^[A-Z]{3}$/).optional(),
   budget_block: z.boolean().optional(),
@@ -51,6 +53,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if ((b.monthly_budget !== undefined || b.budget_block !== undefined || b.budget_alert_pct !== undefined) && !f.allow_messaging_cost) return deny('allow_messaging_cost')
   if ((b.alert_email !== undefined || b.alert_push !== undefined || b.alert_in_app !== undefined || b.limit_alert_pct !== undefined || b.web_score_alert !== undefined) && !f.allow_number_health) return deny('allow_number_health')
   try {
+    if (b.monthly_budget !== undefined && !b.monthly_budget && !b.no_budget && (await loadSettings(user.userId)).monthly_budget !== null) {
+      return res.status(400).json({ error: 'Send no_budget: true to remove the monthly budget', code: 'budget_clear' })
+    }
     const settings = await saveSettings(user.userId, b as never)
     forgetBudget(user.userId)
     return res.status(200).json({ settings, access })

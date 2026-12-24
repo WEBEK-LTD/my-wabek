@@ -59,7 +59,8 @@ test('candidates: international numbers kept, 00 prefix dropped', () => {
 })
 test('candidates: errors', () => {
   const cs = I.toCandidates([{ Phone: '' }, { Phone: '12' }, { Phone: '+966501234567', Mail: 'not-an-email' }], mapping)
-  assert.deepEqual(cs.map(c => c.error), ['missing_phone', 'invalid_phone', 'invalid_email'])
+  assert.deepEqual(cs.map(c => c.error), ['missing_phone', 'invalid_phone', undefined])
+  assert.deepEqual([cs[2].phone, cs[2].email, cs[2].badEmail], ['966501234567', '', true]) // saved, without the address
 })
 test('candidates: capped at MAX_IMPORT_ROWS', () => {
   const rows = Array.from({ length: I.MAX_IMPORT_ROWS + 5 }, (_, i) => ({ Phone: `+9665${String(10000000 + i)}` }))
@@ -82,11 +83,14 @@ test('classify: new / update / email_match / duplicate_in_file / invalid', () =>
     { Phone: '+966502222222', First: 'New' },               // new
     { Phone: '+966502222222', First: 'Dup' },               // duplicate_in_file
     { Phone: 'abc' },                                       // invalid
+    { Phone: '+966503333333', First: 'Mona' },              // hidden (a customer the person may not see)
+    { Phone: '+966504444444', Mail: 'mona@example.com' },   // hidden (their email)
   ], mapping)
-  const list = I.classify(cs, existing)
-  assert.deepEqual(list.map(c => c.verdict), ['update', 'email_match', 'new', 'duplicate_in_file', 'invalid'])
+  const list = I.classify(cs, [...existing, { id: 'c3', phone: '966503333333', name: 'Mona', email: 'mona@example.com', tags: [], variables: {}, hidden: true }])
+  assert.deepEqual(list.map(c => c.verdict), ['update', 'email_match', 'new', 'duplicate_in_file', 'invalid', 'hidden', 'hidden'])
+  assert.equal(list[5].existingName || list[6].existingName, undefined)
   assert.equal(list[0].existingId, 'c1')
-  assert.deepEqual(I.summarize(list), { new: 1, update: 1, email_match: 1, duplicate_in_file: 1, invalid: 1 })
+  assert.deepEqual(I.summarize(list), { new: 1, update: 1, email_match: 1, duplicate_in_file: 1, invalid: 1, hidden: 2 })
 })
 
 // ── mergePatch ───────────────────────────────────────────────────────────

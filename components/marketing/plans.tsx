@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import axios from 'axios'
-import { CheckIcon, CreditCardIcon, ExclamationTriangleIcon, MinusIcon } from '@heroicons/react/24/outline'
+import { CheckIcon, CreditCardIcon, DevicePhoneMobileIcon, ExclamationTriangleIcon, MinusIcon } from '@heroicons/react/24/outline'
 import { Button, EmptyState, Skeleton, Table, THead, TBody, TR, TH, TD } from '@/components/ui'
 import { cn } from '@/components/ui/utils'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/plans'
 import { localizePlan } from '@/lib/plan-text'
+import { APP_STORE_URL, PLAY_STORE_URL } from '@/lib/app-stores'
+import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 
 /**
  * A row of the public `plans` table as returned by GET /api/plans.
@@ -43,7 +45,7 @@ export function fallbackPlans(t: PlanT): PublicPlan[] {
     { id: 'free', name: t('fb_free_name'), price_monthly: 0, price_yearly: 0, is_popular: false, sort_order: 0, features: f('free'), cta_text: t('fb_cta_free') },
     { id: 'starter', name: t('fb_starter_name'), price_monthly: 29, price_yearly: 23 * 12, is_popular: true, sort_order: 1, features: f('starter'), badge: t('mk_most_popular') },
     { id: 'pro', name: t('fb_pro_name'), price_monthly: 79, price_yearly: 63 * 12, is_popular: false, sort_order: 2, features: f('pro') },
-    { id: 'business', name: t('fb_business_name'), price_monthly: 199, price_yearly: 159 * 12, is_popular: false, sort_order: 3, features: f('business'), cta_text: t('fb_cta_sales'), cta_href: '/support#contact' },
+    { id: 'business', name: t('fb_business_name'), price_monthly: 199, price_yearly: 159 * 12, is_popular: false, sort_order: 3, features: f('business') },
   ]
 }
 
@@ -102,7 +104,11 @@ export function maxYearlySaving(plans: PublicPlan[]): number {
 /** Which plan to emphasise: the one flagged popular, else none. */
 const isFeatured = (p: PublicPlan) => !!p.is_popular
 
-/** Free-trial length of a plan when the plan row publishes one (plans.trial_days), else 0. */
+/**
+ * Free-trial length of a plan when the plan row publishes one (plans.trial_days), else 0.
+ * Not shown on the public cards: paid plans are not bought on the website (support,
+ * the mobile app stores or Wix), so a website trial line would be misleading.
+ */
 export const trialDays = (p: PublicPlan) => Math.max(0, Math.floor(num(p.trial_days)))
 
 /** Limits at or above this are placeholders for "no limit" (e.g. 1,000,000 contacts). */
@@ -138,21 +144,27 @@ export interface PlanCardsProps {
   /** Show up to N features per card (default: all). */
   maxFeatures?: number
   /** Strings that differ between pages. */
-  labels?: { cta?: string; ctaFree?: string }
-  /** Pricing-page notes: "Free forever" / trial / billing line, and "No credit card required" under the Free plan. */
+  labels?: { cta?: string; ctaFree?: string; talk?: string }
+  /** Pricing-page notes: "Free forever" / billing line, and "No credit card required" under the Free plan. */
   notes?: boolean
   /** Extra block rendered under each card's feature list (e.g. pricing-page CRM highlights). */
   extra?: (plan: PublicPlan, index: number, featured: boolean) => React.ReactNode
   className?: string
 }
 
-/** PlanCards — real plans as cards, with loading, empty and error states. */
+/**
+ * PlanCards — real plans as cards, with loading, empty and error states.
+ * Plans are not paid for on the website (web checkout is off): every card's main
+ * button opens a free account, and paid plans add "Talk to us" (support), which
+ * is how a plan is upgraded besides the mobile app and Wix. See UpgradeNote.
+ */
 export function PlanCards({ plans, loading, error, onRetry, cycle = 'monthly', maxFeatures, labels, notes, extra, className }: PlanCardsProps) {
   const { t } = useT(messages)
   const isFreeCard = (p: PublicPlan) => num(p.price_monthly) === 0 && (cycle !== 'yearly' || num(p.price_yearly) === 0)
-  // The Free card has a "No credit card required" line under its button; the
-  // other cards reserve the same space so the buttons line up side by side.
-  const freeNote = !!notes && plans.some(isFreeCard)
+  // Paid cards have a second "Talk to us" button; the Free card puts its
+  // "No credit card required" line (pricing page) in the same-height slot so the
+  // main buttons line up side by side.
+  const hasPaid = plans.some(p => !isFreeCard(p))
   if (loading) {
     return (
       <div className={cn('grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(260px,1fr))]', className)} aria-busy="true">
@@ -202,15 +214,15 @@ export function PlanCards({ plans, loading, error, onRetry, cycle = 'monthly', m
         const price = useYearly ? yearly : monthly
         const features = Array.isArray(p.features) ? p.features : []
         const shown = maxFeatures ? features.slice(0, maxFeatures) : features
-        const trial = free ? 0 : trialDays(p)
-        const cta = p.cta_text || (free ? labels?.ctaFree || t('plan_start_free') : trial ? t('plan_start_trial') : labels?.cta || t('plan_choose', { name: p.name }))
+        const cta = p.cta_text || (free ? labels?.ctaFree || t('plan_start_free') : labels?.cta || t('pub_start_free'))
         const ctaHref = p.cta_href || '/auth/register'
-        // Self-serve paid plans get the billing line; a "contact sales" card does not.
+        // Paid plans start on a free account and are upgraded through our team (or the app);
+        // a card whose own button already goes to support does not repeat it.
         const selfServe = !p.cta_href || p.cta_href === '/auth/register'
+        const talk = !free && selfServe
         const note = free ? t('free_forever')
           : useYearly ? t('billed_yearly', { total: formatPrice(yearly) })
           : !selfServe ? ''
-          : trial ? t('trial', { n: trial })
           : t('billed_monthly')
         const badge = p.badge || (featured ? t('mk_most_popular') : '')
         return (
@@ -263,9 +275,21 @@ export function PlanCards({ plans, loading, error, onRetry, cycle = 'monthly', m
               >
                 {cta}
               </Button>
-              {freeNote && (free
-                ? <p className={cn('text-center text-xs', featured ? 'text-deep-muted' : 'text-muted')}>{t('no_card')}</p>
-                : <p aria-hidden="true" className="invisible hidden text-xs sm:block">&nbsp;</p>)}
+              {talk ? (
+                <Button
+                  href="/support#contact"
+                  variant={featured ? 'on-deep-ghost' : 'ghost'}
+                  size="md"
+                  fullWidth
+                  className="rounded-[14px]"
+                >
+                  {labels?.talk || t('plan_talk')}
+                </Button>
+              ) : free && notes ? (
+                <p className={cn('flex min-h-[2.75rem] items-center justify-center text-center text-xs', featured ? 'text-deep-muted' : 'text-muted')}>{t('no_card')}</p>
+              ) : hasPaid ? (
+                <span aria-hidden="true" className="hidden h-11 sm:block" />
+              ) : null}
             </div>
           </article>
         )
@@ -367,6 +391,36 @@ export function PlanComparison({ plans, caption }: { plans: PublicPlan[]; captio
         </TBody>
       </Table>
     </div>
+  )
+}
+
+/**
+ * "Upgrade by contacting our team or in the WABEK app (iOS / Android)." — shown
+ * near the plan cards (pricing page, home pricing section). Paid plans are not
+ * bought on the website: support activates them, or the customer subscribes in the
+ * iOS / Android app (store billing). On white-label domains the WABEK-branded apps
+ * are not mentioned.
+ */
+export function UpgradeNote({ className, icon = true }: { className?: string; icon?: boolean }) {
+  const { t } = useT(messages)
+  const { brandName } = useWhiteLabel()
+  const link = 'font-semibold text-link underline-offset-2 hover:text-link-hover hover:underline'
+  const slots: Record<string, React.ReactNode> = {
+    contact: <Link href="/support#contact" className={link}>{t('upgrade_contact')}</Link>,
+    ios: <a href={APP_STORE_URL} target="_blank" rel="noopener noreferrer" className={link}>{t('upgrade_ios')}</a>,
+    android: <a href={PLAY_STORE_URL} target="_blank" rel="noopener noreferrer" className={link}>{t('upgrade_android')}</a>,
+  }
+  const parts = t(brandName ? 'upgrade_note_wl' : 'upgrade_note').split(/(\{\w+\})/)
+  return (
+    <span className={cn('inline-flex items-start gap-2', className)}>
+      {icon && <DevicePhoneMobileIcon className="mt-px h-5 w-5 shrink-0 text-brand-ink" aria-hidden="true" />}
+      <span>
+        {parts.map((part, i) => {
+          const m = /^\{(\w+)\}$/.exec(part)
+          return m && slots[m[1]] ? <React.Fragment key={i}>{slots[m[1]]}</React.Fragment> : <React.Fragment key={i}>{part}</React.Fragment>
+        })}
+      </span>
+    </span>
   )
 }
 

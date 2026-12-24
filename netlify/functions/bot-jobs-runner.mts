@@ -13,6 +13,7 @@ function cronSecret(): string | null {
 // Runs every minute:
 //  - scheduled bot steps (automation / chatbot "delay" nodes, AI replies that
 //    did not fit in the webhook's time budget) — /api/automation/run-jobs;
+//  - files of channel messages that did not arrive with their webhook — /api/channels/files;
 //  - every 30 minutes, a cheap health check of Cloud API numbers (expired /
 //    revoked access tokens) — /api/whatsapp/instances/health-check.
 // Auth: `x-cron-secret` header only (never a query string).
@@ -25,23 +26,21 @@ export default async () => {
   }
   const headers = { 'x-cron-secret': secret }
 
-  try {
-    const r = await fetch(`${baseUrl}/api/automation/run-jobs`, { method: 'POST', headers })
-    const data = await r.json().catch(() => ({}))
-    console.log('Bot jobs:', r.status, JSON.stringify(data))
-  } catch (e: unknown) {
-    console.error('Bot jobs error:', (e as Error).message)
-  }
-
-  if (new Date().getUTCMinutes() % 30 === 7) {
+  const run = async (name: string, path: string) => {
     try {
-      const r = await fetch(`${baseUrl}/api/whatsapp/instances/health-check`, { method: 'POST', headers })
+      const r = await fetch(`${baseUrl}${path}`, { method: 'POST', headers })
       const data = await r.json().catch(() => ({}))
-      console.log('Cloud number health check:', r.status, JSON.stringify(data))
+      console.log(`${name}:`, r.status, JSON.stringify(data))
     } catch (e: unknown) {
-      console.error('Cloud number health check error:', (e as Error).message)
+      console.error(`${name} error:`, (e as Error).message)
     }
   }
+  // Side by side: a scheduled function ends after 30 s and the bot jobs alone may take 22.
+  await Promise.all([
+    run('Bot jobs', '/api/automation/run-jobs'),
+    run('Channel files', '/api/channels/files'),
+    ...(new Date().getUTCMinutes() % 30 === 7 ? [run('Cloud number health check', '/api/whatsapp/instances/health-check')] : []),
+  ])
 }
 
 export const config: Config = {

@@ -2,10 +2,10 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { logAction } from '@/lib/middleware'
 import { connectorAuth, sendError, str } from '@/lib/integrations/api'
-import { getConnection, integrationGate, logEvent, publicConnection } from '@/lib/integrations/server'
+import { categoryAllowed, getConnection, integrationGate, logEvent, planError, publicConnection } from '@/lib/integrations/server'
 import { appBaseUrl } from '@/lib/integrations/engine'
 import { NOTIFY_DEFS, MSG_LANGS } from '@/lib/integrations/messages'
-import { ADVANCED_SETTINGS } from '@/lib/integrations/registry'
+import { ADVANCED_SETTINGS, CATEGORY_FEATURE } from '@/lib/integrations/registry'
 
 // GET    /api/integrations/connections/:id — detail, counters, recent activity, webhook URL
 // PATCH  /api/integrations/connections/:id — settings (notifications, templates, sync options)
@@ -48,9 +48,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     if (req.method === 'DELETE') {
-      await db.from('integration_connections').update({
+      const { error: failed } = await db.from('integration_connections').update({
         status: 'disconnected', credentials: {}, external_account_id: null, updated_at: new Date().toISOString(),
       }).eq('id', row.id)
+      if (failed) throw failed
       await logEvent(db, { userId: ownerId, connectionId: row.id, direction: 'sync', event: 'disconnected' })
       await logAction({ userId: user.actualUserId || ownerId, action: 'integration_disconnected', resource: 'integration_connections', resourceId: row.id, details: { provider: row.provider } })
       return res.status(200).json({ ok: true })
@@ -101,9 +102,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
       next.advanced = adv
     }
+    // Connected for the contact import: "Turn on sync" makes it a full connection.
+    const syncOn = b.import_only === false && row.import_only
+    if (syncOn && !categoryAllowed(await integrationGate(ownerId, db), row.category)) return res.status(403).json(planError(CATEGORY_FEATURE[row.category]))
     const displayName = str(b.display_name, 120)
     const { data: updated, error } = await db.from('integration_connections').update({
-      settings: next, ...(displayName ? { display_name: displayName } : {}), updated_at: new Date().toISOString(),
+      settings: next, ...(syncOn ? { import_only: false } : {}), ...(displayName ? { display_name: displayName } : {}), updated_at: new Date().toISOString(),
     }).eq('id', row.id).select('*').single()
     if (error) throw error
     return res.status(200).json({ connection: publicConnection(updated) })

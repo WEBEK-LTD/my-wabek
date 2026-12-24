@@ -79,6 +79,14 @@ export default function AdminWhatsAppPage() {
     } finally { setCreating(false) }
   }
 
+  // The number made for this code is removed again, so that every try does not leave one behind.
+  const cancelQr = async () => {
+    const id = qrData?.instanceId
+    setQrData(null)
+    if (id) await axios.post('/api/whatsapp/wa-web', { action: 'abandon', instanceId: id }).catch(() => {})
+    load()
+  }
+
   const refreshQR = async () => {
     if (!qrData?.instanceId) return
     setRefreshing(true)
@@ -129,7 +137,7 @@ export default function AdminWhatsAppPage() {
             <div aria-hidden="true" className="pointer-events-none absolute -bottom-20 -start-10 h-56 w-56 rounded-full bg-brand-gradient opacity-20 blur-3xl" />
             <div className="relative flex flex-wrap items-center gap-5">
               <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/10"><ShieldCheckIcon className="h-7 w-7 text-brand-green" aria-hidden="true" /></span>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-[11rem] flex-1">
                 <p className="text-sm text-deep-muted">{t('otpSendingStatus')}</p>
                 <p className="mt-1 text-xl font-semibold text-white">
                   {loading ? '…' : connected.length ? tn('numbersConnected', connected.length, { n: connected.length }) : t('noNumberConnected')}
@@ -160,7 +168,7 @@ export default function AdminWhatsAppPage() {
                 {polling && <Badge tone="brand" dot pulse>{t('waitingScan')}</Badge>}
                 <div className="flex flex-wrap justify-center gap-2">
                   <Button variant="secondary" size="sm" icon={ArrowPathIcon} loading={refreshing} onClick={refreshQR}>{t('refreshQr')}</Button>
-                  <Button variant="ghost" size="sm" onClick={() => setQrData(null)}>{t('cancel')}</Button>
+                  <Button variant="ghost" size="sm" onClick={cancelQr}>{t('cancel')}</Button>
                 </div>
               </div>
             </Card>
@@ -178,7 +186,7 @@ export default function AdminWhatsAppPage() {
                 ) : (
                   <ul className="space-y-2.5">
                     {instances.map(inst => {
-                      const isOtp = otpInstanceId ? otpInstanceId === inst.id : inst.id === connected[0]?.id
+                      const isOtp = otpInstanceId === inst.id
                       return (
                         <li key={inst.id} className={cn('flex flex-wrap items-center gap-3 rounded-xl border p-3.5 transition-colors',
                           inst.status === 'connected' ? 'border-brand-teal/30 bg-chip/30' : 'border-line')}>
@@ -187,7 +195,7 @@ export default function AdminWhatsAppPage() {
                           </span>
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <p className="truncate font-medium text-ink">{inst.display_name || 'WhatsApp Web'}</p>
+                              <p className="truncate font-medium text-ink" dir="auto">{inst.display_name || 'WhatsApp Web'}</p>
                               {isOtp && inst.status === 'connected' && <Badge tone="violet" size="sm" icon={KeyIcon}>{t('otpSender')}</Badge>}
                             </div>
                             <p className="text-xs text-muted"><span dir="ltr">{inst.phone_number || '—'}</span> · {inst.instance_type === 'wa_web' ? 'WhatsApp Web' : 'Cloud API'}</p>
@@ -217,7 +225,6 @@ export default function AdminWhatsAppPage() {
               t('menuLinkedDevicesLink'),
               t('scanCodeWaitConfirmation'),
               t('pickNumberAsOtp'),
-              t('enableRequireOtpRegistration'),
             ]} />
           </Card>
           <Notice tone="info" icon={ShieldCheckIcon} title={t('cloudApiCodesUse')}>

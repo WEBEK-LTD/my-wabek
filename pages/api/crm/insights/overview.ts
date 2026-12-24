@@ -5,6 +5,7 @@ import { loadInsightSettings } from '@/lib/insights/settings'
 import { photosThisMonth } from '@/lib/insights/photo'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { memberCan } from '@/lib/auth'
+import { applyAccess, recordAccess } from '@/lib/governance/scope'
 
 /**
  * GET /api/crm/insights/overview → {
@@ -20,10 +21,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const [run, settings, used] = await Promise.all([latestRun(ctx.ownerId), loadInsightSettings(ctx.ownerId), photosThisMonth(ctx.db, ctx.ownerId)])
     // #95: the no-show risk lib/appointments already stores per appointment.
     let noShow: unknown[] = []
-    const { data: appts, error: apErr } = await ctx.db.from('appointments')
+    const { data: appts, error: apErr } = await applyAccess(ctx.db.from('appointments')
       .select('id, customer_name, customer_phone, contact_id, starts_at, status, risk_score, deposit_status, customer_confirmed_at, service:appointment_services(name)')
       .eq('user_id', ctx.ownerId).in('status', ['pending', 'confirmed']).gte('starts_at', new Date().toISOString())
-      .lte('starts_at', new Date(Date.now() + 14 * 86_400_000).toISOString())
+      .lte('starts_at', new Date(Date.now() + 14 * 86_400_000).toISOString()), await recordAccess(ctx.user), 'appointment')
       .order('risk_score', { ascending: false }).order('starts_at', { ascending: true }).limit(8)
     if (apErr && !isMissingDbObject(apErr)) throw apErr
     noShow = appts || []

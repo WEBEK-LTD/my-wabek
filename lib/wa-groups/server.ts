@@ -2,15 +2,17 @@
 // account owner (user_id). Only WhatsApp Web (QR / Baileys) numbers: the Cloud
 // API has no groups for ordinary accounts (see the docs).
 import { supabaseAdmin } from '@/lib/supabase'
+import { isAccountSuspended } from '@/lib/account-state'
 import { callWAServer, isValidInstanceId } from '@/lib/wa-web'
 import { assertSafeMediaUrl } from '@/lib/media-storage'
 import { getAllowedInstances } from '@/lib/inbox-access'
 import { checkPlanLimit, contactLimitError } from '@/lib/middleware'
 import { isMissingDbObject } from '@/lib/db-compat'
-import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
+import { newContacts } from '@/lib/outgoing-webhooks'
 import { recordContactSource } from '@/lib/crm/source'
 import { hasChFeature } from '@/lib/channels/plan'
 import { groupErrorCode } from '@/lib/message-logs/reasons'
+import { newContactFields, rowInAccess, type RecordAccess } from '@/lib/governance/scope'
 import {
   cleanServerGroups, cleanChannelMeta, consentRecord, dailyCap, groupTag, isGroupJid, memberPhone, paceDelayMs, planExport,
   preview, remainingToday, utcDayStart, type ChannelMeta, type Member, type SendInput,
@@ -143,6 +145,7 @@ export async function sendToGroup(db: DB, p: { group: GroupRow; input: SendInput
 
 async function sendToGroupRaw(db: DB, p: { group: GroupRow; input: SendInput; sentBy: string | null; sendId?: string | null }): Promise<SendOutcome> {
   const { group, input } = p
+  if (await isAccountSuspended(group.user_id)) return { ok: false, error: 'account_suspended' }
   if (group.left_at) return { ok: false, error: 'not_in_group' }
   if (group.announce && !group.is_admin) return { ok: false, error: 'admins_only' }
   if (remainingToday(dailyCap(), await usedToday(db, group.instance_id)) <= 0) return { ok: false, error: 'daily_cap' }
@@ -184,8 +187,8 @@ interface SendJob {
 /**
  * Works through one send job until `deadline`: one group at a time, 8–15 s
  * apart, never over the number's daily cap (the rest waits for the next UTC
- * day). Each step is claimed with a compare-and-set on next_index so two
- * runner invocations never send the same group twice.
+ * day). Each step is claimed in the database (wa_group_send_claim): no group
+ * gets it twice, and a number works on one send at a time.
  */
 export async function advanceSendJob(db: DB, jobId: string, deadline: number): Promise<{ sent: number; failed: number; done: boolean }> {
   const out = { sent: 0, failed: 0, done: false }
@@ -202,13 +205,11 @@ export async function advanceSendJob(db: DB, jobId: string, deadline: number): P
       userId: job.user_id, groupId, instanceId: job.instance_id, sentBy: job.created_by, sendId: job.id, error, detail: detail || null,
       input: { text: job.text, media_url: job.media_url, media_type: job.media_type, media_mime_type: job.media_mime_type, media_filename: job.media_filename },
     })))
-    if (!(await hasChFeature(job.user_id, 'allow_wa_groups'))) { await finish('failed', 'plan_feature'); await unsent(job.next_index, 'plan_feature'); return out }
-    // Claim this step (another runner holding it moves next_at forward).
-    const claimUntil = new Date(Date.now() + 120_000).toISOString()
-    const { data: claimed } = await db.from('wa_group_sends')
-      .update({ status: 'sending', next_at: claimUntil, updated_at: new Date().toISOString() })
-      .eq('id', job.id).eq('next_index', job.next_index).lte('next_at', new Date().toISOString()).select('id')
-    if (!claimed?.length) return out
+    const stop = await isAccountSuspended(job.user_id) ? 'account_suspended' : await hasChFeature(job.user_id, 'allow_wa_groups') ? null : 'plan_feature'
+    if (stop) { await finish('failed', stop); await unsent(job.next_index, stop); return out }
+    const { data: claimed, error: claimErr } = await db.rpc('wa_group_send_claim', { p_job: job.id, p_index: job.next_index })
+    if (claimErr) throw claimErr
+    if (!claimed) return out
     const used = await usedToday(db, job.instance_id)
     if (remainingToday(dailyCap(), used) <= 0) {
       const tomorrow = new Date(new Date(utcDayStart()).getTime() + 86_400_000 + 5 * 60_000).toISOString()
@@ -224,7 +225,7 @@ export async function advanceSendJob(db: DB, jobId: string, deadline: number): P
     // A lost session stops the whole job (every next group would fail the same way).
     const fatal = !r.ok && (r.error === 'not_connected' || r.error === 'session_missing' || r.error === 'daily_cap')
     if (!r.ok && r.error === 'daily_cap') {
-      await db.from('wa_group_sends').update({ next_at: new Date(Date.now() + 3600_000).toISOString(), updated_at: new Date().toISOString() }).eq('id', job.id)
+      await db.from('wa_group_sends').update({ next_at: new Date(Date.now() + 3600_000).toISOString(), error: 'daily_cap', updated_at: new Date().toISOString() }).eq('id', job.id)
       return out
     }
     if (fatal) {
@@ -234,16 +235,13 @@ export async function advanceSendJob(db: DB, jobId: string, deadline: number): P
       out.failed++
       return out
     }
-    const results = [...(Array.isArray(job.results) ? job.results : []), { group_id: groupId, ok: r.ok, ...(r.ok ? {} : { error: r.error }), at: new Date().toISOString() }].slice(-200)
-    const nextIndex = job.next_index + 1
     const delay = paceDelayMs()
-    const last = nextIndex >= job.group_ids.length
-    await db.from('wa_group_sends').update({
-      results, next_index: nextIndex,
-      sent_count: job.sent_count + (r.ok ? 1 : 0), failed_count: job.failed_count + (r.ok ? 0 : 1),
-      next_at: new Date(Date.now() + (last ? 0 : delay)).toISOString(), updated_at: new Date().toISOString(),
-      ...(last ? { status: job.failed_count + (r.ok ? 0 : 1) === job.group_ids.length ? 'failed' : 'done', finished_at: new Date().toISOString() } : {}),
-    }).eq('id', job.id)
+    const last = job.next_index + 1 >= job.group_ids.length
+    const { error: stepErr } = await db.rpc('wa_group_send_step', {
+      p_job: job.id, p_index: job.next_index, p_group: groupId, p_ok: r.ok, p_error: r.ok ? null : r.error,
+      p_next_at: new Date(Date.now() + (last ? 0 : delay)).toISOString(),
+    })
+    if (stepErr) throw stepErr
     if (r.ok) out.sent++; else out.failed++
     if (last) { out.done = true; return out }
     if (Date.now() + delay + 3000 > deadline) return out
@@ -256,16 +254,15 @@ export async function advanceSendJob(db: DB, jobId: string, deadline: number): P
 export async function runGroupSendJobs(budgetMs = 22_000): Promise<{ jobs: number; sent: number; failed: number }> {
   const db = supabaseAdmin()
   const deadline = Date.now() + budgetMs
-  const { data, error } = await db.from('wa_group_sends').select('id').in('status', ['queued', 'sending'])
-    .lte('next_at', new Date().toISOString()).order('next_at', { ascending: true }).limit(10)
+  const { data, error } = await db.rpc('wa_group_sends_due', { p_limit: 10 })
   if (error) {
     if (isMissingDbObject(error)) return { jobs: 0, sent: 0, failed: 0 }
     throw error
   }
   const totals = { jobs: 0, sent: 0, failed: 0 }
   // Jobs of different numbers run side by side; each one paces itself.
-  await Promise.all((data || []).map(async j => {
-    const r = await advanceSendJob(db, j.id as string, deadline).catch(e => { console.error('[wa-groups] job error:', (e as Error)?.message); return { sent: 0, failed: 0, done: false } })
+  await Promise.all(((data || []) as string[]).map(async id => {
+    const r = await advanceSendJob(db, id, deadline).catch(e => { console.error('[wa-groups] job error:', (e as Error)?.message); return { sent: 0, failed: 0, done: false } })
     totals.jobs++; totals.sent += r.sent; totals.failed += r.failed
   }))
   return totals
@@ -284,12 +281,13 @@ export async function fetchMembers(instanceId: string, jid: string): Promise<Mem
   }))
 }
 
-export async function existingPhones(db: DB, ownerId: string, phones: string[]): Promise<Map<string, { id: string; tags: string[]; variables: Record<string, unknown> }>> {
-  const out = new Map<string, { id: string; tags: string[]; variables: Record<string, unknown> }>()
+/** hidden: a customer the person may not see. */
+export async function existingPhones(db: DB, access: RecordAccess, phones: string[]): Promise<Map<string, { id: string; tags: string[]; variables: Record<string, unknown>; hidden: boolean }>> {
+  const out = new Map<string, { id: string; tags: string[]; variables: Record<string, unknown>; hidden: boolean }>()
   for (let i = 0; i < phones.length; i += 300) {
-    const { data, error } = await db.from('contacts').select('id, phone, tags, variables').eq('user_id', ownerId).in('phone', phones.slice(i, i + 300))
+    const { data, error } = await db.from('contacts').select('id, phone, tags, variables, owner_id, branch_id').eq('user_id', access.ownerId).in('phone', phones.slice(i, i + 300))
     if (error) throw error
-    for (const c of data || []) out.set(c.phone as string, { id: c.id as string, tags: (c.tags as string[]) || [], variables: (c.variables as Record<string, unknown>) || {} })
+    for (const c of data || []) out.set(c.phone as string, { id: c.id as string, tags: (c.tags as string[]) || [], variables: (c.variables as Record<string, unknown>) || {}, hidden: !rowInAccess(access, 'contact', c) })
   }
   return out
 }
@@ -300,12 +298,15 @@ export type ExportResult =
 
 /** Members → contacts. The caller has checked that the agent confirmed consent. */
 export async function exportMembers(db: DB, p: {
-  ownerId: string; actorId: string; group: GroupRow; ownPhone: string | null; tagExisting: boolean; only: string[] | null; note: string | null
+  ownerId: string; actorId: string; access: RecordAccess; group: GroupRow; ownPhone: string | null; tagExisting: boolean; only: string[] | null; note: string | null
 }): Promise<ExportResult> {
   const members = await fetchMembers(p.group.instance_id, p.group.jid)
   const phones = members.map(memberPhone).filter((x): x is string => !!x)
-  const existing = await existingPhones(db, p.ownerId, Array.from(new Set(phones)))
+  const existing = await existingPhones(db, p.access, Array.from(new Set(phones)))
   const plan = planExport(members, new Set(existing.keys()), { tagExisting: p.tagExisting, ownPhone: p.ownPhone, only: p.only })
+  // Customers of others are left as they are.
+  const toTag = plan.tag.filter(phone => !existing.get(phone)!.hidden)
+  const skipped = plan.skipped + plan.tag.length - toTag.length
   const lim = await checkPlanLimit(p.ownerId, 'contacts')
   if (plan.create.length && (!lim.allowed || (lim.limit > 0 && lim.current + plan.create.length > lim.limit))) {
     return { ok: false, status: 403, body: { ...contactLimitError(lim.limit), would_add: plan.create.length } }
@@ -313,33 +314,36 @@ export async function exportMembers(db: DB, p: {
   const tag = groupTag(p.group.subject)
   const at = new Date().toISOString()
   const consent = consentRecord({ groupSubject: p.group.subject, groupJid: p.group.jid, by: p.actorId, at, note: p.note })
-  const createdIds: string[] = []
+  // Who confirmed the consent is on record before the first contact is made from it.
+  const { data: log, error: logErr } = await db.from('wa_group_exports').insert({
+    user_id: p.ownerId, group_id: p.group.id, group_subject: p.group.subject, exported_by: p.actorId, consent_note: p.note, consent_at: at, tag,
+  }).select('id').single()
+  if (logErr) throw logErr
+  const created: { id: string; phone: string }[] = []
   for (let i = 0; i < plan.create.length; i += 500) {
-    const rows = plan.create.slice(i, i + 500).map(phone => ({ user_id: p.ownerId, phone, name: null, tags: [tag], variables: consent }))
+    const rows = plan.create.slice(i, i + 500).map(phone => ({ user_id: p.ownerId, phone, name: null, tags: [tag], variables: consent, ...newContactFields(p.access) }))
     const { data, error } = await db.from('contacts').upsert(rows, { onConflict: 'user_id,phone', ignoreDuplicates: true }).select('id, phone')
     if (error) throw error
-    for (const c of data || []) createdIds.push(c.id as string)
+    created.push(...((data || []) as { id: string; phone: string }[]))
   }
   let tagged = 0
-  for (let i = 0; i < plan.tag.length; i += 20) {
-    await Promise.all(plan.tag.slice(i, i + 20).map(async phone => {
+  for (let i = 0; i < toTag.length; i += 20) {
+    await Promise.all(toTag.slice(i, i + 20).map(async phone => {
       const c = existing.get(phone)!
       const tags = Array.from(new Set([...(c.tags || []), tag])).slice(0, 100)
       const { error } = await db.from('contacts').update({ tags, variables: { ...(c.variables || {}), ...consent }, updated_at: at }).eq('id', c.id).eq('user_id', p.ownerId)
       if (!error) tagged++
     }))
   }
+  const createdIds = created.map(c => c.id)
+  const { error: countErr } = await db.from('wa_group_exports')
+    .update({ created_count: createdIds.length, tagged_count: tagged, skipped_count: skipped + (plan.create.length - createdIds.length) }).eq('id', log.id)
+  if (countErr) console.error('[wa-groups] export log:', countErr.message)
   if (createdIds.length) {
     await recordContactSource(db, p.ownerId, createdIds, 'whatsapp', { wa_group: p.group.jid, consent: true })
-    for (const id of createdIds.slice(0, 500)) {
-      await emitWebhookEvent(p.ownerId, 'contact_created', { contact_id: id, source: 'wa_group', group: p.group.subject || p.group.jid, instance_id: p.group.instance_id })
-    }
+    await newContacts(p.ownerId, created.map(c => ({ ...c, tags: [tag] })), 'wa_group', { group: p.group.subject || p.group.jid, instance_id: p.group.instance_id })
   }
-  await db.from('wa_group_exports').insert({
-    user_id: p.ownerId, group_id: p.group.id, group_subject: p.group.subject, exported_by: p.actorId, consent_note: p.note, consent_at: at,
-    tag, created_count: createdIds.length, tagged_count: tagged, skipped_count: plan.skipped + (plan.create.length - createdIds.length),
-  })
-  return { ok: true, created: createdIds.length, tagged, skipped: plan.skipped + (plan.create.length - createdIds.length), tag }
+  return { ok: true, created: createdIds.length, tagged, skipped: skipped + (plan.create.length - createdIds.length), tag }
 }
 
 // ── WhatsApp Channels (newsletters) ─────────────────────────────────────────────

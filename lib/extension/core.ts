@@ -62,9 +62,13 @@ export function deviceLabel(ua: string): string {
   return os ? `${browser} · ${os}` : browser
 }
 
-/** Digits of a chat's number ("+966 50 123 4567" → "966501234567"); null when it is not a phone. */
+/**
+ * Digits of a chat's number ("+966 50 123 4567" → "966501234567"); null when it is
+ * not a phone. "00966…" means "+966…"; another leading 0 is a number without its
+ * country code, which WhatsApp cannot reach and which would double the customer.
+ */
 export function chatPhone(v: unknown): string | null {
   let d = String(v ?? '').replace(/[^\d]/g, '')
   if (d.startsWith('00')) d = d.slice(2)
-  return /^\d{8,15}$/.test(d) ? d : null
+  return /^[1-9]\d{7,14}$/.test(d) ? d : null
 }

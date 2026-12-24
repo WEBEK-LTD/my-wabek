@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { XMarkIcon } from '@heroicons/react/20/solid'
-import { cn } from '@/components/ui'
+import { cn, useField } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import common from '@/locales/dashboard/common-a'
 
@@ -14,6 +14,7 @@ export interface KeywordInputProps {
   placeholder?: string
   id?: string
   'aria-describedby'?: string
+  'aria-label'?: string
   className?: string
   max?: number
 }
@@ -25,6 +26,7 @@ export interface KeywordInputProps {
  */
 export function KeywordInput({ value, onChange, placeholder, id, className, max = 100, ...aria }: KeywordInputProps) {
   const { t } = useT(common)
+  const field = useField()
   const [draft, setDraft] = useState('')
 
   const add = (raw: string) => {
@@ -48,7 +50,8 @@ export function KeywordInput({ value, onChange, placeholder, id, className, max 
         </span>
       ))}
       <input
-        id={id}
+        id={id ?? field?.id}
+        aria-describedby={field?.describedBy}
         value={draft}
         onChange={e => { const v = e.target.value; if (COMMA.test(v)) add(v); else setDraft(v) }}
         onKeyDown={e => {

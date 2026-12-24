@@ -1,4 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
+import { selectAll } from '@/lib/reports/server'
 import { check, isUuid, requireScheduling, sendError, str } from '@/lib/appointments/server'
 
 // GET /api/appointments/time-off?from&to&staff_id · POST { staff_id|null, starts_at, ends_at, reason }
@@ -9,10 +10,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     if (req.method === 'GET') {
       const from = Date.parse(String(req.query.from || '')) || Date.now() - 86400_000
-      const to = Date.parse(String(req.query.to || '')) || from + 90 * 86400_000
+      const to = Date.parse(String(req.query.to || '')) || from + 366 * 86400_000
       let q = db.from('appointment_time_off').select('*').eq('user_id', userId).lt('starts_at', new Date(to).toISOString()).gt('ends_at', new Date(from).toISOString())
       if (isUuid(req.query.staff_id)) q = q.or(`staff_id.eq.${req.query.staff_id},staff_id.is.null`)
-      return res.status(200).json({ time_off: check(await q.order('starts_at').limit(1000)) || [] })
+      return res.status(200).json({ time_off: await selectAll(q.order('starts_at').order('id'), 10_000) })
     }
     if (req.method === 'POST') {
       const b = req.body || {}

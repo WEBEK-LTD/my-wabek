@@ -4,6 +4,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess, type JWTPayload } from '@/lib/auth'
+import { recordAccess, type RecordAccess } from '@/lib/governance/scope'
 import { getUserPlanOrThrow } from '@/lib/middleware'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { encryptSecret, decryptSecret } from '@/lib/secret-box'
@@ -42,7 +43,7 @@ export async function planAccess(userId: string): Promise<VvAccess> {
 }
 
 export type Feature = 'voice' | 'video'
-export interface Ctx { user: JWTPayload; db: DB; access: VvAccess; userId: string; actorId: string }
+export interface Ctx { user: JWTPayload; db: DB; access: VvAccess; records: RecordAccess; userId: string; actorId: string }
 
 /**
  * requireMemberAccess('voice_video') + the plan flag for `feature` (null = either).
@@ -65,8 +66,21 @@ export async function requireVoiceVideo(req: NextApiRequest, res: NextApiRespons
     res.status(403).json({ error: 'Your plan does not include this feature', code: 'plan_feature', feature: f, upgrade_required: true })
     return null
   }
-  return { user, db: supabaseAdmin(), access, userId: user.userId, actorId: user.actualUserId || user.userId }
+  return { user, db: supabaseAdmin(), access, records: await recordAccess(user), userId: user.userId, actorId: user.actualUserId || user.userId }
 }
+
+export interface CallStats { calls: number; minutes: number; resolved: number; booked: number; handed_off: number; avg_seconds: number }
+
+/** Totals of the calls since `since`, limited like the list itself (only the person's own customers). */
+export async function callStats(ctx: Pick<Ctx, 'db' | 'userId' | 'records'>, since: string): Promise<CallStats> {
+  const { scope, branches } = ctx.records
+  const rows = check(await ctx.db.rpc('voice_call_stats', { p_user: ctx.userId, p_since: since, p_owners: scope.mode === 'all' ? null : scope.memberIds, p_branches: branches || null })) as Record<string, unknown>[] | null
+  const n = (k: string) => Number(rows?.[0]?.[k]) || 0
+  return { calls: n('calls'), minutes: n('minutes'), resolved: n('resolved'), booked: n('booked'), handed_off: n('handed_off'), avg_seconds: n('avg_seconds') }
+}
+
+/** First moment of the usage month (UTC, like the quota). */
+export const usageMonthStart = (now = new Date()) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString()
 
 // ── Settings ──────────────────────────────────────────────────────────────────
 

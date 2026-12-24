@@ -12,6 +12,11 @@ import { CATEGORY_FEATURE, getProvider, type PlanFeature, type ProviderDef } fro
 import type { ConnectorCategory, ConnectorContext, HttpClient, ProviderId } from './types'
 import { ConnectorError } from './types'
 import { fetchHttp } from './util'
+import { OAUTH_SPECS } from './providers'
+import { retryWithNewToken } from './providers/_oauth'
+import { newContact } from '../outgoing-webhooks'
+import { insertCodedNotification } from '../notification-codes'
+import type { ContactSource } from '../crm/core'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type Db = ReturnType<typeof supabaseAdmin>
@@ -161,10 +166,26 @@ function httpFor(def: ProviderDef): HttpClient {
   }) as HttpClient
 }
 
+const countryCache = new Map<string, { at: number; code: string }>()
+/** Calling code for numbers the provider sends without one (looked up at most every 10 minutes). */
+async function countryCodeOf(db: Db, userId: string): Promise<string> {
+  const hit = countryCache.get(userId)
+  if (hit && Date.now() - hit.at < 600_000) return hit.code
+  const { accountCountryCode } = await import('../country-code')
+  const code = await accountCountryCode(db, userId).catch(() => '')
+  if (countryCache.size > 500) countryCache.clear()
+  countryCache.set(userId, { at: Date.now(), code })
+  return code
+}
+/** Providers whose numbers have no fixed country. */
+const ANY_COUNTRY: ProviderId[] = ['shopify', 'odoo', 'zoho_crm', 'qoyod', 'daftra', 'xero', 'quickbooks']
+
 /** Build the runtime context for a stored connection; refreshed tokens are persisted. */
 export async function contextFor(row: ConnectionRow, db: Db = supabaseAdmin()): Promise<ConnectorContext> {
   const def = getProvider(row.provider)
   if (!def) throw new ConnectorError('unknown_provider', 'Unknown provider')
+  const spec = OAUTH_SPECS[def.id]
+  const http = httpFor(def)
   const ctx: ConnectorContext = {
     credentials: decryptCredentials(row),
     settings: {
@@ -172,13 +193,18 @@ export async function contextFor(row: ConnectionRow, db: Db = supabaseAdmin()): 
       webhook_token: row.webhook_token,
       webhook_url: `${(process.env.NEXT_PUBLIC_APP_URL || 'https://waabek.com').replace(/\/+$/, '')}/api/integrations/hooks/${row.provider}/${row.webhook_token}`,
     },
-    http: httpFor(def),
+    http: spec ? retryWithNewToken(http, () => ctx, spec) : http,
     oauthClient: (await oauthClientFor(def)) || undefined,
     platform: await platformValues(row.provider),
+    countryCode: ANY_COUNTRY.includes(def.id) ? (await countryCodeOf(db, row.user_id)) || undefined : undefined,
     onCredentials: async (next) => {
       const enc = encryptCredentials(row.id, next)
       row.credentials = enc
       await db.from('integration_connections').update({ credentials: enc, updated_at: new Date().toISOString() }).eq('id', row.id)
+    },
+    storedCredentials: async () => {
+      const { data } = await db.from('integration_connections').select('id, credentials').eq('id', row.id).maybeSingle()
+      return data ? decryptCredentials(data as ConnectionRow) : {}
     },
   }
   return ctx
@@ -199,13 +225,31 @@ export async function listConnections(userId: string, db: Db = supabaseAdmin()):
   return (data || []) as ConnectionRow[]
 }
 
-export async function markError(db: Db, row: Pick<ConnectionRow, 'id'>, err: unknown) {
-  const msg = errorText(err)
-  const authFailed = err instanceof ConnectorError && err.code === 'auth_failed'
-  await db.from('integration_connections').update({
-    last_error: msg, last_error_at: new Date().toISOString(), updated_at: new Date().toISOString(),
-    ...(authFailed ? { status: 'error' } : {}),
-  }).eq('id', row.id)
+/**
+ * Notes a failed request on the connection. Only refused keys stop it ("needs
+ * attention", the account is told once); the job tries again every hour.
+ */
+export async function markError(db: Db, row: Pick<ConnectionRow, 'id' | 'user_id' | 'provider' | 'display_name'>, err: unknown) {
+  const now = new Date().toISOString()
+  await db.from('integration_connections').update({ last_error: errorText(err), last_error_at: now, updated_at: now }).eq('id', row.id)
+  if (errorCode(err) !== 'auth_failed') return
+  const { data: stopped } = await db.from('integration_connections').update({ status: 'error' }).eq('id', row.id).eq('status', 'connected').select('id')
+  if (stopped?.length) {
+    const name = row.display_name || getProvider(row.provider)?.name || row.provider
+    await insertCodedNotification({
+      userId: row.user_id, type: 'warning', code: 'connector_refused', params: { name }, link: `/dashboard/crm/connectors/${row.id}`,
+      title: `${name} needs attention`, body: `${name} refused WABEK's keys. WABEK tries again every hour. If the keys were changed, connect again.`,
+    })
+  }
+}
+
+/** The provider accepted the keys (again). */
+export async function markWorking(db: Db, row: ConnectionRow) {
+  const { error } = await db.from('integration_connections').update({ status: 'connected', last_error: null, last_error_at: null })
+    .eq('id', row.id).in('status', ['connected', 'error'])
+  if (error) throw error
+  row.status = 'connected'
+  row.last_error = null
 }
 
 export function errorText(err: unknown): string {
@@ -234,8 +278,16 @@ export async function logEvent(db: Db, e: {
   return true
 }
 
-export async function releaseDedupe(db: Db, key: string) {
-  await db.from('integration_events').update({ dedupe_key: null }).eq('dedupe_key', key)
+/** What was claimed with `key` did not happen: its line in the activity says why, and it may be tried again. */
+export async function failClaim(db: Db, key: string, reason: string, retry?: { at: string; recordId: string }) {
+  await db.from('integration_events').update({
+    dedupe_key: null, status: 'error', detail: reason.slice(0, 1000), ...(retry ? { retry_at: retry.at, record_id: retry.recordId } : {}),
+  }).eq('dedupe_key', key)
+}
+
+/** The claimed step is done. */
+export async function finishClaim(db: Db, key: string, done: { externalId?: string; detail?: string }) {
+  await db.from('integration_events').update({ status: 'ok', ...(done.externalId ? { external_id: done.externalId.slice(0, 200) } : {}), ...(done.detail ? { detail: done.detail.slice(0, 1000) } : {}) }).eq('dedupe_key', key)
 }
 
 export async function upsertRecord(db: Db, row: ConnectionRow, kind: 'order' | 'customer' | 'cart' | 'product' | 'invoice' | 'deal' | 'contact', externalId: string, data: unknown, extra: { stage?: string | null; phone?: string | null; contactId?: string | null; localRef?: string | null } = {}) {
@@ -255,7 +307,7 @@ export async function upsertRecord(db: Db, row: ConnectionRow, kind: 'order' | '
  * plan's contact limit for new contacts; existing ones get name/email/tags
  * filled in (never overwritten with blanks).
  */
-export async function upsertContactFromCustomer(db: Db, userId: string, c: { phone: string; name?: string; email?: string; tags?: string[] }, opts: { tag?: string; checkLimit?: () => Promise<boolean> } = {}): Promise<string | null> {
+export async function upsertContactFromCustomer(db: Db, userId: string, c: { phone: string; name?: string; email?: string; tags?: string[] }, opts: { tag?: string; checkLimit?: () => Promise<boolean>; bulk?: boolean; source?: ContactSource; sourceDetail?: Record<string, string> } = {}): Promise<string | null> {
   const phone = String(c.phone || '').replace(/\D/g, '')
   if (phone.length < 8) return null
   const { data: existing } = await db.from('contacts').select('id, name, email, tags').eq('user_id', userId).eq('phone', phone).maybeSingle()
@@ -271,6 +323,7 @@ export async function upsertContactFromCustomer(db: Db, userId: string, c: { pho
   if (opts.checkLimit && !(await opts.checkLimit())) return null
   const { data, error } = await db.from('contacts').insert({
     user_id: userId, phone, name: c.name?.slice(0, 200) || null, email: c.email?.slice(0, 200) || null, tags,
+    ...(opts.source ? { source: opts.source, source_detail: opts.sourceDetail || null } : {}),
   }).select('id').single()
   if (error) {
     if (error.code === '23505') {
@@ -279,5 +332,6 @@ export async function upsertContactFromCustomer(db: Db, userId: string, c: { pho
     }
     throw error
   }
+  await newContact(userId, { id: data.id, phone, name: c.name, email: c.email, tags }, opts.tag || 'form', { bulk: opts.bulk })
   return data.id
 }

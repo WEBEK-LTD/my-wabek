@@ -93,7 +93,7 @@ PATCH  /api/v1/crm/tasks/{id}
 DELETE /api/v1/crm/tasks/{id}
 ```
 
-`GET /api/v1/crm/tasks` filters: `status` (`open`, `done`, `cancelled`), `assignee_id`, `contact_id`, `deal_id`, `due_before` (ISO date-time), `limit` (1–200, default 100). Open tasks come earliest-due first.
+`GET /api/v1/crm/tasks` filters: `status` (`open`, `done`, `cancelled`), `assignee_id`, `contact_id`, `deal_id`, `due_before` (ISO date-time), `limit` (1–200, default 100), `page` (default 1). Open tasks come earliest-due first. The answer is `{ "tasks": […], "total": 240, "page": 1, "limit": 100 }`.
 
 ```json
 POST /api/v1/crm/tasks
@@ -112,11 +112,11 @@ POST /api/v1/crm/tasks
 | `title` | string | Required, up to 200 characters |
 | `priority` | string | `low`, `normal` (default), `high`, `urgent` |
 | `due_at` | ISO date-time | Due date |
-| `remind_at` | ISO date-time | When to remind the assignee (dashboard, mobile push and email). Defaults to `due_at` |
+| `remind_at` | ISO date-time | When to remind the assignee (dashboard, mobile push and email). Defaults to `due_at` when you leave it out; `null` means no reminder |
 | `assignee_id` | string | A user of your account. Default: the account owner |
 | `contact_id`, `deal_id` | string | Linked customer / deal |
 
-`PATCH` accepts the same fields plus `status`. Setting a new `remind_at` sends the reminder again at that time.
+`PATCH` accepts the same fields plus `status`. Setting a new `remind_at` sends the reminder again at that time. When only `due_at` changes, a reminder that was set for the old due time moves with it; one with a time of its own stays, and a task without a reminder stays without.
 
 Response (`201` for create, `200` otherwise):
 

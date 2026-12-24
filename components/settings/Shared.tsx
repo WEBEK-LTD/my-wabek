@@ -1,4 +1,6 @@
 // Shared building blocks for the settings, integrations, numbers and billing pages.
+import { sendErrorText } from '@/lib/send-error-text'
+import sendErrors from '@/locales/dashboard/send-errors'
 import React, { useState } from 'react'
 import toast from 'react-hot-toast'
 import {
@@ -115,11 +117,14 @@ export function Notice({ tone = 'info', title, children, icon, action, className
   return (
     <div role={tone === 'danger' ? 'alert' : undefined} className={cn('flex items-start gap-3 rounded-card border px-4 py-3 text-sm', t.cls, className)}>
       <Icon className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-      <div className="min-w-0 flex-1 leading-relaxed">
-        {title && <p className="font-semibold">{title}</p>}
-        {children && <div className={cn(title && 'mt-0.5', 'opacity-95')}>{children}</div>}
+      {/* In a narrow card the button goes below the text instead of squeezing it. */}
+      <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-3 gap-y-2.5">
+        <div className="min-w-0 flex-1 basis-60 leading-relaxed">
+          {title && <p className="font-semibold">{title}</p>}
+          {children && <div className={cn(title && 'mt-0.5', 'opacity-95')}>{children}</div>}
+        </div>
+        {action && <div className="max-w-full shrink-0">{action}</div>}
       </div>
-      {action && <div className="shrink-0">{action}</div>}
     </div>
   )
 }
@@ -292,6 +297,8 @@ export function apiError(e: unknown, fallback?: string): string {
   // Codes of the settings / billing / team / reseller / white-label / support APIs.
   const coded = apiCodeMessage(data, lang)
   if (coded) return coded
+  // Why a WhatsApp message could not be sent (outside_window, no_instance …).
+  if (raw && Object.prototype.hasOwnProperty.call(sendErrors.en, raw)) return sendErrorText(raw, lang)
   return data?.error || data?.message || fallback || translate(common, lang, 'genericError')
 }
 

@@ -15,8 +15,10 @@ export interface ProductRule { product_id: string | null; name: string; rate?: n
 export interface CommissionRules { rate?: number; mode?: 'marginal' | 'flat'; tiers?: Tier[]; products?: ProductRule[] }
 export interface CommissionPlan { id: string; name: string; kind: CommissionKind; rules: CommissionRules; member_ids: string[]; is_active: boolean }
 
-const pct = (v: unknown): number | null => { const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= 100 ? Math.round(n * 1000) / 1000 : null }
-const money = (v: unknown): number | null => { const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= 1e12 ? round2(n) : null }
+/** Nothing entered is not zero. */
+const num = (v: unknown) => (typeof v === 'number' || (typeof v === 'string' && v.trim()) ? Number(v) : NaN)
+const pct = (v: unknown): number | null => { const n = num(v); return Number.isFinite(n) && n >= 0 && n <= 100 ? Math.round(n * 1000) / 1000 : null }
+const money = (v: unknown): number | null => { const n = num(v); return Number.isFinite(n) && n >= 0 && n <= 1e12 ? round2(n) : null }
 
 /** Clean rules for a kind; returns an error code when unusable. */
 export function sanitizeRules(kind: unknown, raw: unknown): { ok: true; kind: CommissionKind; rules: CommissionRules } | { ok: false; error: string } {
@@ -52,6 +54,7 @@ export function sanitizeRules(kind: unknown, raw: unknown): { ok: true; kind: Co
       if (pr === null && fx === null) return { ok: false, error: 'invalid_product' }
       products.push({ product_id: typeof o.product_id === 'string' && o.product_id ? o.product_id.slice(0, 64) : null, name, ...(fx !== null ? { fixed: fx } : { rate: pr }) })
     }
+    if (!products.length) return { ok: false, error: 'invalid_product' }
     return { ok: true, kind, rules: { rate, products } }
   }
   return { ok: false, error: 'invalid_kind' }
@@ -64,8 +67,13 @@ export function planFor(memberId: string, plans: CommissionPlan[]): CommissionPl
 }
 
 export interface CommissionLine { id: string; title: string; closed_at: string | null; value: number; items?: { name: string; qty: number; net: number }[] }
-export interface StatementLine { id: string; title: string; closed_at: string | null; value: number; commission: number; detail: string }
-export interface Statement { plan_id: string | null; plan_name: string | null; kind: CommissionKind | null; total_value: number; total_commission: number; effective_rate: number | null; lines: StatementLine[] }
+export interface StatementLine { id: string; title: string; closed_at: string | null; value: number; commission: number; detail: string; paid_at?: string }
+export interface Statement {
+  plan_id: string | null; plan_name: string | null; kind: CommissionKind | null; total_value: number; total_commission: number; effective_rate: number | null
+  lines: StatementLine[]
+  /** The deals that are in no payout yet. */
+  open: { count: number; value: number; commission: number }
+}
 
 function tierCommission(total: number, tiers: Tier[], mode: 'marginal' | 'flat'): number {
   if (total <= 0 || !tiers.length) return 0
@@ -85,22 +93,30 @@ function tierCommission(total: number, tiers: Tier[], mode: 'marginal' | 'flat')
 
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ')
 
-export function computeStatement(plan: CommissionPlan | null, lines: CommissionLine[]): Statement {
-  const total = round2(lines.reduce((s, l) => s + l.value, 0))
-  if (!plan) return { plan_id: null, plan_name: null, kind: null, total_value: total, total_commission: 0, effective_rate: null, lines: lines.map(l => ({ id: l.id, title: l.title, closed_at: l.closed_at, value: round2(l.value), commission: 0, detail: '' })) }
+/**
+ * `lines`: deals that are not paid yet. `paid`: deals of the same period that are in
+ * a payout; they keep the numbers they were paid with. With tiers the open deals earn
+ * what the total of the period earns on top of the part already paid.
+ */
+export function computeStatement(plan: CommissionPlan | null, lines: CommissionLine[], paid: StatementLine[] = []): Statement {
+  const value = round2(lines.reduce((s, l) => s + l.value, 0))
+  const paidValue = round2(paid.reduce((s, l) => s + l.value, 0))
+  const r = plan?.rules || {}
   let out: StatementLine[]
-  const r = plan.rules
-  if (plan.kind === 'percent') {
+  if (!plan) {
+    out = lines.map(l => ({ id: l.id, title: l.title, closed_at: l.closed_at, value: round2(l.value), commission: 0, detail: '' }))
+  } else if (plan.kind === 'percent') {
     const rate = r.rate || 0
     out = lines.map(l => ({ id: l.id, title: l.title, closed_at: l.closed_at, value: round2(l.value), commission: round2(l.value * rate / 100), detail: `${rate}%` }))
   } else if (plan.kind === 'tiered') {
-    const c = tierCommission(total, r.tiers || [], r.mode || 'marginal')
+    const earned = (total: number) => tierCommission(total, r.tiers || [], r.mode || 'marginal')
+    const c = Math.max(0, earned(paidValue + value) - earned(paidValue))
     // Spread over the deals in proportion to their value; the last line takes the rounding rest.
     let given = 0
     out = lines.map((l, i) => {
-      const share = i === lines.length - 1 ? round2(c - given) : round2(total > 0 ? c * l.value / total : 0)
+      const share = i === lines.length - 1 ? round2(c - given) : round2(value > 0 ? c * l.value / value : 0)
       given += share
-      return { id: l.id, title: l.title, closed_at: l.closed_at, value: round2(l.value), commission: share, detail: total > 0 ? `${Math.round((c / total) * 10000) / 100}%` : '0%' }
+      return { id: l.id, title: l.title, closed_at: l.closed_at, value: round2(l.value), commission: share, detail: value > 0 ? `${Math.round((c / value) * 10000) / 100}%` : '0%' }
     })
   } else {
     const rules = new Map((r.products || []).map(p => [norm(p.name), p]))
@@ -121,6 +137,13 @@ export function computeStatement(plan: CommissionPlan | null, lines: CommissionL
       return { id: l.id, title: l.title, closed_at: l.closed_at, value: round2(l.value), commission: round2(c), detail: parts.join(' · ') || `${base}%` }
     })
   }
-  const tc = round2(out.reduce((s, l) => s + l.commission, 0))
-  return { plan_id: plan.id, plan_name: plan.name, kind: plan.kind, total_value: total, total_commission: tc, effective_rate: total > 0 ? Math.round((tc / total) * 10000) / 100 : null, lines: out }
+  const commission = round2(out.reduce((s, l) => s + l.commission, 0))
+  const total = round2(paidValue + value)
+  const tc = round2(commission + paid.reduce((s, l) => s + l.commission, 0))
+  return {
+    plan_id: plan?.id ?? null, plan_name: plan?.name ?? null, kind: plan?.kind ?? null, total_value: total, total_commission: tc,
+    effective_rate: (plan || paid.length) && total > 0 ? Math.round((tc / total) * 10000) / 100 : null,
+    lines: paid.length ? [...paid, ...out].sort((a, b) => Date.parse(a.closed_at || '') - Date.parse(b.closed_at || '')) : out,
+    open: { count: lines.length, value, commission },
+  }
 }

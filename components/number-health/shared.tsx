@@ -1,4 +1,5 @@
 // Shared bits of the CRM send-quality pages.
+import { symbolOrder } from '@/lib/symbol-order'
 import { ClockIcon, LockClosedIcon, SparklesIcon } from '@heroicons/react/24/outline'
 import { Badge, Button, Card, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
@@ -97,7 +98,7 @@ export function useMoney() {
   return (v: number | null | undefined, unit = false) => {
     if (v === null || v === undefined || Number.isNaN(v)) return '—'
     try {
-      return new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', minimumFractionDigits: unit ? 4 : 2, maximumFractionDigits: unit ? 4 : 2 }).format(v)
+      return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', minimumFractionDigits: unit ? 4 : 2, maximumFractionDigits: unit ? 4 : 2 }).format(v))
     } catch { return `$${v.toFixed(unit ? 4 : 2)}` }
   }
 }

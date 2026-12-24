@@ -1,5 +1,6 @@
 // GET /api/message-logs — Dashboard → Logs and the mobile Logs screen.
 //   ?tab=api|system|webhooks  &from=YYYY-MM-DD &to=YYYY-MM-DD (max 92 days, default last 7)
+//   Days are those of &tz=<IANA zone>, else of the account; a full timestamp is that exact moment.
 //   &status=success|pending|failed &channel= &instance_id= &source= (system) &api_key_id= (api)
 //   &q=<phone digits> &cursor=<from the previous page> &summary=0 (skip the counts) &options=1
 //   ?tab=email   &status=<bucket or queued|sent|delivered|opened|clicked|bounced|complained|unsubscribed|failed>
@@ -14,7 +15,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireOwnerOrPermission } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import {
-  filterOptions, listRows, messageLogsAllowed, parseFilters, PLAN_LOCKED, scopeFor, summary, webhookRows,
+  filterOptions, listRows, logTimeZone, messageLogsAllowed, parseFilters, PLAN_LOCKED, scopeFor, seesWebhooks, summary, webhookRows,
 } from '@/lib/message-logs/server'
 import {
   channelFeatures, channelOptions, emailRows, emailSummary, FEATURE_LOCKED, groupRows, groupSummary, type ChannelFeatures,
@@ -30,8 +31,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(503).json({ error: 'Could not check your plan, please try again.', code: 'plan_unavailable' })
   }
   const db = supabaseAdmin()
-  const f = parseFilters(req.query as Record<string, unknown>)
   try {
+    const f = parseFilters(req.query as Record<string, unknown>, Date.now(), await logTimeZone(db, user.userId, req.query.tz))
     const scope = await scopeFor(db, user)
     const wantSummary = req.query.summary !== '0' && !f.cursor
     const wantOptions = req.query.options === '1'
@@ -59,7 +60,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     if (f.tab === 'webhooks') {
       const w = await webhookRows(db, f, scope)
-      return res.status(200).json({ tab: f.tab, from: f.from, to: f.to, rows: w.rows, next: w.next, summary: wantSummary ? w.summary : undefined, account_wide: scope.accountWide, options })
+      return res.status(200).json({ tab: f.tab, from: f.from, to: f.to, rows: w.rows, next: w.next, summary: wantSummary ? w.summary : undefined, account_wide: seesWebhooks(scope), options })
     }
     const [list, sum] = await Promise.all([listRows(db, f, scope), wantSummary ? summary(db, f, scope) : Promise.resolve(undefined)])
     return res.status(200).json({

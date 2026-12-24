@@ -1,12 +1,14 @@
-// GET  /api/crm/tickets — list (filters, search, paging) + counts per status
+// GET  /api/crm/tickets — list (filters, search, paging) + counts per status, people and categories
+//      `counts=0`: the list alone (further pages, the board's columns)
 // POST /api/crm/tickets — create a ticket (optionally from a conversation)
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { accountPeople, dbFail, isUuid, requireCrm, str } from '@/lib/crm-support/server'
 import { TICKET_SELECT, createTicket, parsePriority, parseStatus } from '@/lib/crm-support/tickets'
 import { TICKET_STATUSES } from '@/lib/crm-support/sla'
-import { recordScopeFor, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
-import { applyBranch, branchScope } from '@/lib/crm-branches/scope'
+import { applyAccess, branchContact, recordAccess } from '@/lib/governance/scope'
+import { escapeFilterValue } from '@/lib/security'
+import { toLatinDigits } from '@/lib/bot-text'
 
 const parseTags = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').map(x => x.trim().slice(0, 40)).filter(Boolean).slice(0, 20) : undefined)
 
@@ -15,16 +17,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!caller) return
   const { ownerId, actorId } = caller
   const db = supabaseAdmin()
+  const access = await recordAccess(caller.user)
 
   if (req.method === 'GET') {
     const q = req.query
     const limit = Math.min(Math.max(parseInt(String(q.limit || '50'), 10) || 50, 1), 200)
     const offset = Math.max(parseInt(String(q.offset || '0'), 10) || 0, 0)
-    const scope = await recordScopeFor(caller.user) // governance #99
-    // Branch scope (#98): members assigned to branches see tickets of customers in those branches.
-    const bScope = await branchScope(db, ownerId, caller.user)
-    const select = bScope ? TICKET_SELECT.replace('contact:contacts(id, name, phone)', 'contact:contacts!inner(id, name, phone, branch_id)') : TICKET_SELECT
-    let query = applyBranch(applyScope(db.from('helpdesk_tickets').select(select, { count: 'exact' }).eq('user_id', ownerId), scope, SCOPE_COLUMNS.ticket), bScope, null, 'contact.branch_id')
+    // Members assigned to branches (#98) see tickets of customers in those branches.
+    let query = applyAccess(db.from('helpdesk_tickets').select(branchContact(TICKET_SELECT, access), { count: 'exact' }).eq('user_id', ownerId), access, 'ticket', 'contact')
     const status = String(q.status || '')
     if (status === 'active') query = query.not('status', 'in', '(resolved,closed)')
     else if (parseStatus(status)) query = query.eq('status', status)
@@ -38,26 +38,32 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (q.breached === '1') query = query.eq('sla_breached', true)
     const search = str(q.q, 100)
     if (search) {
-      const n = parseInt(search.replace(/^#/, ''), 10)
-      const safe = search.replace(/[%,()*]/g, ' ')
-      query = Number.isFinite(n) && /^#?\d+$/.test(search) ? query.eq('number', n) : query.ilike('subject', `%${safe}%`)
+      // Digits: the ticket's number, or a number in its subject ("Order #4821"). The column holds 32 bits.
+      const typed = toLatinDigits(search)
+      const n = /^#?\d+$/.test(typed) ? Number(typed.replace('#', '')) : null
+      const safe = escapeFilterValue(n === null ? search : String(typed.replace('#', ''))).trim().replace(/\s+/g, '%')
+      if (n !== null && n <= 2147483647) query = query.or(`number.eq.${n},subject.ilike.%${safe}%`)
+      else query = query.ilike('subject', `%${safe}%`)
     }
     const sort = q.sort === 'due' ? 'resolution_due_at' : q.sort === 'created' ? 'created_at' : 'updated_at'
-    query = query.order(sort, { ascending: sort === 'resolution_due_at', nullsFirst: false }).range(offset, offset + limit - 1)
+    query = query.order(sort, { ascending: sort === 'resolution_due_at', nullsFirst: false }).order('id').range(offset, offset + limit - 1)
     const { data, error, count } = await query
     if (error) return dbFail(res, 'tickets.list', error)
 
-    // Counts per status (one small query; the list is the bigger one).
-    const countCols: string = bScope ? 'status, sla_breached, contact:contacts!inner(branch_id)' : 'status, sla_breached'
-    const { data: all, error: cErr } = await applyBranch(applyScope(db.from('helpdesk_tickets').select(countCols).eq('user_id', ownerId), scope, SCOPE_COLUMNS.ticket), bScope, null, 'contact.branch_id').limit(10000)
-    if (cErr) return dbFail(res, 'tickets.counts', cErr)
-    const counts: Record<string, number> = Object.fromEntries(TICKET_STATUSES.map(s => [s, 0]))
-    let breached = 0
-    for (const r of (all || []) as unknown as { status: string; sla_breached: boolean }[]) { counts[r.status] = (counts[r.status] || 0) + 1; if (r.sla_breached && r.status !== 'resolved' && r.status !== 'closed') breached++ }
-    const [people, { data: categories }] = await Promise.all([
+    if (q.counts === '0') return res.status(200).json({ tickets: data || [], total: count || 0 })
+
+    // Counted by the database: an account can have more tickets than one answer carries.
+    const countOf = () => applyAccess(db.from('helpdesk_tickets').select(branchContact('id', access), { count: 'exact', head: true }).eq('user_id', ownerId), access, 'ticket')
+    const [perStatus, late, people, { data: categories }] = await Promise.all([
+      Promise.all(TICKET_STATUSES.map(s => countOf().eq('status', s))),
+      countOf().eq('sla_breached', true).not('status', 'in', '(resolved,closed)'),
       accountPeople(ownerId),
       db.from('helpdesk_categories').select('id, name, color').eq('user_id', ownerId).order('sort_order'),
     ])
+    const cErr = [...perStatus, late].find(r => r.error)?.error
+    if (cErr) return dbFail(res, 'tickets.counts', cErr)
+    const counts: Record<string, number> = Object.fromEntries(TICKET_STATUSES.map((s, i) => [s, perStatus[i].count || 0]))
+    const breached = late.count || 0
     return res.status(200).json({ tickets: data || [], total: count || 0, counts, breached, people, categories: categories || [], me: actorId })
   }
 
@@ -81,7 +87,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       source: b.source === 'conversation' ? 'conversation' : b.source === 'mobile' ? 'mobile' : 'dashboard',
       tags: parseTags(b.tags),
       notify_customer: b.notify_customer === true,
-    })
+    }, access)
     if (!r.ok) return r.dbError ? dbFail(res, 'tickets.create', r.dbError) : res.status(r.status).json({ error: r.error, code: r.code })
     return res.status(201).json({ ticket: r.ticket })
   }

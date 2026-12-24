@@ -4,8 +4,10 @@ import { createHmac } from 'node:crypto'
 import {
   parseMetaWebhook, metaWindow, metaSendBody, parseTelegramUpdate, twilioSignature, verifyTwilioSignature,
   parseTwilioInbound, parseInfobipInbound, smsSegments, parseAddress, headerFrom, stripQuotedReply,
-  verifyMailgunSignature, parseInboundEmail, htmlToText, replySubject, storedMessageId, TELEGRAM_TOKEN_RE,
+  contentOf, verifyMailgunSignature, parseInboundEmail, htmlToText, replySubject, storedMessageId, TELEGRAM_TOKEN_RE,
 } from '../../lib/channels/core'
+import { fitText, textApart, textSize } from '../../lib/channels/rules'
+import { tgMethod } from '../../lib/channels/providers/telegram'
 import { placeholderPhone, isPlaceholderPhone, displayPhone, CHANNEL_LIMITS, isExtraChannel } from '../../lib/channels/types'
 
 test('meta webhook: messenger text, attachment, echo and receipts', () => {
@@ -54,12 +56,38 @@ test('telegram update: private text, photo, own contact card; groups ignored', (
   assert.equal(p.type, 'image'); assert.equal(p.attachments[0].fileId, 'big'); assert.equal(p.text, 'look')
   const c = parseTelegramUpdate({ ...base, message: { ...base.message, contact: { phone_number: '+90 555 111 2233', user_id: 555 } } }, 'BOT')!
   assert.equal(c.sharedPhone, '905551112233')
-  const other = parseTelegramUpdate({ ...base, message: { ...base.message, contact: { phone_number: '+1 555', user_id: 1 } } }, 'BOT')
-  assert.equal(other, null, "someone else's card is not the sender's phone")
+  const tg = (extra: Record<string, unknown>) => parseTelegramUpdate({ ...base, message: { ...base.message, ...extra } }, 'BOT')
+  const other = tg({ contact: { phone_number: '+1 555', first_name: 'Omar', user_id: 1 } })!
+  assert.deepEqual([other.sharedPhone, /Omar.*555/.test(other.text)], [null, true], "someone else's card is not the sender's phone")
+  // What Telegram tells about without giving it is stored as such; its own notices are not messages.
+  const poll = tg({ poll: { id: 'p' } })!
+  assert.deepEqual([poll.text, poll.unsupported, contentOf(poll)], ['', true, '[unsupported]'])
+  assert.equal(tg({ pinned_message: {} }), null)
+  assert.deepEqual([tg({ video_note: { file_id: 'v' } })!.type, tg({ animation: { file_id: 'a' }, document: { file_id: 'a' } })!.attachments.length], ['video', 1])
+  assert.match(tg({ location: { latitude: 30.1, longitude: 31.2 }, venue: { title: 'Shop', address: 'Tahrir 1', location: { latitude: 30.1, longitude: 31.2 } } })!.text, /Shop[\s\S]*Tahrir 1[\s\S]*30\.1/)
   assert.equal(parseTelegramUpdate({ ...base, message: { ...base.message, chat: { id: -1, type: 'group' }, text: 'x' } }, 'BOT'), null)
   assert.equal(parseTelegramUpdate({ edited_message: {} }, 'BOT'), null)
   assert.ok(TELEGRAM_TOKEN_RE.test('123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw0'))
   assert.ok(!TELEGRAM_TOKEN_RE.test('not-a-token'))
+})
+
+test('meta: a kind without content is kept as unsupported', () => {
+  const [m] = parseMetaWebhook({ object: 'instagram', entry: [{ id: 'IG1', messaging: [{ sender: { id: 'P' }, recipient: { id: 'IG1' }, message: { mid: 'u1', is_unsupported: true } }] }] }).messages
+  assert.deepEqual([m.text, m.unsupported, contentOf(m)], ['', true, '[unsupported]'])
+})
+
+test('text limits: Instagram counts bytes; a file and its text', () => {
+  assert.deepEqual([textSize('instagram', 'مرحبا'), textSize('messenger', 'مرحبا'), textSize('instagram', '😀')], [10, 5, 4])
+  assert.equal(fitText('instagram', 'م'.repeat(600), 1000).length, 500)
+  assert.equal(fitText('instagram', 'a😀', 4), 'a', 'no half characters')
+  assert.deepEqual([textApart('instagram', 'hi'), textApart('telegram', 'hi'), textApart('telegram', 'x'.repeat(1025)), textApart('email', 'x'.repeat(5000)), textApart('messenger', ' ')], [true, false, true, false, false])
+})
+
+test('telegram: the way each kind of file is sent', () => {
+  const by = (contentType: string, mb = 1) => tgMethod({ contentType, content: { length: mb * 1024 * 1024 } })[0]
+  assert.deepEqual(['image/jpeg', 'image/gif', 'image/heic', 'video/mp4', 'video/quicktime', 'audio/ogg', 'audio/mpeg', 'audio/wav', 'application/msword'].map(m => by(m)),
+    ['sendPhoto', 'sendAnimation', 'sendDocument', 'sendVideo', 'sendDocument', 'sendVoice', 'sendAudio', 'sendDocument', 'sendDocument'])
+  assert.equal(by('image/png', 12), 'sendDocument')
 })
 
 test('twilio signature and inbound parsing', () => {

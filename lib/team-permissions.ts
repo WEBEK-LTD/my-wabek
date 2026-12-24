@@ -2,7 +2,7 @@
 // No server-only imports here.
 //
 // Every dashboard section has one level per member: none (hidden) · view · edit.
-// The account owner always has everything. Billing, team, sub-accounts,
+// The account owner always has everything. Billing, team management, sub-accounts,
 // white label and reseller stay owner-only (see OWNER_ONLY_HREFS).
 
 export type PermLevel = 'none' | 'view' | 'edit'
@@ -99,13 +99,34 @@ export function parseStoredPermissions(raw: unknown): { preset: PermPreset; area
 /** Effective section levels for a team member. */
 export function effectivePermissions(role: MemberRoleName, stored: unknown): PermissionMap {
   if (role === 'admin') return all('edit')
-  return parseStoredPermissions(stored)?.areas || legacyMap(role)
+  return storedLevels(stored) || legacyMap(role)
+}
+
+/** Sections with money, keys, exports or private data: closed until the owner opens them. */
+const SENSITIVE: ReadonlySet<PermGroup> = new Set<PermGroup>(['commerce', 'orders', 'delivery', 'reports', 'integrations', 'connectors', 'governance'])
+
+/** The stored levels; a section that came after the member was saved follows today's template. */
+function storedLevels(stored: unknown): PermissionMap | null {
+  const p = parseStoredPermissions(stored)
+  if (!p || p.preset === 'custom') return p?.areas || null
+  const saved = (stored as { areas: Record<string, unknown> }).areas
+  for (const g of PERM_GROUPS) if (!(g in saved) && !SENSITIVE.has(g)) p.areas[g] = PRESET_MAPS[p.preset][g]
+  return p.areas
+}
+
+/**
+ * An agency in a client's workspace. "Day-to-day work" promises chats, contacts,
+ * deals, tasks and tickets, so sales and support can be edited too.
+ */
+export function agencyPermissions(role: MemberRoleName, stored: unknown): PermissionMap {
+  const map = effectivePermissions(role, stored)
+  return role === 'agent' && !parseStoredPermissions(stored) ? { ...map, crm: 'edit', support: 'edit' } : map
 }
 
 export function presetOf(role: MemberRoleName, stored: unknown): PermPreset {
   if (role === 'admin') return 'admin'
   const p = parseStoredPermissions(stored)
-  if (p) return p.preset
+  if (p) return p.preset !== 'custom' && PERM_GROUPS.every(g => storedLevels(stored)![g] === PRESET_MAPS[p.preset as Exclude<PermPreset, 'custom'>][g]) ? p.preset : 'custom'
   return role === 'viewer' ? 'viewer' : 'support'
 }
 
@@ -173,9 +194,12 @@ export const HREF_GROUPS: Record<string, PermGroup> = {
   '/dashboard/events': 'appointments',
 }
 
-/** Owner-only pages (never shown to team members). */
+/**
+ * Owner-only pages (never shown to team members). /dashboard/team is not one of them:
+ * members open it read-only, with their own performance and AI reviews.
+ */
 export const OWNER_ONLY_HREFS = [
-  '/dashboard/team', '/dashboard/billing', '/dashboard/sub-accounts', '/dashboard/white-label', '/dashboard/reseller',
+  '/dashboard/billing', '/dashboard/sub-accounts', '/dashboard/white-label', '/dashboard/reseller',
 ]
 
 const under = (path: string, href: string) => path === href || path.startsWith(href + '/')
@@ -186,12 +210,16 @@ export function groupForPath(path: string): PermGroup | null {
   return best?.g || null
 }
 
+/** Pages for the owner and team admins only. */
+const ADMIN_HREFS = ['/dashboard/security', '/dashboard/backups', '/dashboard/record-access']
+
 /**
  * Whether a team member may open a dashboard route. `perms` null = account owner.
  */
-export function canOpenPath(path: string, perms: PermissionMap | null | undefined): boolean {
+export function canOpenPath(path: string, perms: PermissionMap | null | undefined, role?: string | null): boolean {
   if (!perms) return true
   if (OWNER_ONLY_HREFS.some(h => under(path, h))) return false
+  if (role !== 'admin' && ADMIN_HREFS.some(h => under(path, h))) return false
   const g = groupForPath(path)
   return !g || perms[g] !== 'none'
 }
@@ -249,7 +277,7 @@ Object.assign(HREF_GROUPS, {
   '/dashboard/audit-log': 'governance',
   '/dashboard/privacy': 'governance',
 } satisfies Record<string, PermGroup>)
-OWNER_ONLY_HREFS.push('/dashboard/security', '/dashboard/backups', '/dashboard/workspaces', '/dashboard/record-access')
+OWNER_ONLY_HREFS.push('/dashboard/workspaces')
 // ── CRM automation (rules, lead assignment, routing, no-reply alerts, sequences, shifts) ──
 Object.assign(HREF_GROUPS, {
   '/dashboard/crm/automations': 'crm_automation',

@@ -151,26 +151,41 @@ export function verifyState<T = Record<string, unknown>>(state: unknown): T | nu
 }
 
 // ── SSRF protection ───────────────────────────────────────────────────────────
-function isPrivateIp(ip: string): boolean {
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split('.').map(Number)
-    return (
-      a === 0 || a === 10 || a === 127 ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 192 && b === 0) ||
-      (a === 198 && (b === 18 || b === 19)) ||
-      a >= 224
-    )
-  }
-  const v6 = ip.toLowerCase()
-  if (v6 === '::1' || v6 === '::') return true
-  if (v6.startsWith('fc') || v6.startsWith('fd') || v6.startsWith('fe80')) return true
-  const mapped = v6.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/)
-  if (mapped) return isPrivateIp(mapped[1])
-  return false
+function isPrivateV4(ip: string): boolean {
+  const [a, b] = ip.split('.').map(Number)
+  return (
+    a === 0 || a === 10 || a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 192 && b === 0) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    a >= 224
+  )
+}
+
+/** The eight groups of an IPv6 address as numbers. */
+function v6Groups(ip: string): number[] {
+  const s = ip.split('%')[0].replace(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/, (_, a, b, c, d) => `${(a * 256 + +b).toString(16)}:${(c * 256 + +d).toString(16)}`)
+  const [head, tail] = s.split('::').map(p => (p ? p.split(':') : []))
+  const all = tail === undefined ? head : [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail]
+  return all.map(g => parseInt(g, 16))
+}
+
+/** Not an address on the public internet. The QR server has the same rules (wabek-baileys/net-guard.js). */
+export function isPrivateIp(ip: string): boolean {
+  if (net.isIPv4(ip)) return isPrivateV4(ip)
+  if (!net.isIPv6(ip)) return true
+  const g = v6Groups(ip)
+  const v4 = (hi: number, lo: number) => isPrivateV4([hi >> 8, hi & 255, lo >> 8, lo & 255].join('.'))
+  const zeros = (n: number) => g.slice(0, n).every(x => x === 0)
+  // IPv4 written as IPv6: ::a.b.c.d (also :: and ::1), ::ffff:a.b.c.d, ::ffff:0:a.b.c.d, 64:ff9b::a.b.c.d (NAT64), 2002:… (6to4)
+  if (zeros(6) || (zeros(5) && g[5] === 0xffff) || (zeros(4) && g[4] === 0xffff && g[5] === 0)) return v4(g[6], g[7])
+  if (g[0] === 0x64 && g[1] === 0xff9b) return g.slice(2, 6).some(x => x !== 0) || v4(g[6], g[7])
+  if (g[0] === 0x2002) return v4(g[1], g[2])
+  // Own networks, link-local, site-local, multicast
+  return (g[0] & 0xfe00) === 0xfc00 || (g[0] & 0xff80) === 0xfe80 || g[0] >= 0xff00
 }
 
 /** Throws unless `raw` is an http(s) URL whose host resolves only to public IPs. */
@@ -241,4 +256,13 @@ export function pick<T extends Record<string, unknown>>(src: unknown, keys: read
 // ── PostgREST filter value escaping (for .or()/.ilike() search terms) ─────────
 export function escapeFilterValue(s: unknown): string {
   return String(s ?? '').replace(/[,()*%\\:."]/g, ' ').trim().slice(0, 100)
+}
+
+/**
+ * A typed or pasted phone number ("+20 100 123 4567", "0020100…", "٠١٠٠…") the
+ * way numbers are stored: digits, no leading zeros. '' for any other term.
+ */
+export function phoneSearch(term: unknown): string {
+  const s = String(term ?? '').replace(/[٠-٩۰-۹]/g, d => String(d.charCodeAt(0) & 15)).replace(/[\s\u200e\u200f\u2010-\u2015\u202a-\u202e\u2066-\u2069+#()./-]/g, '')
+  return /^\d+$/.test(s) ? s.replace(/^0+(?=\d)/, '') : ''
 }

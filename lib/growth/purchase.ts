@@ -20,6 +20,13 @@ import { scheduleReviewRequest } from './reviews'
 import { sendGrowthMessage, findContact } from './send'
 import { customerLang, loadSettings } from './settings'
 
+/**
+ * What a purchase sets off: everything; `count` = coupon, points and referral
+ * are counted but nobody gets a message and no review is asked for; `carts` =
+ * only the cart reminders stop (an order copied from a store).
+ */
+export type FollowUps = 'all' | 'count' | 'carts'
+
 export interface PurchaseInput {
   userId: string
   phone: string
@@ -33,6 +40,8 @@ export interface PurchaseInput {
   cartExternalId?: string | null
   /** false = do not schedule a review request for this order. */
   reviewRequest?: boolean
+  /** Default: all. */
+  followUps?: FollowUps
 }
 
 export interface PurchaseResult {
@@ -64,9 +73,11 @@ export async function recordPurchase(p: PurchaseInput): Promise<PurchaseResult> 
   if (plan.features.allow_cart_recovery) {
     const cartSource: CartSource | undefined = p.source === 'wix' || p.source === 'woocommerce' || p.source === 'api' ? p.source : undefined
     try {
-      out.carts_recovered = await closeCartsForOrder({ userId: p.userId, phone, source: cartSource, externalId: p.cartExternalId, orderRef, amount })
+      out.carts_recovered = await closeCartsForOrder({ userId: p.userId, phone, source: cartSource, externalId: p.cartExternalId, orderRef, amount, settings })
     } catch (e) { console.error('[growth/purchase] carts:', (e as Error)?.message) }
   }
+  if (p.followUps === 'carts') return out
+  const silent = p.followUps === 'count'
 
   if (plan.features.allow_loyalty) {
     if (p.couponCode) {
@@ -82,7 +93,7 @@ export async function recordPurchase(p: PurchaseInput): Promise<PurchaseResult> 
         if (r) {
           out.points_earned = r.earned
           out.points_balance = r.balance
-          if (r.earned > 0 && settings.loyalty.enabled && settings.loyalty.notify_earned) {
+          if (r.earned > 0 && settings.loyalty.enabled && settings.loyalty.notify_earned && !silent) {
             const lang = customerLang(settings, contact?.variables)
             const text = renderTemplate(textFor('loyalty_earned', lang), { name: firstName(name), earned: r.earned, points: r.balance })
             await sendGrowthMessage({ userId: p.userId, phone, text, settings, contactId: contact?.id, kind: 'loyalty_earned' })
@@ -93,10 +104,10 @@ export async function recordPurchase(p: PurchaseInput): Promise<PurchaseResult> 
   }
 
   if (plan.features.allow_referrals && phone.length >= 7) {
-    try { await onFriendPurchase({ userId: p.userId, settings, phone, orderRef, amount }) } catch (e) { console.error('[growth/purchase] referral:', (e as Error)?.message) }
+    try { await onFriendPurchase({ userId: p.userId, settings, phone, orderRef, amount, silent }) } catch (e) { console.error('[growth/purchase] referral:', (e as Error)?.message) }
   }
 
-  if (plan.features.allow_review_requests && settings.reviews.on_purchase && p.reviewRequest !== false && phone.length >= 7) {
+  if (plan.features.allow_review_requests && settings.reviews.on_purchase && p.reviewRequest !== false && !silent && phone.length >= 7) {
     try {
       const r = await scheduleReviewRequest({ userId: p.userId, settings, phone, name, contactId: contact?.id, trigger: 'purchase', orderRef })
       out.review_scheduled = r.ok

@@ -101,7 +101,7 @@ export function PackPreview({ packId, open, onClose, canManage, defaultLang }: {
     applied.items.some(i => i.kind === 'pipeline' && i.result === 'created') && { href: '/dashboard/crm/deals', label: t('after_pipeline') },
     applied.items.some(i => i.kind === 'quick_reply' && i.result === 'created') && { href: '/dashboard/quick-replies', label: t('after_replies') },
     applied.items.some(i => i.kind === 'automation' && i.result === 'created') && { href: '/dashboard/automation', label: t('after_automation') },
-    applied.items.some(i => i.kind === 'appointment_service' && i.result === 'created') && { href: '/dashboard/appointments?tab=services', label: t('after_services') },
+    applied.items.some(i => i.kind === 'appointment_service' && i.result === 'created') && { href: '/dashboard/appointments/services', label: t('after_services') },
     applied.items.some(i => i.kind === 'kb_article' && i.result === 'created') && { href: '/dashboard/knowledge-base', label: t('after_kb') },
   ].filter(Boolean) as { href: string; label: string }[] : []
 

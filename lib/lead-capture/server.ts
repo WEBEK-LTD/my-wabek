@@ -252,6 +252,7 @@ export type SubmitResult =
   | { ok: true; submissionId: string; contactId: string | null; dealId: string | null; welcome: 'none' | 'sent' | 'failed' | 'skipped' }
   | { ok: false; errors: Record<string, ValueError> }
 
+const YES_NO: Record<string, { yes: string; no: string }> = { en: { yes: 'yes', no: 'no' }, ar: { yes: 'نعم', no: 'لا' }, fr: { yes: 'oui', no: 'non' }, tr: { yes: 'evet', no: 'hayır' } }
 const NOTE_TITLE: Record<string, string> = { en: 'Website form', ar: 'نموذج الموقع', fr: 'Formulaire du site', tr: 'Web sitesi formu' }
 
 /**
@@ -263,7 +264,9 @@ const NOTE_TITLE: Record<string, string> = { en: 'Website form', ar: 'نموذج
 export async function submitLead(db: DB, form: FormRow, input: SubmitInput): Promise<SubmitResult> {
   const userId = form.user_id
   const defs = await crmFieldDefs(db, userId)
-  const v = validateSubmission(formFields(form), input.values, defs)
+  const { data: owner } = await db.from('users').select('language').eq('id', userId).maybeSingle()
+  const lang = String((owner as { language?: string } | null)?.language || 'en')
+  const v = validateSubmission(formFields(form), input.values, defs, YES_NO[lang] || YES_NO.en)
   if (!v.ok) return { ok: false, errors: v.errors }
   const r = v.result
 
@@ -280,8 +283,6 @@ export async function submitLead(db: DB, form: FormRow, input: SubmitInput): Pro
       ...(input.utm.utm_campaign ? { utm_campaign: input.utm.utm_campaign } : {}),
     })
     try { await setContactVariables(db, userId, contactId, r.variables) } catch (e) { console.error('[lead-capture] fields failed:', (e as Error)?.message) }
-    const { data: owner } = await db.from('users').select('language').eq('id', userId).maybeSingle()
-    const lang = String((owner as { language?: string } | null)?.language || 'en')
     const extra = [input.pageUrl ? input.pageUrl.slice(0, 500) : '', utmSummary(input.utm)].filter(Boolean)
     if (r.notes.length || extra.length) {
       await addContactNote(db, userId, contactId, [`${NOTE_TITLE[lang] || NOTE_TITLE.en}: ${form.name}`, '', ...r.notes, ...(extra.length ? ['', ...extra] : [])].join('\n'))
@@ -308,8 +309,7 @@ export async function submitLead(db: DB, form: FormRow, input: SubmitInput): Pro
     page_url: input.pageUrl ? input.pageUrl.slice(0, 2000) : null, referrer: input.referrer ? input.referrer.slice(0, 2000) : null,
     ip_hash: input.ipHash, consent: !!input.consent, welcome_status: 'none',
   }).select('id').single()) as { id: string }
-  const now = new Date().toISOString()
-  await db.from('lead_forms').update({ submissions_count: (form.submissions_count || 0) + 1, last_submission_at: now }).eq('id', form.id).eq('user_id', userId)
+  await db.rpc('capture_count', { p_kind: 'lead_form', p_id: form.id })
 
   // WhatsApp welcome.
   let welcome: 'none' | 'sent' | 'failed' | 'skipped' = 'none'

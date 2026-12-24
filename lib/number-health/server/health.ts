@@ -4,12 +4,19 @@
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
 import { resolveProvider } from '@/lib/wa-smart-send'
-import { normQuality, normTier, normNumberStatus, qualityDropped, tierRank, limitUsagePct } from '../tiers'
+import {
+  normQuality, normTier, normNumberStatus, qualityDropped, tierRank, limitUsagePct, currentRestriction, endedByConnection, type Restriction,
+} from '../tiers'
+import { warmupStatus, type WarmupPlan } from '../warmup'
+import { dayKeyInTz } from '@/lib/tz-dates'
+import { ownerTz } from './costs'
 import { webHealthScore, type WebStats } from '../web-score'
+import { markCloudNotActive } from '@/lib/cloud-number'
 import { fetchPhoneHealth, GraphError } from './graph'
 import { raiseAlert } from './alerts'
 import { hasFeature } from './access'
 import { loadSettings } from './settings'
+import { selectAll } from '@/lib/reports/server'
 
 type Db = ReturnType<typeof supabaseAdmin>
 export type Instance = Record<string, any>
@@ -22,7 +29,9 @@ export interface HealthSnapshot {
   throughput_level?: string | null
   verified_name?: string | null
   flagged?: boolean
-  restriction?: Record<string, unknown> | null
+  restriction?: Restriction | null
+  /** Meta gave a disabled account back. */
+  reinstated?: boolean
 }
 
 export const isWebInstance = (inst: Instance) => resolveProvider(inst) === 'wa_web'
@@ -44,15 +53,19 @@ async function loadState(db: Db, instanceId: string): Promise<Record<string, any
 export async function applyCloudSnapshot(inst: Instance, snap: HealthSnapshot, source: 'graph' | 'webhook', event?: string | null): Promise<void> {
   const db = supabaseAdmin()
   const prev = await loadState(db, inst.id)
+  const before = currentRestriction(prev?.restriction as Restriction | null)
+  const status = snap.number_status ? normNumberStatus(snap.number_status)
+    : snap.reinstated && prev?.number_status === 'BANNED' ? 'CONNECTED' : (prev?.number_status ?? null)
+  const over = !!before && status === 'CONNECTED' && source === 'graph' && endedByConnection(before, prev?.number_status)
   const next = {
     quality_rating: snap.quality_rating !== undefined && snap.quality_rating !== null ? normQuality(snap.quality_rating) : (prev?.quality_rating ?? null),
     messaging_limit_tier: snap.messaging_limit_tier ? (normTier(snap.messaging_limit_tier) || prev?.messaging_limit_tier || null) : (prev?.messaging_limit_tier ?? null),
-    number_status: snap.number_status ? normNumberStatus(snap.number_status) : (prev?.number_status ?? null),
+    number_status: status,
     name_status: snap.name_status ?? prev?.name_status ?? null,
     throughput_level: snap.throughput_level ?? prev?.throughput_level ?? null,
     verified_name: snap.verified_name ?? prev?.verified_name ?? null,
     flagged: snap.flagged !== undefined ? snap.flagged : (snap.number_status ? normNumberStatus(snap.number_status) === 'FLAGGED' : !!prev?.flagged),
-    restriction: snap.restriction !== undefined ? snap.restriction : (prev?.restriction ?? null),
+    restriction: snap.restriction !== undefined ? snap.restriction : over ? null : before,
   }
   const now = new Date().toISOString()
   const { error } = await db.from('number_health_state').upsert({
@@ -79,6 +92,8 @@ export async function applyCloudSnapshot(inst: Instance, snap: HealthSnapshot, s
       details: { restriction: next.restriction || undefined, prev: prev ? { quality_rating: prev.quality_rating, messaging_limit_tier: prev.messaging_limit_tier, number_status: prev.number_status } : null },
     })
   }
+  // Told on the first check too: such a number neither sends nor receives.
+  if (snap.number_status && normNumberStatus(snap.number_status) === 'DISCONNECTED') await markCloudNotActive(inst, 'DISCONNECTED')
   if (!prev || !(await hasFeature(inst.user_id, 'allow_number_health'))) return
 
   const phone = phoneLabel(inst)
@@ -91,7 +106,7 @@ export async function applyCloudSnapshot(inst: Instance, snap: HealthSnapshot, s
     const down = tierRank(next.messaging_limit_tier) < tierRank(prev.messaging_limit_tier)
     await raiseAlert({ userId: inst.user_id, instanceId: inst.id, kind: down ? 'tier_down' : 'tier_up', vars: { phone, tier: tierLabel(next.messaging_limit_tier) } })
   }
-  const restrictedNow = ['RESTRICTED', 'BANNED'].includes(String(next.number_status)) || (!!next.restriction && !prev.restriction)
+  const restrictedNow = ['RESTRICTED', 'BANNED'].includes(String(next.number_status)) || (!!next.restriction && !before)
   const restrictedBefore = ['RESTRICTED', 'BANNED'].includes(String(prev.number_status))
   if (restrictedNow && !restrictedBefore) {
     await raiseAlert({ userId: inst.user_id, instanceId: inst.id, kind: 'restricted', vars: { phone, detail: restrictionText(next.restriction, next.number_status) } })
@@ -103,7 +118,7 @@ export function tierLabel(tier: string | null | undefined): string {
   return t === 'UNLIMITED' ? '∞' : t
 }
 
-function restrictionText(r: Record<string, unknown> | null | undefined, status: string | null): string {
+function restrictionText(r: Restriction | null | undefined, status: string | null): string {
   if (!r) return String(status || '').toLowerCase()
   const parts = [r.violation_type, r.restriction_type, r.ban_state, r.event].filter(Boolean).map(String)
   return parts.join(', ').toLowerCase().replace(/_/g, ' ') || String(status || '').toLowerCase()
@@ -130,20 +145,45 @@ export async function refreshCloudNumber(inst: Instance): Promise<{ ok: boolean;
 
 // ── Our own sending data ─────────────────────────────────────────────────────
 
-/** Distinct recipients of outbound messages from a number in the last 24h (Meta counts unique business-initiated recipients). */
+/**
+ * Different customers who got a template that this number started and that did
+ * not fail, in the last 24 hours: what Meta counts against the limit. Answers
+ * in an open conversation do not count. One-time codes have no message row.
+ */
 export async function recipients24h(db: Db, inst: Instance): Promise<number> {
   const since = new Date(Date.now() - 86400_000).toISOString()
   const seen = new Set<string>()
-  for (let from = 0; from < 50_000; from += 1000) {
-    const { data, error } = await db.from('messages').select('contact_id')
-      .eq('user_id', inst.user_id).eq('instance_id', inst.id).eq('direction', 'outbound').gte('created_at', since)
-      .not('contact_id', 'is', null).order('id').range(from, from + 999)
+  for (let from = 0; from < 100_000; from += 1000) {
+    const { data, error } = await db.from('messages').select('to_phone, contact_id')
+      .eq('user_id', inst.user_id).eq('instance_id', inst.id).eq('direction', 'outbound').neq('status', 'failed').gte('created_at', since)
+      .or('meta->>method.eq.template,meta->>template.not.is.null').order('id').range(from, from + 999)
     if (error) throw new Error(error.message)
-    for (const r of data || []) seen.add(String(r.contact_id))
+    for (const r of data || []) { const k = String(r.to_phone || r.contact_id || ''); if (k) seen.add(k) }
+    if (!data || data.length < 1000) break
+  }
+  for (let from = 0; from < 100_000; from += 1000) {
+    const { data, error } = await db.from('otp_codes').select('phone').eq('user_id', inst.user_id).eq('instance_id', inst.id).gte('created_at', since)
+      .in('delivery_status', ['sent', 'delivered', 'read']).order('id').range(from, from + 999)
+    if (error) { if (isMissingDbObject(error)) break; throw new Error(error.message) }
+    for (const r of data || []) seen.add(String(r.phone).replace(/\D/g, ''))
     if (!data || data.length < 1000) break
   }
   return seen.size
 }
+
+/** Bulk sends of a number since `since` that did not fail: the messages a warm-up plan limits. Answers and single messages do not count. */
+export async function bulkSentSince(db: Db, userId: string, instanceId: string, since: Date): Promise<number> {
+  const { count, error } = await db.from('messages').select('id', { count: 'exact', head: true })
+    .eq('user_id', userId).eq('instance_id', instanceId).eq('direction', 'outbound').neq('status', 'failed').gte('created_at', since.toISOString())
+    .or(BULK_FILTER)
+  if (error) throw new Error(error.message)
+  const groups = await db.from('wa_group_messages').select('id', { count: 'exact', head: true })
+    .eq('instance_id', instanceId).eq('direction', 'outbound').neq('status', 'failed').gte('created_at', since.toISOString())
+  if (groups.error && !isMissingDbObject(groups.error)) throw new Error(groups.error.message)
+  return (count || 0) + (groups.count || 0)
+}
+// Campaigns (also of the Wix app); auto campaigns (kind auto_…, lib/growth/auto-campaigns.ts); personal videos.
+const BULK_FILTER = 'campaign_id.not.is.null,meta->>source.in.(campaign,auto_campaign,wix),meta->>growth.like.auto*,meta->>video_id.not.is.null'
 
 /** 7-day sending stats of one number (WhatsApp Web score; also shown for Cloud numbers). */
 export async function sendingStats(db: Db, inst: Instance): Promise<WebStats & { daily: Array<{ day: string; sent: number; failed: number }> }> {
@@ -225,15 +265,28 @@ export async function checkLimitUsage(inst: Instance, tier: string | null): Prom
   return pct
 }
 
+/** Warm-up plans whose days are over become "completed". */
+async function finishWarmups(db: Db): Promise<void> {
+  const { data, error } = await db.from('number_warmup_plans').select('id, user_id, start_date, days, status').eq('status', 'active')
+    .lt('start_date', new Date(Date.now() - 2 * 86400_000).toISOString().slice(0, 10)).order('start_date').limit(1000)
+  if (error) { if (!isMissingDbObject(error)) console.error('[number-health] warm-up plans not read:', error.message); return }
+  const zones = new Map<string, string>()
+  for (const p of (data || []) as Array<WarmupPlan & { id: string; user_id: string }>) {
+    if (!zones.has(p.user_id)) zones.set(p.user_id, await ownerTz(db, p.user_id))
+    if (warmupStatus(p, dayKeyInTz(new Date(), zones.get(p.user_id)!)) !== 'completed') continue
+    await db.from('number_warmup_plans').update({ status: 'completed', updated_at: new Date().toISOString() }).eq('id', p.id).eq('status', 'active')
+  }
+}
+
 /** Hourly cron: every connected number of accounts with number health on the plan (oldest check first). */
 export async function runHealthCron(limit = 150, budgetMs = 20_000): Promise<{ checked: number; errors: number }> {
   const started = Date.now()
   const db = supabaseAdmin()
-  const { data: rows, error } = await db.from('whatsapp_instances').select('*').in('status', ['connected', 'active', 'open', 'ready']).limit(1000)
-  if (error) throw new Error(error.message)
-  const { data: states } = await db.from('number_health_state').select('instance_id, last_checked_at').limit(5000)
-  const last = new Map((states || []).map(s => [s.instance_id, s.last_checked_at ? Date.parse(s.last_checked_at) : 0]))
-  const ordered = (rows || []).sort((a, b) => (last.get(a.id) || 0) - (last.get(b.id) || 0))
+  const rows = await selectAll<any>(db.from('whatsapp_instances').select('*').in('status', ['connected', 'active', 'open', 'ready']).order('id'), 20000)
+  await finishWarmups(db)
+  const states = await selectAll<{ instance_id: string; last_checked_at: string | null }>(db.from('number_health_state').select('instance_id, last_checked_at').order('instance_id'), 20000)
+  const last = new Map(states.map(s => [s.instance_id, s.last_checked_at ? Date.parse(s.last_checked_at) : 0]))
+  const ordered = rows.sort((a, b) => (last.get(a.id) || 0) - (last.get(b.id) || 0))
   const allowed = new Map<string, boolean>()
   let checked = 0, errors = 0
   for (const inst of ordered) {

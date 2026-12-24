@@ -2,13 +2,14 @@
 import Head from 'next/head'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { LifebuoyIcon, MagnifyingGlassIcon } from '@heroicons/react/24/outline'
 import { Button, cn } from '@/components/ui'
-import { useT } from '@/lib/i18n-local'
-import messages from '@/locales/dashboard/crm-support/kb'
+import { LANGUAGES } from '@/lib/i18n'
+import type { HelpT } from './useHelpT'
 
-export function HelpLayout({ slug, title, pageTitle, description, initialQuery = '', children, compact }: {
+export function HelpLayout({ help, slug, title, pageTitle, description, initialQuery = '', children, compact }: {
+  help: HelpT
   slug: string
   title: string
   pageTitle?: string
@@ -18,23 +19,34 @@ export function HelpLayout({ slug, title, pageTitle, description, initialQuery =
   /** Smaller header (article pages). */
   compact?: boolean
 }) {
-  const { t, dir } = useT(messages)
+  const { t, dir, lang, setLang } = help
   const router = useRouter()
   const [q, setQ] = useState(initialQuery)
+  // "All articles" or another search: the box shows what the page shows.
+  useEffect(() => setQ(initialQuery), [initialQuery])
   const home = `/help/${slug}`
   return (
-    <div dir={dir} className="min-h-screen bg-bg text-ink">
+    <div dir={dir} lang={lang} className="min-h-screen bg-bg text-ink">
       <Head>
         <title>{pageTitle ? `${pageTitle} · ${title}` : title}</title>
-        {description && <meta name="description" content={description.slice(0, 160)} />}
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        {description && <meta key="description" name="description" content={description.slice(0, 160)} />}
       </Head>
       <header className="bg-deep text-deep-ink">
         <div className={cn('mx-auto flex max-w-3xl flex-col gap-4 px-4 sm:px-6', compact ? 'py-5' : 'py-8 sm:py-12')}>
-          <Link href={home} className="inline-flex items-center gap-2 self-start text-[15px] font-semibold text-deep-ink hover:opacity-90">
-            <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-brand-gradient text-[#04282C]"><LifebuoyIcon className="h-5 w-5" aria-hidden="true" /></span>
-            {title}
-          </Link>
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <Link href={home} className="inline-flex min-w-0 items-center gap-2 text-[15px] font-semibold text-deep-ink hover:opacity-90">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-brand-gradient text-[#04282C]"><LifebuoyIcon className="h-5 w-5" aria-hidden="true" /></span>
+              <bdi>{title}</bdi>
+            </Link>
+            <div role="group" aria-label={t('help_language')} className="flex items-center gap-0.5">
+              {LANGUAGES.map(l => (
+                <button key={l.code} type="button" lang={l.code} aria-pressed={l.code === lang} onClick={() => setLang(l.code)}
+                  className={cn('h-8 rounded-full px-2.5 text-xs font-medium transition-colors', l.code === lang ? 'bg-white/15 text-white' : 'text-deep-muted hover:text-white')}>
+                  {l.name}
+                </button>
+              ))}
+            </div>
+          </div>
           {!compact && <h1 className="text-2xl font-bold leading-tight text-deep-ink sm:text-3xl">{t('help_search_ph')}</h1>}
           <form role="search" className="flex gap-2" onSubmit={e => { e.preventDefault(); router.push(q.trim() ? `${home}?q=${encodeURIComponent(q.trim())}` : home) }}>
             <label className="relative flex-1">

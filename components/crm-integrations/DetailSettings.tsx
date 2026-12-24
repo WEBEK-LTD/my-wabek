@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import { AdjustmentsHorizontalIcon, BriefcaseIcon, Cog6ToothIcon, DocumentTextIcon, LockClosedIcon } from '@heroicons/react/24/outline'
-import { Button, Card, CardHeader, Checkbox, Field, Input, Select, Switch } from '@/components/ui'
+import { Button, Card, CardHeader, Checkbox, Field, Input, Select, Switch, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/crm-integrations/connectors'
 import { ADVANCED_SETTINGS, type ProviderDef } from '@/lib/integrations/registry'
 import type { DetailResponse } from './DetailOverview'
 import { errMessage } from './shared'
+import { TurnOnSync } from './TurnOnSync'
 
 type Key = keyof typeof messages.en
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -70,7 +71,12 @@ export function SettingsTab({ data, def, canEdit, onSaved }: { data: DetailRespo
           {def.category === 'shipping' && (
             <Field label={t('s_weight')}><Input dir="ltr" type="number" min={0.1} step={0.1} value={form.default_weight_kg || ''} onChange={e => set('default_weight_kg', e.target.value)} disabled={ro} /></Field>
           )}
-          {c.import_only && <p className="rounded-card bg-warning-bg p-3 text-sm text-warning">{t('s_import_only')}</p>}
+          {c.import_only && (
+            <div className={cn('flex flex-col items-start gap-3 rounded-card p-3 text-sm', data.gate.features.allow_crm_connectors ? 'bg-chip text-chip-ink' : 'bg-warning-bg text-warning')}>
+              <p>{t(data.gate.features.allow_crm_connectors ? 's_import_only_ready' : 's_import_only')}</p>
+              {data.gate.features.allow_crm_connectors && canEdit && <TurnOnSync id={c.id} onDone={onSaved} />}
+            </div>
+          )}
         </div>
       </Card>
 

@@ -50,7 +50,7 @@ slug: api/errors
 
 | `code` في `/api/v1` | `code` في `/api/gateway/whatsapp` | المعنى |
 |---|---|---|
-| `plan_limit` | `PLAN_LIMIT` | بلغت حد الرسائل الشهري لباقتك |
+| `plan_limit` | `PLAN_LIMIT` | بلغت حد الرسائل الشهري لباقتك (تصلك فقط حين يكون الحد مطبَّقًا) |
 | `opted_out` | `OPTED_OUT` | المستلم ألغى اشتراكه في حسابك |
 | `blocked` | `BLOCKED` | المستلم محظور في حسابك |
 
@@ -59,11 +59,19 @@ slug: api/errors
 | الحالة | `code` | المعنى |
 |---|---|---|
 | `403` | `plan_no_api` | باقتك لا تشمل الوصول إلى API (`/api/v1/*` و`/api/gateway/whatsapp`). رقِّ الباقة |
-| `403` | `permission_denied` | مفتاح API لا يملك الصلاحية التي يتطلبها الإجراء؛ يذكرها الحقل `required` (`send`، `contacts:read`، `contacts:write`، `otp`). راجع [مفاتيح API](/docs/security/api-keys) |
+| `403` | `permission_denied` | مفتاح API لا يملك الصلاحية التي يتطلبها الإجراء؛ يذكرها الحقل `required` (`send`، `contacts:read`، `contacts:write`، `otp`، `crm:read`، `crm:write`، `hooks`). راجع [مفاتيح API](/docs/security/api-keys) |
 | `403` | `member_forbidden` | لطلبات لوحة التحكم فقط: دورك في الفريق (`viewer` / `agent`) لا يسمح بهذا التعديل. راجع [أدوار الفريق](/docs/guides/team-roles) |
 | `403` | `plan_limit` | بلغت حدًا من حدود الباقة: الرسائل الشهرية، أو جهات الاتصال (`max_contacts`)، أو الحسابات الفرعية (`max_sub_accounts`)؛ يذكر الحقل `limit` القيمة |
-| `422` | `outside_window` | المستلم خارج نافذة الـ 24 ساعة ولم يُحدَّد قالب. لا تستبدل WABEK بنصّك قالبًا آخر أبدًا |
+| `422` | `outside_window` | المستلم خارج نافذة الـ 24 ساعة وتعذّر التسليم. أرسل `template` معتمدًا. لا يُستبدل نصك أبدًا بقالب يقول شيئًا آخر؛ وقد يحمله `POST /api/v1/send` كاملًا فقط [داخل قالب](/docs/api/send-message) |
 | `429` | `rate_limited` | طلبات كثيرة لهذا المفتاح؛ انتظر عدد الثواني في `Retry-After` |
+
+## القيم الخاطئة
+
+| الحالة | `code` | المعنى |
+|---|---|---|
+| `400` | `invalid_parameter` | مرشّح أو ربط في الطلب قيمته لا يمكن أن تكون صحيحة، مثل `status` غير معروفة، أو `contact_id` ليس معرّفًا، أو تاريخ ليس بصيغة `YYYY-MM-DD`. يذكره الحقل `parameter`. يُرفض الطلب حتى لا تصلك قائمة بلا تصفية بالخطأ |
+| `400` | `invalid_phone` | الرقم ليس رقمًا دوليًا من 7 إلى 15 خانة |
+| `400` | `invalid_idempotency_key` | يجب أن تكون قيمة `Idempotency-Key` من 8 إلى 100 حرف: حروف وأرقام و`. _ : -`. لم يُرسل شيء |
 
 ## رسائل الخطأ حسب النقطة
 
@@ -109,6 +117,7 @@ slug: api/errors
 | 404 | `No connected WhatsApp instance` |
 | 405 | `Method not allowed` |
 | 422 | `outside_window` |
+| 429 | `rate_limited` |
 | 502 | سبب الفشل |
 
 ### `/api/webhooks/wix`
@@ -117,7 +126,8 @@ slug: api/errors
 |---|---|
 | 400 | `event field required. ...` |
 | 401 | `Invalid or missing API key` |
-| 403 | `Failed to send` مع `code` |
+| 403 | `Failed to send` مع `code`، أو `plan_no_api`، أو `permission_denied` |
+| 429 | `rate_limited` |
 | 404 | `No connected WhatsApp instance found` |
 | 405 | `Method not allowed` |
 | 422 | `outside_window` |

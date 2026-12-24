@@ -6,17 +6,17 @@ import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
   ArrowTopRightOnSquareIcon, BuildingStorefrontIcon, CursorArrowRaysIcon, DocumentPlusIcon, EyeIcon, LinkIcon, PlusIcon, ScissorsIcon,
-  ShoppingBagIcon, HomeModernIcon, AcademicCapIcon, BriefcaseIcon, UserCircleIcon, UserPlusIcon, WindowIcon, ClipboardDocumentIcon,
+  ShoppingBagIcon, HomeModernIcon, AcademicCapIcon, BriefcaseIcon, UserCircleIcon, UserPlusIcon, WindowIcon, ClipboardDocumentIcon, TrashIcon,
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
-import { Badge, Button, Card, EmptyState, Field, Input, Modal, PageHeader, Skeleton, StatCard, Tabs, cn } from '@/components/ui'
+import { Badge, Button, Card, ConfirmDialog, EmptyState, Field, Input, Modal, PageHeader, Skeleton, StatCard, Tabs, cn } from '@/components/ui'
 import { GateFor, errorCode, useJourneyError } from '@/components/journeys/Gate'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/journeys/landing'
 import common from '@/locales/dashboard/journeys/common'
 
-interface Row { id: string; kind: 'landing' | 'bio'; slug: string; title: string; status: 'draft' | 'published' | 'unpublished'; views: number; clicks: number; leads: number; updated_at: string; theme: { color?: string } }
+interface Row { id: string; kind: 'landing' | 'bio'; published_kind?: 'landing' | 'bio' | null; slug: string; title: string; status: 'draft' | 'published' | 'unpublished'; views: number; clicks: number; leads: number; updated_at: string; theme: { color?: string } }
 const TEMPLATES = [
   { id: 'restaurant', icon: BuildingStorefrontIcon }, { id: 'salon', icon: ScissorsIcon }, { id: 'retail', icon: ShoppingBagIcon }, { id: 'real_estate', icon: HomeModernIcon },
   { id: 'education', icon: AcademicCapIcon }, { id: 'services', icon: BriefcaseIcon }, { id: 'creator', icon: UserCircleIcon }, { id: 'blank', icon: DocumentPlusIcon },
@@ -39,11 +39,18 @@ export default function LandingPagesPage() {
     onSuccess: d => { qc.invalidateQueries('landing-pages'); router.push(`/dashboard/landing-pages/${d.page.id}`) },
     onError: (e: unknown) => { toast.error(errText(e)) },
   })
+  const [toDelete, setToDelete] = useState<Row | null>(null)
+  const remove = useMutation((r: Row) => axios.delete(`/api/landing-pages/${r.id}`), {
+    onSuccess: () => { setToDelete(null); toast.success(t('deleted_ok')); return qc.invalidateQueries('landing-pages') },
+    onError: (e: unknown) => { toast.error(errText(e)) },
+  })
   const gated = q.isError && ['plan_feature', 'not_migrated'].includes(errorCode(q.error) || '')
   const rows = q.data?.pages || []
   const sum = (k: 'views' | 'clicks' | 'leads') => rows.reduce((s, r) => s + (r[k] || 0), 0)
   const views = sum('views'), leads = sum('leads')
-  const url = (r: Row) => `${q.data?.base_url || ''}/${r.kind === 'bio' ? 'bio' : 'p'}/${r.slug}`
+  const kindOf = (r: Row) => (r.status === 'published' && r.published_kind) || r.kind
+  const path = (r: Row) => `/${kindOf(r) === 'bio' ? 'bio' : 'p'}/${r.slug}`
+  const url = (r: Row) => `${q.data?.base_url || ''}${path(r)}`
   const atLimit = !!q.data && q.data.access.max >= 0 && rows.length >= q.data.access.max
   const openNew = () => { setTpl('restaurant'); setTitle(''); setPageLang(lang); setOpen(true) }
 
@@ -77,7 +84,7 @@ export default function LandingPagesPage() {
                           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-chip text-chip-ink">{r.kind === 'bio' ? <LinkIcon className="h-5 w-5" aria-hidden="true" /> : <WindowIcon className="h-5 w-5" aria-hidden="true" />}</span>
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-[15px] font-semibold text-ink" dir="auto">{r.title}</p>
-                            <p className="truncate text-xs text-muted" dir="ltr">/{r.kind === 'bio' ? 'bio' : 'p'}/{r.slug}</p>
+                            <p className="truncate text-xs text-muted" dir="ltr">{path(r)}</p>
                           </div>
                           <Badge size="sm" dot tone={r.status === 'published' ? 'success' : 'neutral'}>{tc(`status_${r.status === 'published' ? 'published' : r.status === 'unpublished' ? 'unpublished' : 'draft'}`)}</Badge>
                         </div>
@@ -89,10 +96,11 @@ export default function LandingPagesPage() {
                         <p className="text-2xs text-muted">{t('edited', { when: fmtRelative(r.updated_at) })}</p>
                       </div>
                     </button>
-                    {r.status === 'published' && (
+                    {(r.status === 'published' || canEdit) && (
                       <div className="flex items-center gap-1 border-t border-line-soft px-3 py-1.5">
-                        <Button size="xs" variant="ghost" icon={ClipboardDocumentIcon} onClick={() => { navigator.clipboard?.writeText(url(r)); toast.success(tc('copied')) }}>{tc('copy')}</Button>
-                        <Button size="xs" variant="ghost" icon={ArrowTopRightOnSquareIcon} href={url(r)} external>{t('open_page')}</Button>
+                        {r.status === 'published' && <Button size="xs" variant="ghost" icon={ClipboardDocumentIcon} onClick={() => { navigator.clipboard?.writeText(url(r)); toast.success(tc('copied')) }}>{tc('copy')}</Button>}
+                        {r.status === 'published' && <Button size="xs" variant="ghost" icon={ArrowTopRightOnSquareIcon} href={url(r)} external>{t('open_page')}</Button>}
+                        {canEdit && <Button size="xs" variant="ghost" className="ms-auto" icon={TrashIcon} onClick={() => setToDelete(r)}>{tc('delete')}</Button>}
                       </div>
                     )}
                   </Card>
@@ -102,6 +110,8 @@ export default function LandingPagesPage() {
           )}
         </div>
       )}
+      <ConfirmDialog destructive open={!!toDelete} onClose={() => setToDelete(null)} onConfirm={() => { if (toDelete) remove.mutate(toDelete) }} loading={remove.isLoading}
+        title={t('delete_title', { name: toDelete?.title || '' })} description={t('delete_desc')} confirmLabel={t('delete_page')} cancelLabel={tc('cancel')} />
       <Modal open={open} onClose={() => setOpen(false)} size="lg" icon={WindowIcon} title={t('create_title')} description={t('create_desc')}
         footer={<><Button variant="secondary" onClick={() => setOpen(false)}>{tc('cancel')}</Button><Button icon={PlusIcon} loading={create.isLoading} onClick={() => create.mutate()}>{tc('create')}</Button></>}>
         <div className="space-y-4">

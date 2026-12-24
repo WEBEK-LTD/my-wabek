@@ -8,33 +8,37 @@ import {
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
-import { Badge, Button, Card, Checkbox, ConfirmDialog, Dropdown, EmptyState, Field, Input, Modal, PageHeader, ProgressBar, Select, Skeleton, Switch, Tabs, cn } from '@/components/ui'
-import { ErrorCard, errorCode, useSourceLabel } from '@/components/reports/shared'
+import { Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, Dropdown, EmptyState, Field, Input, Modal, PageHeader, ProgressBar, Select, Skeleton, Switch, Tabs, cn } from '@/components/ui'
+import { ErrorCard, FilterSelect, SectionNote, errorCode, useFilterNames, useSourceLabel } from '@/components/reports/shared'
 import { ROW_PX, ROWS, SPAN, WidgetBody } from '@/components/reports/WidgetView'
 import { useT } from '@/lib/i18n-local'
+import { useLeaveGuard } from '@/hooks/useLeaveGuard'
 import messages from '@/locales/dashboard/reports/dashboards'
 import common from '@/locales/dashboard/reports/common'
-import { DASHBOARD_ROLES, METRICS, WIDTHS, defaultSize, metricDef, moveItem, type MetricKey, type Viz, type Widget } from '@/lib/reports/core/widgets'
+import { DASHBOARD_ROLES, FILTER_KEYS, MAX_WIDGETS, METRICS, WIDTHS, defaultPipeline, defaultSize, filtersFor, fitFilters, metricDef, moveItem, type MetricKey, type Viz, type Widget } from '@/lib/reports/core/widgets'
 import type { WidgetResult } from '@/lib/reports/widget-data'
 
 interface Dash { id: string; name: string; description: string | null; visibility: 'private' | 'team'; default_roles: string[]; widgets: Widget[]; mine: boolean; can_edit: boolean }
-interface ListResp { dashboards: Dash[]; default_id: string | null; role: string; limits: { max: number; used: number }; advanced: boolean; can_manage_roles: boolean }
-interface Opts { pipelines: { id: string; name: string }[]; members: { id: string; name: string }[]; sources: string[] }
+interface ListResp { dashboards: Dash[]; default_id: string | null; role: string; limits: { max: number; used: number }; others_private: { id: string; name: string; creator: string | null; created_at: string }[]; advanced: boolean; can_manage_roles: boolean }
+interface Opts { pipelines: { id: string; name: string; is_default: boolean }[]; members: { id: string; name: string }[]; sources: string[] }
 
 const PRESETS = ['7d', '30d', '90d', 'mtd', 'last_month', 'qtd', 'ytd', '12m'] as const
 
 /* ── Widget editor (catalog) ──────────────────────────────────────────────── */
 
 function WidgetModal({ open, onClose, initial, onSave, advanced, opts }: {
-  open: boolean; onClose: () => void; initial: Widget | null; onSave: (w: Widget) => void; advanced: boolean; opts: Opts
+  open: boolean; onClose: () => void; initial: Widget | null; onSave: (w: Widget) => void; advanced: boolean; opts?: Opts
 }) {
   const { t } = useT(messages)
   const { t: tc } = useT(common)
   const sourceLabel = useSourceLabel()
+  const filterNames = useFilterNames()
   const blank = (m: MetricKey): Widget => { const def = metricDef(m)!; const viz = def.viz[0] as Viz; return { id: '', metric: m, viz, ...defaultSize(viz), title: null, filters: { range: '30d', compare: viz === 'kpi', pipeline_id: null, owner_id: null, source: null } } }
   const [w, setW] = useState<Widget>(initial || blank('revenue'))
   useEffect(() => { if (open) setW(initial || blank('revenue')) }, [open, initial]) // eslint-disable-line react-hooks/exhaustive-deps
   const def = metricDef(w.metric)!
+  const can = filtersFor(w.metric, advanced)
+  const never = FILTER_KEYS.filter(k => !def.filters.includes(k))
   const groups = Array.from(new Set(METRICS.map(m => m.group)))
   const pickMetric = (m: MetricKey) => {
     const d = metricDef(m)!
@@ -44,7 +48,7 @@ function WidgetModal({ open, onClose, initial, onSave, advanced, opts }: {
   const setF = (p: Partial<Widget['filters']>) => setW(s => ({ ...s, filters: { ...s.filters, ...p } }))
   return (
     <Modal open={open} onClose={onClose} size="lg" icon={Squares2X2Icon} title={initial ? t('w_edit_title') : t('w_add_title')}
-      footer={<><Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button><Button onClick={() => onSave(w)} icon={initial ? undefined : PlusIcon}>{initial ? t('w_save') : t('w_add')}</Button></>}>
+      footer={<><Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button><Button onClick={() => onSave({ ...w, filters: fitFilters(w.metric, w.filters, advanced) })} icon={initial ? undefined : PlusIcon}>{initial ? t('w_save') : t('w_add')}</Button></>}>
       <div className="flex flex-col gap-5">
         <fieldset>
           <legend className="mb-2 text-sm font-medium text-ink">{t('w_metric')}</legend>
@@ -78,26 +82,28 @@ function WidgetModal({ open, onClose, initial, onSave, advanced, opts }: {
               options={(def.viz as Viz[]).map(v => ({ value: v, label: t(`v_${v}` as 'v_kpi') }))} />
           </Field>
           <Field label={t('w_custom_title')}><Input value={w.title || ''} maxLength={80} placeholder={t(`m_${w.metric}` as 'm_revenue')} onChange={e => setW(s => ({ ...s, title: e.target.value || null }))} /></Field>
-          <Field label={t('w_range')}>
-            <Select value={w.filters.range} onChange={e => setF({ range: e.target.value as Widget['filters']['range'] })} options={PRESETS.map(p => ({ value: p, label: tc(`preset_${p}`) }))} />
-          </Field>
-          {opts.pipelines.length > 1 && (
-            <Field label={t('w_pipeline')}>
-              <Select value={w.filters.pipeline_id || ''} onChange={e => setF({ pipeline_id: e.target.value || null })} options={[{ value: '', label: tc('all_pipelines') }, ...opts.pipelines.map(p => ({ value: p.id, label: p.name }))]} />
+          {def.period !== 'now' && (
+            <Field label={t('w_range')}>
+              <Select value={w.filters.range} onChange={e => setF({ range: e.target.value as Widget['filters']['range'] })} options={PRESETS.map(p => ({ value: p, label: tc(`preset_${p}`) }))} />
             </Field>
           )}
-          {advanced && opts.members.length > 1 && (
-            <Field label={t('w_owner')}>
-              <Select value={w.filters.owner_id || ''} onChange={e => setF({ owner_id: e.target.value || null })} options={[{ value: '', label: tc('all_owners') }, ...opts.members.map(p => ({ value: p.id, label: p.name }))]} />
-            </Field>
+          {opts && can.includes('pipeline_id') && (
+            <FilterSelect label={t('w_pipeline')} all={tc(w.metric === 'stage_funnel' ? 'default_pipeline' : 'all_pipelines')} gone={tc('deleted_pipeline')} items={opts.pipelines}
+              value={w.filters.pipeline_id || ''} onChange={v => setF({ pipeline_id: v || null })} />
           )}
-          {advanced && opts.sources.length > 1 && (
-            <Field label={t('w_source')}>
-              <Select value={w.filters.source || ''} onChange={e => setF({ source: e.target.value || null })} options={[{ value: '', label: tc('all_sources') }, ...opts.sources.map(s => ({ value: s, label: sourceLabel(s) }))]} />
-            </Field>
+          {opts && can.includes('owner_id') && (
+            <FilterSelect label={t('w_owner')} all={tc('all_owners')} gone={tc('former_member')} items={opts.members}
+              value={w.filters.owner_id || ''} onChange={v => setF({ owner_id: v || null })} />
+          )}
+          {opts && can.includes('source') && (
+            <FilterSelect label={t('w_source')} all={tc('all_sources')} gone={sourceLabel(w.filters.source || '')} items={opts.sources.map(s => ({ id: s, name: sourceLabel(s) }))}
+              value={w.filters.source || ''} onChange={v => setF({ source: v || null })} />
           )}
         </div>
-        {(w.viz === 'kpi' || w.viz === 'line' || w.viz === 'bar') && <Checkbox checked={w.filters.compare} onChange={e => setF({ compare: e.target.checked })} label={t('w_compare')} />}
+        {(def.period === 'now' || never.length > 0) && (
+          <p className="text-xs text-muted">{[def.period === 'now' && t('w_now_hint'), never.length > 0 && `${tc('not_filtered', { filters: filterNames(never) })}.`].filter(Boolean).join(' ')}</p>
+        )}
+        {def.period === 'compare' && <Checkbox checked={w.filters.compare} onChange={e => setF({ compare: e.target.checked })} label={t('w_compare')} />}
       </div>
     </Modal>
   )
@@ -128,9 +134,9 @@ function DashModal({ open, onClose, dash, canRoles, onSaved }: { open: boolean; 
               tabs={[{ id: 'starter', label: t('f_tpl_starter') }, { id: 'blank', label: t('f_tpl_blank') }]} />
           </Field>
         )}
-        <Field label={t('f_visibility')}>
+        <Field label={t('f_visibility')} hint={dash && !dash.mine ? t('f_vis_only_creator') : undefined}>
           <Select value={f.visibility} onChange={e => setF(s => ({ ...s, visibility: e.target.value as 'private' | 'team' }))}
-            options={[{ value: 'private', label: t('f_vis_private') }, { value: 'team', label: t('f_vis_team') }]} />
+            options={[...(!dash || dash.mine ? [{ value: 'private', label: t('f_vis_private') }] : []), { value: 'team', label: t('f_vis_team') }]} />
         </Field>
         {canRoles && f.visibility === 'team' && (
           <fieldset>
@@ -152,8 +158,9 @@ function DashModal({ open, onClose, dash, canRoles, onSaved }: { open: boolean; 
 /* ── Page ─────────────────────────────────────────────────────────────────── */
 
 export default function DashboardsPage() {
-  const { t, fmtNumber } = useT(messages)
+  const { t, fmtNumber, fmtDate } = useT(messages)
   const { t: tc } = useT(common)
+  const sourceLabel = useSourceLabel()
   const qc = useQueryClient()
   const { can } = usePermissions()
   const canWrite = can('reports', 'edit')
@@ -168,7 +175,7 @@ export default function DashboardsPage() {
   const [draft, setDraft] = useState<Widget[] | null>(null)
   const [widgetModal, setWidgetModal] = useState<{ open: boolean; index: number | null }>({ open: false, index: null })
   const [dashModal, setDashModal] = useState<{ open: boolean; dash: Dash | null }>({ open: false, dash: null })
-  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState<{ id: string; name: string } | null>(null)
   const [dragIndex, setDragIndex] = useState<number | null>(null)
   useEffect(() => { setEditing(false); setDraft(null) }, [current?.id])
 
@@ -183,8 +190,8 @@ export default function DashboardsPage() {
     onSuccess: () => { qc.invalidateQueries('report-dashboards'); setEditing(false); setDraft(null); toast.success(t('layout_saved')) },
     onError: () => void toast.error(tc('save_failed')),
   })
-  const remove = useMutation(() => axios.delete(`/api/reports/dashboards/${current!.id}`), {
-    onSuccess: () => { qc.invalidateQueries('report-dashboards'); setSelected(null); setConfirmDelete(false); toast.success(t('deleted')) },
+  const remove = useMutation((id: string) => axios.delete(`/api/reports/dashboards/${id}`), {
+    onSuccess: (_, id) => { qc.invalidateQueries('report-dashboards'); if (id === current?.id) setSelected(null); setConfirmDelete(null); toast.success(t('deleted')) },
     onError: () => void toast.error(tc('action_failed')),
   })
 
@@ -206,13 +213,30 @@ export default function DashboardsPage() {
     if (!editing) setEditing(true)
     setWidgetModal({ open: false, index: null })
   }
+  // Another dashboard is only opened once the changes of this one are saved or discarded.
+  const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(current?.widgets || [])
+  useLeaveGuard(dirty, t('leave_unsaved'))
+  const full = widgets.length >= MAX_WIDGETS
+  const others = list.data?.others_private || []
   const limits = list.data?.limits
   const atLimit = !!limits && limits.max >= 0 && limits.used >= limits.max
   const roleNames = (rs: string[]) => rs.map(r => tc(`role_${r}` as 'role_owner')).join(', ')
-  const optsData: Opts = opts.data?.report?.options || { pipelines: [], members: [], sources: [] }
+  const optsData = opts.data?.report.options
 
   const metricTitle = (w: Widget) => w.title || t(`m_${w.metric}` as 'm_revenue')
-  const rangeTitle = (w: Widget) => tc(`preset_${w.filters.range}`)
+  /** What the figure covers: its period, the filters in force and the comparison. */
+  const coverage = (w: Widget) => {
+    const { range, compare, owner_id, source } = w.filters
+    const pipelines = optsData?.pipelines || []
+    const pipeline_id = w.filters.pipeline_id || (w.metric === 'stage_funnel' && pipelines.length > 1 && defaultPipeline(pipelines)?.id)
+    return [
+      metricDef(w.metric)?.period === 'now' ? tc('now') : tc(`preset_${range}`),
+      optsData && pipeline_id && (pipelines.find(p => p.id === pipeline_id)?.name || tc('deleted_pipeline')),
+      optsData && owner_id && (optsData.members.find(m => m.id === owner_id)?.name || tc('former_member')),
+      source && sourceLabel(source),
+      compare && tc('vs_previous'),
+    ].filter(Boolean).join(' · ')
+  }
 
   return (
     <DashboardLayout title={t('page_title')}>
@@ -222,17 +246,19 @@ export default function DashboardsPage() {
             <Button icon={PlusIcon} variant={dashboards.length ? 'secondary' : 'primary'} disabled={atLimit} onClick={() => setDashModal({ open: true, dash: null })}>{t('new')}</Button>
           ) : undefined} />
 
+        {atLimit && canWrite && <SectionNote>{t('limit_reached')} {others.length > 0 ? t('limit_others', { n: fmtNumber(others.length) }) : list.data?.can_manage_roles ? t('limit_free') : t('limit_ask')}</SectionNote>}
+
         {list.isError ? <ErrorCard error={list.error} onRetry={() => list.refetch()} /> : list.isLoading ? (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-36 rounded-panel" />)}</div>
         ) : !dashboards.length ? (
           <EmptyState variant="card" icon={Squares2X2Icon} title={t('empty_title')} description={t('empty_desc')}
-            action={canWrite ? <Button icon={PlusIcon} onClick={() => setDashModal({ open: true, dash: null })}>{t('create_first')}</Button> : undefined} />
+            action={canWrite && !atLimit ? <Button icon={PlusIcon} onClick={() => setDashModal({ open: true, dash: null })}>{t('create_first')}</Button> : undefined} />
         ) : current && (
           <>
             <Card padding="sm" className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
               <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
-                <Field label={t('picker')} srOnlyLabel className="sm:w-72">
-                  <Select value={current.id} onChange={e => setSelected(e.target.value)} options={dashboards.map(d => ({ value: d.id, label: d.name }))} />
+                <Field label={t('picker')} srOnlyLabel className="sm:w-72" hint={dirty ? t('picker_locked') : undefined}>
+                  <Select value={current.id} disabled={dirty} onChange={e => setSelected(e.target.value)} options={dashboards.map(d => ({ value: d.id, label: d.name }))} />
                 </Field>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
                   <Badge tone={current.visibility === 'team' ? 'brand' : 'neutral'} icon={current.visibility === 'team' ? UserGroupIcon : LockClosedIcon}>{current.visibility === 'team' ? t('shared') : t('private')}</Badge>
@@ -245,20 +271,21 @@ export default function DashboardsPage() {
                   {editing ? (
                     <>
                       <Button size="sm" variant="ghost" onClick={() => { setEditing(false); setDraft(null) }}>{t('discard')}</Button>
-                      <Button size="sm" variant="secondary" icon={PlusIcon} onClick={() => setWidgetModal({ open: true, index: null })}>{t('add_widget')}</Button>
+                      <Button size="sm" variant="secondary" icon={PlusIcon} disabled={full} onClick={() => setWidgetModal({ open: true, index: null })}>{t('add_widget')}</Button>
                       <Button size="sm" loading={saveLayout.isLoading} onClick={() => saveLayout.mutate()} disabled={!draft}>{t('done')}</Button>
                     </>
                   ) : (
                     <>
                       <Button size="sm" variant="secondary" icon={PencilSquareIcon} onClick={() => { setDraft(current.widgets); setEditing(true) }}>{t('edit_layout')}</Button>
                       <Button size="sm" variant="ghost" icon={Cog6ToothIcon} aria-label={t('settings')} onClick={() => setDashModal({ open: true, dash: current })} />
-                      <Button size="sm" variant="ghost" icon={TrashIcon} aria-label={t('delete')} onClick={() => setConfirmDelete(true)} />
+                      <Button size="sm" variant="ghost" icon={TrashIcon} aria-label={t('delete')} onClick={() => setConfirmDelete(current)} />
                     </>
                   )}
                 </div>
               )}
             </Card>
 
+            {editing && full && <p className="-mt-3 text-xs text-muted">{t('widgets_full', { max: fmtNumber(MAX_WIDGETS) })}</p>}
             {current.description && <p className="-mt-2 text-sm text-muted">{current.description}</p>}
 
             {!widgets.length ? (
@@ -276,7 +303,7 @@ export default function DashboardsPage() {
                     <header className="mb-3 flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <h3 className="truncate text-sm font-semibold text-ink">{metricTitle(w)}</h3>
-                        <p className="truncate text-xs text-muted">{rangeTitle(w)}{w.filters.compare && w.viz !== 'pie' ? ` · ${tc('vs_previous')}` : ''}</p>
+                        <p className="truncate text-xs text-muted" title={coverage(w)}>{coverage(w)}</p>
                       </div>
                       {editing && (
                         <div className="flex shrink-0 items-center gap-0.5 rounded-lg border border-line bg-surface-2 p-0.5" role="toolbar" aria-label={t('w_settings')}>
@@ -314,14 +341,31 @@ export default function DashboardsPage() {
             )}
           </>
         )}
+
+        {others.length > 0 && canWrite && (
+          <Card padding="none">
+            <CardHeader title={t('others_title')} subtitle={t('others_desc')} icon={LockClosedIcon} />
+            <ul className="divide-y divide-line-soft">
+              {others.map(d => (
+                <li key={d.id} className="flex items-center gap-3 px-5 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-ink" dir="auto">{d.name}</p>
+                    <p className="text-xs text-muted">{d.creator || t('others_gone')} · {fmtDate(d.created_at)}</p>
+                  </div>
+                  <Button size="sm" variant="ghost" icon={TrashIcon} aria-label={`${t('delete')}: ${d.name}`} onClick={() => setConfirmDelete(d)} />
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
       </div>
 
       <WidgetModal open={widgetModal.open} onClose={() => setWidgetModal({ open: false, index: null })} advanced={advanced} opts={optsData}
         initial={widgetModal.index !== null ? widgets[widgetModal.index] : null} onSave={saveWidget} />
       <DashModal open={dashModal.open} dash={dashModal.dash} canRoles={!!list.data?.can_manage_roles} onClose={() => setDashModal({ open: false, dash: null })}
         onSaved={d => { qc.invalidateQueries('report-dashboards'); setSelected(d.id) }} />
-      <ConfirmDialog open={confirmDelete} onClose={() => setConfirmDelete(false)} onConfirm={() => remove.mutate()} loading={remove.isLoading} destructive
-        title={t('delete_title')} description={t('delete_desc', { name: current?.name || '' })} confirmLabel={tc('delete')} />
+      <ConfirmDialog open={!!confirmDelete} onClose={() => setConfirmDelete(null)} onConfirm={() => { if (confirmDelete) remove.mutate(confirmDelete.id) }} loading={remove.isLoading} destructive
+        title={t('delete_title')} description={t('delete_desc', { name: confirmDelete?.name || '' })} confirmLabel={tc('delete')} />
     </DashboardLayout>
   )
 }

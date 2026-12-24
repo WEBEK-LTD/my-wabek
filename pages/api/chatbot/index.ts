@@ -4,6 +4,8 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { v4 as uuidv4 } from 'uuid'
 import { checkPlanFeature, getUserPlanOrThrow } from '@/lib/middleware'
 import { chatbotFlowSchema, keywordsForTrigger } from '@/lib/chatbot-engine'
+import { withFormerNumbers } from '@/lib/number-removal'
+import { planLimitValue } from '@/lib/plan-limits'
 
 // POST: same validation as PUT (whitelisted fields, sizes, trigger types).
 const createSchema = chatbotFlowSchema.extend({
@@ -21,8 +23,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
 
   if (req.method === 'GET') {
-    const { data } = await db.from('chatbot_flows').select('*').eq('user_id', user.userId).order('created_at', { ascending: false })
-    return res.status(200).json({ flows: data || [] })
+    const { data, error } = await db.from('chatbot_flows').select('*').eq('user_id', user.userId).order('created_at', { ascending: false })
+    if (error) {
+      console.error('[chatbot] list error:', error.message)
+      return res.status(500).json({ error: 'Could not load the flows' })
+    }
+    return res.status(200).json({ flows: await withFormerNumbers(db, user.userId, data || []) })
   }
 
   if (req.method === 'POST') {
@@ -49,8 +55,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       console.error('[chatbot] plan lookup failed:', e)
       return res.status(500).json({ error: 'Could not check your plan', code: 'server_error' })
     }
-    const maxFlows = parseInt(String(plan?.max_chatbot_flows ?? '-1'), 10)
-    if (Number.isFinite(maxFlows) && maxFlows >= 0) {
+    const maxFlows = plan ? planLimitValue(plan, 'max_chatbot_flows') : -1
+    if (maxFlows >= 0) {
       const { count, error: countErr } = await db.from('chatbot_flows').select('id', { count: 'exact', head: true }).eq('user_id', user.userId)
       if (countErr || count === null) {
         console.error('[chatbot] flow count failed:', countErr?.message)

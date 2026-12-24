@@ -36,7 +36,7 @@ export function PublicLanding({ page, url, lang }: PublicProps) {
       <>
         <Head><title>{t('not_found')}</title><meta name="robots" content="noindex" /></Head>
         <main dir={lang === 'ar' ? 'rtl' : 'ltr'} className="flex min-h-screen flex-col items-center justify-center gap-2 bg-[#F5F8F8] p-6 text-center text-[#0F2326]">
-          <h1 className="text-2xl font-bold">{t('not_found')}</h1>
+          <h1 className="text-2xl font-bold text-inherit">{t('not_found')}</h1>
           <p className="max-w-sm text-sm text-[#5A6D70]">{t('not_found_desc')}</p>
         </main>
       </>

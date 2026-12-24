@@ -156,14 +156,19 @@ export async function loadTickets(db: Db, scope: PortalScope, limit = 30): Promi
     .map(t => ({ id: t.id, number: t.number ?? null, subject: String(t.subject || ''), status: t.status, created_at: t.created_at, updated_at: t.updated_at || null })), [])
 }
 
-/** One ticket of this customer with its public thread (internal notes are never returned). */
+/**
+ * One ticket of this customer with its public thread (internal notes are never
+ * returned). The description only when the customer opened the ticket here: in
+ * every other ticket the team wrote it, for itself.
+ */
 export async function loadTicketThread(db: Db, scope: PortalScope, ticketId: string): Promise<{ ticket: PortalTicket & { description: string | null }; messages: PortalTicketMessage[] } | null> {
-  const t = rows(await own(db, 'helpdesk_tickets', scope, 'id, number, subject, description, status, created_at, updated_at').eq('id', ticketId).limit(1))[0]
+  const t = rows(await own(db, 'helpdesk_tickets', scope, 'id, number, subject, description, source, tags, status, created_at, updated_at').eq('id', ticketId).limit(1))[0]
   if (!t) return null
+  const fromCustomer = t.source === 'api' && Array.isArray(t.tags) && t.tags.includes('portal')
   const events = rows(await db.from('helpdesk_ticket_events').select('id, type, body, data, actor_id, created_at')
     .eq('user_id', scope.userId).eq('ticket_id', t.id).in('type', ['comment']).order('created_at', { ascending: true }).limit(200))
   return {
-    ticket: { id: t.id, number: t.number ?? null, subject: String(t.subject || ''), description: t.description || null, status: t.status, created_at: t.created_at, updated_at: t.updated_at || null },
+    ticket: { id: t.id, number: t.number ?? null, subject: String(t.subject || ''), description: (fromCustomer && t.description) || null, status: t.status, created_at: t.created_at, updated_at: t.updated_at || null },
     messages: events.filter(e => e.body).map(e => ({
       id: e.id, body: String(e.body), created_at: e.created_at,
       from: (e.data as Row | null)?.from === 'customer' ? 'customer' as const : 'business' as const,

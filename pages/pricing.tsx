@@ -1,13 +1,14 @@
+import { symbolOrder } from '@/lib/symbol-order'
 import React, { useState } from 'react'
 import type { GetServerSideProps } from 'next'
-import { CreditCardIcon, LockClosedIcon, ShieldCheckIcon } from '@heroicons/react/24/outline'
+import { CreditCardIcon, ShieldCheckIcon } from '@heroicons/react/24/outline'
 import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { Button } from '@/components/ui'
 import { cn } from '@/components/ui/utils'
 import { MarketingPage, PageHero, Section } from '@/components/marketing/MarketingPage'
 import { CtaBand, FaqList } from '@/components/marketing/Blocks'
 import { CompareError, CompareGroups, CompareSkeleton, PlanHighlights } from '@/components/pricing/CompareGroups'
-import { Cycle, PlanCards, hasYearly, maxYearlySaving, usePublicPlans, type PublicPlan } from '@/components/marketing/plans'
+import { Cycle, PlanCards, UpgradeNote, hasYearly, maxYearlySaving, usePublicPlans, type PublicPlan } from '@/components/marketing/plans'
 import { useSeo } from '@/components/seo/SeoContext'
 import { offersFromPlans } from '@/lib/seo/head'
 import { useT } from '@/lib/i18n-local'
@@ -38,7 +39,7 @@ export default function PricingPage({ trial = null, migration = null }: Props) {
   const saving = maxYearlySaving(plans.plans)
 
   const money = (n: number, currency: string) => {
-    try { return new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: n % 1 ? 2 : 0 }).format(n) } catch { return `${n} ${currency}` }
+    try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: n % 1 ? 2 : 0 }).format(n)) } catch { return `${n} ${currency}` }
   }
   const faqA = (n: (typeof FAQS)[number]): string => {
     // Trial: from the platform trial settings (lib/platform-growth/trial).
@@ -110,7 +111,8 @@ export default function PricingPage({ trial = null, migration = null }: Props) {
           <ul className="mt-8 flex flex-wrap items-center justify-center gap-x-8 gap-y-3 text-sm text-muted">
             <li className="inline-flex items-center gap-2"><ShieldCheckIcon className="h-5 w-5 text-brand-ink" aria-hidden="true" />{T('free_plan')}</li>
             <li className="inline-flex items-center gap-2"><CreditCardIcon className="h-5 w-5 text-brand-ink" aria-hidden="true" />{T('no_card')}</li>
-            <li className="inline-flex items-center gap-2"><LockClosedIcon className="h-5 w-5 text-brand-ink" aria-hidden="true" />{T('stripe')}</li>
+            {/* Plans are not bought on the website: support, the mobile app stores or Wix. */}
+            <li><UpgradeNote /></li>
           </ul>
         </section>
 

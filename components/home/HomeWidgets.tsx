@@ -13,6 +13,8 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/home'
 import type { MessageKey as HomeCopyKey } from '@/locales/dashboard/home'
 import { deliveryRate, readRate } from '@/components/campaigns/shared'
+import { usePermissions } from '@/components/layout/usePermissions'
+import { canOpenPath, type PermissionMap } from '@/lib/team-permissions'
 
 const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0)
 
@@ -43,7 +45,7 @@ export function RecentCampaigns({ campaigns, loading }: { campaigns: CampaignRow
           icon={MegaphoneIcon}
           title={t('campaigns_empty')}
           description={t('campaigns_empty_d')}
-          action={<Button size="sm" icon={PlusIcon} href="/dashboard/campaigns">{t('new_campaign')}</Button>}
+          action={<Button size="sm" icon={PlusIcon} href="/dashboard/campaigns?new=1">{t('new_campaign')}</Button>}
           className="py-10"
         />
       ) : (
@@ -67,7 +69,7 @@ export function RecentCampaigns({ campaigns, loading }: { campaigns: CampaignRow
               return (
                 <TR key={`${cm.name}-${i}`}>
                   <TD sub={cm.created_at ? dateFmt.format(new Date(cm.created_at)) : undefined}>
-                    <span className="font-medium text-ink">{cm.name}</span>
+                    <span className="line-clamp-2 min-w-[9rem] font-medium text-ink" dir="auto">{cm.name}</span>
                   </TD>
                   <TD><StatusPill status={status}>{STATUS_KEYS[status] ? t(STATUS_KEYS[status]) : cm.status}</StatusPill></TD>
                   <TD align="end" className="tabular">{sent ? fmt(sent) : '—'}</TD>
@@ -112,7 +114,7 @@ export function RepliesCard({ ai, teamTotal: teamTotalProp, team }: { ai: number
           {team.slice(0, 4).map(m => (
             <li key={m.name} className="flex items-center gap-2.5">
               <Avatar name={m.name} size="sm" />
-              <span className="min-w-0 flex-1 truncate text-sm text-ink">{m.name}</span>
+              <span className="min-w-0 flex-1 truncate text-sm text-ink" dir="auto">{m.name}</span>
               <span className="tabular text-[13px] text-muted">{t('replies_n', { n: fmt(m.messages) })}</span>
             </li>
           ))}
@@ -180,7 +182,7 @@ export function NumbersCard({ instances, loading }: { instances: InstanceRow[]; 
           {instances.map(inst => {
             const connected = inst.status === 'connected'
             const disconnected = inst.status === 'disconnected'
-            const kind = (inst.type || inst.instance_type) === 'wa_web' ? 'type_wa_web' : 'type_cloud'
+            const kind = (inst.instance_type || inst.type) === 'wa_web' ? 'type_wa_web' : 'type_cloud'
             return (
               <li key={inst.id} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
                 <span className={cn('relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl', connected ? 'bg-chip text-chip-ink' : 'bg-surface-3 text-muted')}>
@@ -224,7 +226,7 @@ export function ChatbotCard({ flows }: { flows: { name: string; trigger_count: n
             <div className="flex items-center justify-between gap-3 text-sm">
               <span className="flex min-w-0 items-center gap-2">
                 <span className={cn('h-2 w-2 shrink-0 rounded-full', f.is_active ? 'bg-brand-green' : 'bg-line-strong')} aria-hidden="true" />
-                <span className="truncate text-ink">{f.name}</span>
+                <span className="truncate text-ink" dir="auto">{f.name}</span>
               </span>
               <span className="tabular shrink-0 text-xs text-muted">{t('chatbot_triggers', { n: fmt(f.trigger_count) })}</span>
             </div>
@@ -240,7 +242,7 @@ export function ChatbotCard({ flows }: { flows: { name: string; trigger_count: n
 /* ── Quick actions ─────────────────────────────────────────── */
 
 const ACTIONS: { href: string; label: HomeCopyKey; icon: React.ElementType; tone: string }[] = [
-  { href: '/dashboard/campaigns', label: 'qa_campaign', icon: MegaphoneIcon, tone: 'bg-chip text-chip-ink' },
+  { href: '/dashboard/campaigns?new=1', label: 'qa_campaign', icon: MegaphoneIcon, tone: 'bg-chip text-chip-ink' },
   { href: '/dashboard/chat', label: 'qa_inbox', icon: InboxIcon, tone: 'bg-success-bg text-success' },
   { href: '/dashboard/contacts', label: 'qa_contacts', icon: UserPlusIcon, tone: 'bg-warning-bg text-warning' },
   { href: '/dashboard/chatbot', label: 'qa_chatbot', icon: CpuChipIcon, tone: 'bg-violet-bg text-violet' },
@@ -250,12 +252,15 @@ const ACTIONS: { href: string; label: HomeCopyKey; icon: React.ElementType; tone
 
 export function QuickActions() {
   const { t } = useT(messages)
+  const { me, can } = usePermissions()
+  const mine = ACTIONS.filter(a => canOpenPath(a.href.split('?')[0], me?.member_permissions as PermissionMap | undefined, me?.member_role) && (a.label !== 'qa_campaign' || can('campaigns', 'edit')))
+  if (!mine.length) return null
   return (
     <Card padding="none" className="flex min-w-0 flex-col">
       <CardHeader title={t('quick_title')} />
       <CardBody>
       <div className="grid grid-cols-2 gap-2">
-        {ACTIONS.map(a => (
+        {mine.map(a => (
           <Link
             key={a.href}
             href={a.href}
@@ -280,13 +285,14 @@ export function MiniStats({ items, loading }: { items: { label: string; value: n
   const { fmtNumber } = useT(messages)
   const fmt = (n?: number | null) => fmtNumber(Number(n) || 0)
   return (
-    <div className="grid grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line sm:grid-cols-3 xl:grid-cols-6">
+    // Any number of figures fills its rows (a member without analytics has fewer).
+    <div className="flex flex-wrap gap-px overflow-hidden rounded-card border border-line bg-line">
       {items.map(it => (
-        <Link key={it.label} href={it.href} className="group flex items-center gap-3 bg-surface px-4 py-3.5 text-ink transition hover:bg-surface-2 hover:text-ink">
+        <Link key={it.label} href={it.href} className="group flex min-w-0 grow basis-[40%] items-center gap-3 bg-surface px-4 py-3.5 text-ink transition sm:basis-[30%] xl:basis-0 hover:bg-surface-2 hover:text-ink">
           <it.icon className="h-5 w-5 shrink-0 text-brand-ink" aria-hidden="true" />
           <span className="flex min-w-0 flex-col">
             {loading ? <Skeleton className="h-5 w-12" /> : <span className="tabular text-[17px] font-bold leading-tight">{fmt(it.value)}</span>}
-            <span className="truncate text-xs text-muted">{it.label}</span>
+            <span className="text-xs leading-tight text-muted">{it.label}</span>
           </span>
         </Link>
       ))}

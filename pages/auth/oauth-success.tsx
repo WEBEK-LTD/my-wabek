@@ -20,8 +20,9 @@ export default function OAuthSuccessPage() {
     useAuthStore.getState().setToken(null)
 
     fetch('/api/auth/me', { credentials: 'include' })
-      .then(r => (r.ok ? r.json() : null))
-      .then(data => {
+      .then(async r => ({ data: r.ok ? await r.json() : null, busy: r.status === 503 }))
+      .then(({ data, busy }) => {
+        if (busy) return void router.replace(to) // signed in; the dashboard says what is going on
         if (data?.user) {
           useAuthStore.getState().setUser(data.user)
           router.replace(to)

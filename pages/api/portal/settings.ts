@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { parseSettingsInput } from '@/lib/portal/core'
-import { loadSettings, NotMigrated, planLocked, portalUrl, requirePortalAdmin, sendError, check } from '@/lib/portal/server'
+import { codeProblem, loadSettings, NotMigrated, planLocked, portalUrl, requirePortalAdmin, sendError, check } from '@/lib/portal/server'
 import { effectiveSections, parseSections } from '@/lib/portal/core'
 
 /**
@@ -23,10 +23,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         throw e
       }
       const since = new Date(Date.now() - 30 * 86400_000).toISOString()
-      const [{ data: instances }, active, logins] = await Promise.all([
+      const [{ data: instances }, active, logins, problem] = await Promise.all([
         db.from('whatsapp_instances').select('id, display_name, phone_number, instance_type, status').eq('user_id', userId).order('created_at', { ascending: true }),
         db.from('portal_sessions').select('id', { count: 'exact', head: true }).eq('user_id', userId).is('revoked_at', null).gt('expires_at', new Date().toISOString()),
         db.from('portal_activity').select('id', { count: 'exact', head: true }).eq('user_id', userId).eq('kind', 'login').gte('created_at', since),
+        codeProblem(db, userId),
       ])
       return res.status(200).json({
         access: { allowed: ctx.allowed }, migrated: true, settings,
@@ -34,6 +35,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         portal_url: settings.slug ? portalUrl(settings.slug) : null,
         instances: instances || [],
         stats: { active_sessions: active.count || 0, logins_30d: logins.count || 0 },
+        code_problem: problem,
       })
     }
     if (!ctx.allowed) return planLocked(res)

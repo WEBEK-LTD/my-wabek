@@ -20,11 +20,20 @@
  *
  * Emitting never throws: a webhook problem must never break the caller.
  */
+import { hooksOfSuspendedApps } from './platform-growth/marketplace/suspended'
 import { createHmac, randomBytes } from 'crypto'
 import { v4 as uuidv4 } from 'uuid'
 import { supabaseAdmin } from './supabase'
 import { safeFetch } from './security'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
+import { isPlaceholderPhone } from './channels/types'
+
+/**
+ * `message_sent` sources whose delivery nobody waits for: campaign batches keep running for many
+ * seconds, bot replies run inside the inbound webhook's short time (a failed delivery is retried).
+ * Every other send waits: the function may be frozen as soon as it has answered.
+ */
+export const NO_AWAIT_WEBHOOK_SOURCES = new Set(['campaign', 'automation', 'chatbot', 'ai_assistant'])
 
 export const WEBHOOK_EVENTS = [
   'message_received',
@@ -54,8 +63,16 @@ export function isWebhookEvent(v: unknown): v is WebhookEvent {
 }
 
 const DELIVERY_TIMEOUT_MS = 5000
-const MAX_HOOKS_PER_EVENT = 20
+/** Webhooks of the Integrations page an account can have; Zapier / Make subscriptions have their own limit of the same size. */
+export const MAX_MANUAL_HOOKS = 100
+/** Every subscription an account can have is called: nothing is shown as active and stays silent. */
+const MAX_HOOKS_PER_EVENT = 200
 const MAX_ATTEMPTS = 6
+/** A paused webhook's events wait this long for it to be resumed. */
+export const PAUSED_KEEP_MS = 3 * 24 * 60 * 60_000
+const PAUSED_RECHECK_MS = 60 * 60_000
+/** Time between two queued deliveries to one endpoint (see `queueWebhookEvents`). */
+const QUEUE_STEP_MS = 1500
 // Delay before attempt n+1 (n = attempts already made)
 const BACKOFF_MINUTES = [1, 5, 15, 60, 180]
 
@@ -118,7 +135,8 @@ async function subscribedEvents(userId: string): Promise<Set<string>> {
   if (hit && hit.exp > Date.now()) return hit.events
   const { data, error } = await supabaseAdmin().from('zapier_hooks')
     .select('event').eq('user_id', userId).eq('is_active', true).limit(200)
-  const events = new Set<string>(error ? [] : (data || []).map(r => String(r.event)))
+  if (error) { console.error('[webhooks] subscriptions could not be read:', error.message); return new Set() }
+  const events = new Set<string>((data || []).map(r => String(r.event)))
   subsCache.set(userId, { events, exp: Date.now() + SUBS_TTL_MS })
   if (subsCache.size > 5000) {
     const now = Date.now()
@@ -204,12 +222,14 @@ async function recordOutcome(hook: HookRow, outcome: { ok: boolean; status?: num
       if (disable && !error) {
         invalidateWebhookCache(hook.user_id)
         console.warn(`[webhooks] hook ${hook.id} paused after ${failures} consecutive failed deliveries`)
-        const { createNotification } = await import('./notifications')
-        await createNotification({
+        const { insertCodedNotification } = await import('./notification-codes')
+        await insertCodedNotification({
           userId: hook.user_id,
           type: 'warning',
+          code: 'webhook_paused',
+          params: { url: hook.target_url, n: failures, error: outcome.error || 'error' },
           title: 'Webhook paused after repeated failures',
-          body: `${hook.target_url} failed ${failures} deliveries in a row (${outcome.error || 'error'}). Fix the endpoint, then resume it in Integrations → Webhooks.`,
+          body: `${hook.target_url} failed ${failures} deliveries in a row (${outcome.error || 'error'}). Fix the endpoint, then resume it in Integrations → Webhooks. Events that are waiting are kept for 3 days.`,
           link: '/dashboard/integrations',
         })
       }
@@ -224,6 +244,63 @@ function nextAttemptAt(attemptsMade: number): string {
 
 let _deliveriesMissing = false
 
+async function activeHooks(userId: string, event: WebhookEvent): Promise<HookRow[]> {
+  const sel = await selectHooks('id, user_id, target_url, trigger_count', cols => supabaseAdmin().from('zapier_hooks')
+    .select(cols)
+    .eq('user_id', userId).eq('event', event).eq('is_active', true)
+    .limit(MAX_HOOKS_PER_EVENT))
+  if (sel.error) throw new Error(`subscriptions could not be read: ${sel.error.message}`)
+  const hooks = markLegacy((sel.data as HookRow[] | null) || [], sel.legacy)
+  if (!hooks.length) return hooks
+  const resting = await hooksOfSuspendedApps(userId)
+  return resting.size ? hooks.filter(h => !resting.has(h.id)) : hooks
+}
+
+/**
+ * Many events at once (an import, a store sync): they wait in
+ * `webhook_deliveries` and the scheduler sends them one after another, so the
+ * caller is not held up and the endpoint is not flooded. Never throws.
+ */
+export async function queueWebhookEvents(userId: string, event: WebhookEvent, items: Record<string, unknown>[]): Promise<void> {
+  if (!items.length) return
+  try {
+    if (!(await subscribedEvents(userId)).has(event)) return
+    const db = supabaseAdmin()
+    const created_at = new Date().toISOString()
+    for (const hook of await activeHooks(userId, event)) {
+      const { data: last } = await db.from('webhook_deliveries').select('next_attempt_at').eq('hook_id', hook.id)
+        .eq('status', 'pending').eq('attempts', 0).order('next_attempt_at', { ascending: false }).limit(1).maybeSingle()
+      const from = Math.max(Date.now(), last ? Date.parse(String(last.next_attempt_at)) + QUEUE_STEP_MS : 0)
+      for (let i = 0; i < items.length; i += 500) {
+        const { error } = await db.from('webhook_deliveries').insert(items.slice(i, i + 500).map((data, n) => ({
+          user_id: userId, hook_id: hook.id, event, payload: { event, created_at, data }, status: 'pending', attempts: 0,
+          next_attempt_at: new Date(from + (i + n) * QUEUE_STEP_MS).toISOString(),
+        })))
+        if (error) throw new Error(error.message)
+      }
+    }
+  } catch (e) {
+    console.error('[webhooks] could not queue events:', (e as Error)?.message)
+  }
+}
+
+export interface NewContact { id: string; phone?: string | null; name?: string | null; email?: string | null; tags?: string[] | null }
+
+const contactPayload = (c: NewContact, source: string, extra?: Record<string, unknown>) => ({
+  contact_id: c.id, phone: isPlaceholderPhone(c.phone) ? null : c.phone || null, name: c.name || null, email: c.email || null, tags: c.tags || [], source, ...extra,
+})
+
+/** "New contact" (webhook, Zapier, Make): call it once for every contact that was really added. `bulk`: part of an import or sync. */
+export async function newContact(userId: string, c: NewContact, source: string, opts: { bulk?: boolean; extra?: Record<string, unknown> } = {}): Promise<void> {
+  const data = contactPayload(c, source, opts.extra)
+  if (opts.bulk) await queueWebhookEvents(userId, 'contact_created', [data])
+  else await emitWebhookEvent(userId, 'contact_created', data)
+}
+
+export async function newContacts(userId: string, list: NewContact[], source: string, extra?: Record<string, unknown>): Promise<void> {
+  await queueWebhookEvents(userId, 'contact_created', list.map(c => contactPayload(c, source, extra)))
+}
+
 /**
  * Send `event` to every active subscription of `userId`. Resolves when every
  * delivery finished (bounded by the 5 s timeout); never rejects.
@@ -235,12 +312,7 @@ export async function emitWebhookEvent(userId: string | null | undefined, event:
     if (!events.has(event)) return
 
     const db = supabaseAdmin()
-    const sel = await selectHooks('id, user_id, target_url, trigger_count', cols => db.from('zapier_hooks')
-      .select(cols)
-      .eq('user_id', userId).eq('event', event).eq('is_active', true)
-      .limit(MAX_HOOKS_PER_EVENT))
-    if (sel.error) return
-    const hooks = markLegacy((sel.data as HookRow[] | null) || [], sel.legacy)
+    const hooks = await activeHooks(userId, event)
     if (!hooks.length) return
 
     const payload = { event, created_at: new Date().toISOString(), data }
@@ -286,8 +358,38 @@ export async function sendTestWebhook(hookId: string, userId: string): Promise<{
   return deliver(hook as HookRow, String(hook.event), uuidv4(), body)
 }
 
-/** Retry due failed deliveries. Called by the scheduler cron every minute. */
-export async function retryWebhookDeliveries(limit = 50): Promise<{ retried: number; delivered: number }> {
+/** A paused webhook: its events wait for Resume, those older than three days are given up. */
+async function holdPaused(hookId: string): Promise<void> {
+  const db = supabaseAdmin()
+  const now = Date.now()
+  const gone = new Date(now - PAUSED_KEEP_MS).toISOString()
+  const soon = new Date(now + 3 * 60_000).toISOString() // also the row this run has just claimed
+  await db.from('webhook_deliveries').update({ status: 'failed', last_error: 'Webhook paused for more than 3 days' })
+    .eq('hook_id', hookId).eq('status', 'pending').lt('created_at', gone)
+  await db.from('webhook_deliveries').update({ next_attempt_at: new Date(now + PAUSED_RECHECK_MS).toISOString() })
+    .eq('hook_id', hookId).eq('status', 'pending').lte('next_attempt_at', soon)
+}
+
+/** After Resume: the waiting events go out in their order, one every 1.5 seconds. Returns how many. Never throws. */
+export async function resumeDeliveries(hookId: string): Promise<number> {
+  const db = supabaseAdmin()
+  const { data, error } = await db.rpc('webhook_resume_deliveries', { p_hook: hookId, p_step_ms: QUEUE_STEP_MS })
+  if (!error) return Number(data) || 0
+  if (isMissingDbObject(error)) warnMissingOnce('webhook_resume_deliveries', error)
+  else console.error('[webhooks] waiting events could not be brought forward:', error.message)
+  return 0 // the hourly check sends them
+}
+
+/** Whether the account may add one more webhook on the Integrations page. */
+export async function manualHooksLeft(userId: string): Promise<boolean> {
+  const { data, error } = await supabaseAdmin().from('zapier_hooks').select('id, source').eq('user_id', userId).limit(1000)
+  if (error && isMissingDbObject(error)) return true
+  if (error) throw new Error(error.message)
+  return (data || []).filter(h => !h.source || h.source === 'manual').length < MAX_MANUAL_HOOKS
+}
+
+/** Sends the due deliveries: failed ones again, queued ones for the first time. Called by the scheduler cron every minute. */
+export async function retryWebhookDeliveries(limit = 40): Promise<{ retried: number; delivered: number }> {
   const db = supabaseAdmin()
   const { data: due, error } = await db.from('webhook_deliveries')
     .select('id, hook_id, event, payload, attempts')
@@ -303,7 +405,10 @@ export async function retryWebhookDeliveries(limit = 50): Promise<{ retried: num
 
   let delivered = 0
   const nowIso = new Date().toISOString()
-  await Promise.allSettled(due.map(async row => {
+  const pausedSeen = new Set<string>()
+  // Two groups, so that an endpoint gets at most half of them at the same moment.
+  const half = Math.ceil(due.length / 2)
+  for (const group of [due.slice(0, half), due.slice(half)]) await Promise.allSettled(group.map(async row => {
     // Claim THIS row with a conditional update: only the run that moves
     // next_attempt_at forward while it is still due delivers it, so
     // overlapping cron runs never deliver the same row twice.
@@ -318,13 +423,19 @@ export async function retryWebhookDeliveries(limit = 50): Promise<{ retried: num
       .eq('id', row.hook_id).maybeSingle())
     const found = sel.data as (HookRow & { is_active?: boolean | null }) | null
     const hook = found && sel.legacy ? { ...found, noSecretColumn: true } : found
-    if (!hook || hook.is_active === false) {
-      await db.from('webhook_deliveries').update({ status: 'failed', last_error: 'Webhook removed or disabled' }).eq('id', row.id)
+    if (sel.error) return // tried again in two minutes
+    if (!hook) {
+      await db.from('webhook_deliveries').update({ status: 'failed', last_error: 'Webhook removed' }).eq('id', row.id)
+      return
+    }
+    // Like a paused webhook: the events wait and go out once the app is approved again.
+    if (hook.is_active === false || (await hooksOfSuspendedApps(hook.user_id)).has(hook.id)) {
+      if (!pausedSeen.has(hook.id)) { pausedSeen.add(hook.id); await holdPaused(hook.id) }
       return
     }
     const outcome = await deliver(hook as HookRow, String(row.event), String(row.id), JSON.stringify(row.payload))
     await recordOutcome(hook as HookRow, outcome)
-    const attempts = (row.attempts || 1) + 1
+    const attempts = (row.attempts ?? 1) + 1
     if (outcome.ok) {
       delivered++
       await db.from('webhook_deliveries').update({

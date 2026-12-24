@@ -1,3 +1,4 @@
+import { symbolOrder } from '@/lib/symbol-order'
 import React, { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/router'
 import Link from 'next/link'
@@ -16,17 +17,18 @@ import {
 import { LoadError } from '@/components/analytics/LoadError'
 import { Notice } from '@/components/settings/Shared'
 import { errorStatus } from '@/components/campaigns/shared'
-import { NoteComposer } from '@/components/crm/Notes'
+import { NoteComposer, PinnedNotes, notesChanged, type NoteData } from '@/components/crm/Notes'
 import { RemindMeButton } from '@/components/crm/RemindMe'
 import { TaskModal } from '@/components/crm/TaskModal'
 import { TaskRow, type TaskRowData } from '@/components/crm/TaskRow'
 import { Timeline } from '@/components/crm/Timeline'
 import { ContactAiCard } from '@/components/ai-crm/ContactAiCard'
 import {
-  ScoreRing, SourceLabel, StageBadge, contactName, crmErrorText, useCrmT, type CrmKey, type CrmPlan, type Person,
+  ScoreRing, SourceLabel, StageBadge, contactName, crmErrorText, formerMember, useCrmT, type CrmKey, type CrmPlan, type Person,
 } from '@/components/crm/shared'
 import { LIFECYCLE_STAGES, PER_OCCURRENCE_RULES, scoreBand, type ScoreLine, type ScoreRules } from '@/lib/crm/core'
 import { useT } from '@/lib/i18n-local'
+import { OWN_CHANNELS, OWN_FORMS, sourceDetailText } from '@/lib/crm/source-detail'
 import dict from '@/locales/dashboard/crm/profile'
 import { phoneText } from '@/lib/channels/phone-display'
 import scoreDict from '@/locales/dashboard/crm/score'
@@ -46,6 +48,7 @@ interface Profile {
   stats: { total: number; inbound: number; outbound: number; last_activity: string | null }
   open_tasks: TaskRowData[]
   deals: Array<{ id: string; title: string; stage: string | null; status: string; value: number | null; currency: string | null }>
+  pinned_notes: NoteData[]
   lifecycle_history: Array<{ id: string; from_stage: string | null; to_stage: string; reason: string; changed_by: string | null; created_at: string }>
   score: { score: number; breakdown: ScoreLine[]; updated_at: string | null; rules: ScoreRules | null }
 }
@@ -69,7 +72,7 @@ function FieldsCard({ contactId, fields, values, canEdit, onSaved }: {
     if (f.type === 'number') return <span className="tabular">{fmtNumber(Number(v))}</span>
     if (f.type === 'currency') {
       let s = v
-      try { s = new Intl.NumberFormat(locale, { style: 'currency', currency: f.currency || 'USD' }).format(Number(v)) } catch { /* keep raw */ }
+      try { s = symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency: f.currency || 'USD' }).format(Number(v))) } catch { /* keep raw */ }
       return <span className="tabular" dir="ltr">{s}</span>
     }
     if (f.type === 'date') return <span>{fmtDate(`${v}T12:00:00`)}</span>
@@ -226,14 +229,11 @@ export default function CrmContactPage() {
     try { await axios.patch(`/api/crm/contacts/${id}`, body); toast.success(ok); refresh(); qc.invalidateQueries('crm-contacts') } catch (e) { toast.error(crmErrorText(e, tc)) }
   }
   const addNote = async (body: string) => {
-    try { await axios.post('/api/crm/notes', { contact_id: id, body }); toast.success(tc('note_added')); qc.invalidateQueries(['crm-timeline', id]); return true } catch (e) { toast.error(crmErrorText(e, tc)); return false }
+    try { await axios.post('/api/crm/notes', { contact_id: id, body }); toast.success(tc('note_added')); notesChanged(qc, id); return true } catch (e) { toast.error(crmErrorText(e, tc)); return false }
   }
 
-  const sourceDetail = useMemo(() => {
-    const s = c?.source_detail
-    if (!s || typeof s !== 'object') return null
-    return Object.entries(s as Record<string, unknown>).filter(([, v]) => typeof v === 'string' || typeof v === 'number').slice(0, 3).map(([k, v]) => `${k}: ${v}`).join(' · ')
-  }, [c?.source_detail])
+  const sourceDetail = sourceDetailText(c?.source_detail, (kind, code) =>
+    ((kind === 'form' ? OWN_FORMS : OWN_CHANNELS) as readonly string[]).includes(code) ? t(`sd_${code}` as 'sd_booking') : null)
 
   if (!id || q.isLoading) return (
     <DashboardLayout title={t('eyebrow')}>
@@ -319,7 +319,7 @@ export default function CrmContactPage() {
                   </Field>
                   <Field label={t('owner')}>
                     <Select size="sm" value={c.owner_id || ''} disabled={!canEdit} onChange={e => patch({ owner_id: e.target.value || null }, t('owner_changed'))}
-                      options={[{ value: '', label: tc('unassigned') }, ...d.people.map(p => ({ value: p.id, label: p.id === d.me ? tc('you') : p.name }))]} />
+                      options={[{ value: '', label: tc('unassigned') }, ...d.people.map(p => ({ value: p.id, label: p.id === d.me ? tc('you') : p.name })), ...formerMember(d.people, c.owner_id, tc('former_member'))]} />
                   </Field>
                 </div>
 
@@ -410,7 +410,10 @@ export default function CrmContactPage() {
                   <NoteComposer people={d.people} me={d.me} onSubmit={addNote} />
                 </div>
               )}
-              <div className={cn(canEdit ? 'mt-5 border-t border-line-soft pt-5' : 'mt-4')}>
+              {d.pinned_notes?.length > 0 && (
+                <div className="mt-5"><PinnedNotes contactId={id} notes={d.pinned_notes} people={d.people} me={d.me} canEdit={canEdit} isManager={isManager} /></div>
+              )}
+              <div className={cn(canEdit || d.pinned_notes?.length > 0 ? 'mt-5 border-t border-line-soft pt-5' : 'mt-4')}>
                 <Timeline contactId={id} people={d.people} me={d.me} canEdit={canEdit} isManager={isManager} hasDeals={d.deals.length > 0} />
               </div>
             </Card>

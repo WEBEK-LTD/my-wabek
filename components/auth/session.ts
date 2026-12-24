@@ -24,9 +24,11 @@ export function describeAuthError(err: any): AuthErrorView {
   // Account governance (IP allow-list, SSO required).
   if (err.response.data?.code === 'ip_not_allowed') return { body: 'err_ip_blocked', tone: 'warning' }
   if (err.response.data?.code === 'sso_required') return { body: 'err_sso_required', tone: 'warning' }
+  if (err.response.data?.code === 'team_access_revoked') return QUERY_ERRORS.team_access_revoked
   if (/suspended/i.test(msg)) return { title: 'err_suspended_t', body: 'err_suspended_d', tone: 'danger' }
   const locked = msg.match(/locked\. Try again in (\d+)/i)
   if (locked) return { title: 'err_locked_t', body: 'err_locked_d', vars: { mins: Number(locked[1]) }, tone: 'warning' }
+  if (err.response.data?.code === 'maintenance') return QUERY_ERRORS.maintenance
   if (/locked/i.test(msg)) return { title: 'err_locked_t', body: 'err_locked_d_generic', tone: 'warning' }
   // Five wrong codes: that code is dead, but a new one can be requested right away.
   if (err.response.data?.code === 'otp_exhausted' || /request a new code/i.test(msg)) return { body: 'err_otp_exhausted', tone: 'danger' }
@@ -41,9 +43,13 @@ export function describeAuthError(err: any): AuthErrorView {
 }
 
 const QUERY_ERRORS: Record<string, AuthErrorView> = {
+  account_suspended: { title: 'err_suspended_t', body: 'err_suspended_d', tone: 'danger' },
+  team_access_revoked: { title: 'err_team_access_t', body: 'err_team_access_d', tone: 'danger' },
+  server_error: { body: 'err_generic', tone: 'danger' },
   invalid_link: { body: 'err_magic', tone: 'danger' },
   oauth_unverified: { title: 'err_oauth_unverified_t', body: 'err_oauth_unverified', tone: 'warning' },
   registration_disabled: { body: 'reg_err_disabled', tone: 'warning' },
+  maintenance: { body: 'err_maintenance', tone: 'warning' },
   no_code: { body: 'err_oauth_no_code', tone: 'danger' },
   no_token: { body: 'err_oauth_no_code', tone: 'danger' },
   exchange_failed: { body: 'err_oauth_no_code', tone: 'danger' },
@@ -62,6 +68,9 @@ const QUERY_ERRORS: Record<string, AuthErrorView> = {
   sso_state: { body: 'err_oauth_state', tone: 'warning' },
   ip_recovery_invalid: { body: 'err_ip_recovery_invalid', tone: 'warning' },
 }
+
+/** Whether the login page has its own message for this code. */
+export const knownSignInError = (code: unknown): code is string => typeof code === 'string' && Object.prototype.hasOwnProperty.call(QUERY_ERRORS, code)
 
 /** Messages for `?error=` on the login page (OAuth / magic link failures). */
 export function describeQueryError(code: unknown): AuthErrorView | null {

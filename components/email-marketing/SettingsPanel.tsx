@@ -1,6 +1,6 @@
 // Email marketing settings: the account's own sending provider, sender
 // identity (company + postal address), test send and the event webhook URL.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
@@ -11,7 +11,9 @@ import { Button, Card, ConfirmDialog, Field, Input, Select, Skeleton, Switch, Ta
 import { SectionHeader } from '@/components/growth/shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/channels/email-marketing'
-import { EmailLoadState, errText, LANGS, type Lang } from './shared'
+import { useLeaveGuard } from '@/hooks/useLeaveGuard'
+import { hexColor } from '@/lib/hex-color'
+import { emailErrorText, EmailLoadState, errText, LANGS, rebase, type Lang } from './shared'
 
 type Provider = 'smtp' | 'sendgrid' | 'mailgun' | 'ses'
 type Key = keyof typeof messages.en
@@ -51,17 +53,18 @@ function toForm(d: SettingsData['settings']): Form {
   }
 }
 
-function buildBody(f: Form) {
+const IDENTITY: (keyof Form)[] = ['company_name', 'physical_address', 'brand_color', 'default_language']
+const changed = (f: Form, base: Form, keys: (keyof Form)[]) => keys.some(k => f[k] !== base[k])
+
+function providerBody(f: Form) {
   const provider_config: Record<string, unknown> = { provider: f.provider, from_email: f.from_email.trim(), from_name: f.from_name.trim() || null, reply_to: f.reply_to.trim() || null }
   if (f.provider === 'smtp') provider_config.smtp = { host: f.smtp_host.trim(), port: Number(f.smtp_port) || 587, secure: f.smtp_secure, user: f.smtp_user, pass: f.smtp_pass }
   if (f.provider === 'sendgrid') provider_config.sendgrid = { api_key: f.sg_key }
   if (f.provider === 'mailgun') provider_config.mailgun = { api_key: f.mg_key, domain: f.mg_domain.trim(), region: f.mg_region }
   if (f.provider === 'ses') provider_config.ses = { access_key_id: f.ses_key.trim(), secret_access_key: f.ses_secret, region: f.ses_region.trim() }
-  return {
-    provider_config, company_name: f.company_name, physical_address: f.physical_address, brand_color: f.brand_color, default_language: f.default_language,
-    ...(f.signing_key.trim() ? { webhook_signing_key: f.signing_key.trim() } : {}),
-  }
+  return { provider_config }
 }
+const identityBody = (f: Form) => ({ company_name: f.company_name, physical_address: f.physical_address, brand_color: f.brand_color, default_language: f.default_language })
 
 function Secret({ label, value, onChange, hint }: { label: string; value: string; onChange: (v: string) => void; hint?: string }) {
   const { t } = useT(messages)
@@ -83,31 +86,43 @@ function CopyRow({ url }: { url: string }) {
 }
 
 export function SettingsPanel({ canEdit }: { canEdit: boolean }) {
-  const { t, fmtRelative } = useT(messages)
+  const { t, lang, fmtRelative } = useT(messages)
   const has = (k: string) => k in messages.en
   const qc = useQueryClient()
   const q = useQuery<SettingsData>('email-mkt-settings', () => axios.get('/api/email-marketing/settings').then(r => r.data))
   const [f, setF] = useState<Form>(toForm(null))
-  const [saving, setSaving] = useState(false)
+  const [saving, setSaving] = useState<'provider' | 'identity' | 'key' | null>(null)
   const [testTo, setTestTo] = useState('')
   const [testing, setTesting] = useState(false)
   const [rotateOpen, setRotateOpen] = useState(false)
-  useEffect(() => { if (q.data) setF(toForm(q.data.settings)) }, [q.data])
+  // Each part is saved on its own: what is typed in the other parts stays.
+  const base = useRef<Form>(toForm(null))
+  const take = (d: SettingsData, sent: Form) => { const to = toForm(d.settings); base.current = to; setF(cur => rebase(cur, sent, to)) }
+  useEffect(() => { if (q.data) take(q.data, base.current) }, [q.data])
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF(p => ({ ...p, [k]: v }))
 
-  if (q.error) return <EmailLoadState error={q.error} onRetry={() => q.refetch()} notMigrated={t('err_not_migrated')} />
+  const stored = toForm(q.data?.settings || null)
+  const provDirty = !!q.data && changed(f, stored, (Object.keys(f) as (keyof Form)[]).filter(k => !IDENTITY.includes(k) && k !== 'signing_key'))
+  const idDirty = !!q.data && changed(f, stored, IDENTITY)
+  const colorBad = !hexColor(f.brand_color)
+  useLeaveGuard(canEdit && (provDirty || idDirty || !!f.signing_key.trim()), t('leave_question'))
+
+  if (q.error && !q.data) return <EmailLoadState error={q.error} onRetry={() => q.refetch()} notMigrated={t('err_not_migrated')} />
   if (q.isLoading || !q.data) return <div className="grid gap-6 lg:grid-cols-2"><Card><Skeleton lines={6} /></Card><Card><Skeleton lines={6} /></Card></div>
 
-  const dirty = JSON.stringify(f) !== JSON.stringify(toForm(q.data.settings))
   const s = q.data.settings
-  const save = async () => {
-    setSaving(true)
+  const save = async (part: 'provider' | 'identity' | 'key', body: Record<string, unknown>, done: Key = 'saved') => {
+    const keys = (Object.keys(f) as (keyof Form)[]).filter(k => (part === 'key' ? k === 'signing_key' : part === 'identity' ? IDENTITY.includes(k) : !IDENTITY.includes(k) && k !== 'signing_key'))
+    // The parts that were not saved count as changed since the last answer, the saved one since now.
+    const sent = { ...base.current, ...Object.fromEntries(keys.map(k => [k, f[k]])) } as Form
+    setSaving(part)
     try {
-      const r = await axios.put('/api/email-marketing/settings', buildBody(f))
+      const r = await axios.put('/api/email-marketing/settings', body)
+      take(r.data, sent)
       qc.setQueryData('email-mkt-settings', r.data)
       void qc.invalidateQueries('email-mkt-campaigns')
-      toast.success(t('saved'))
-    } catch (e) { toast.error(errText<Key>(e, t, has)) } finally { setSaving(false) }
+      toast.success(t(done))
+    } catch (e) { toast.error(errText<Key>(e, t, has)) } finally { setSaving(null) }
   }
   const test = async () => {
     setTesting(true)
@@ -116,7 +131,7 @@ export function SettingsPanel({ canEdit }: { canEdit: boolean }) {
       toast.success(t('test_sent'))
     } catch (e) {
       const b = (e as { response?: { data?: { code?: string; error?: string } } })?.response?.data
-      toast.error(b?.code === 'send_failed' ? t('test_failed', { error: b.error || '' }) : errText<Key>(e, t, has))
+      toast.error(b?.code === 'send_failed' ? t('test_failed', { error: emailErrorText(b.error || '', lang) }) : errText<Key>(e, t, has))
     } finally { setTesting(false); void q.refetch() }
   }
   const rotate = async () => {
@@ -124,13 +139,15 @@ export function SettingsPanel({ canEdit }: { canEdit: boolean }) {
     setRotateOpen(false)
   }
   const hooks = q.data.webhooks
+  const providerStored = s?.provider_config?.provider === f.provider
+  const keySet = !!s?.webhook_signing_key_set && providerStored
 
   return (
     <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
       <div className="flex min-w-0 flex-col gap-6">
         <Card padding="none">
           <SectionHeader title={t('set_provider')} subtitle={t('set_provider_sub')} icon={ServerStackIcon}
-            action={canEdit ? <Button size="sm" loading={saving} disabled={!dirty} onClick={save}>{t('save')}</Button> : undefined} />
+            action={canEdit ? <Button size="sm" loading={saving === 'provider'} disabled={!provDirty} onClick={() => save('provider', providerBody(f))}>{t('save')}</Button> : undefined} />
           <fieldset disabled={!canEdit} className="flex flex-col gap-4 p-5 sm:p-6">
             <div className="-mx-1 overflow-x-auto px-1 pb-1">
               <Tabs variant="segmented" size="sm" value={f.provider} onChange={v => set('provider', v as Provider)} aria-label={t('set_provider')}
@@ -178,15 +195,15 @@ export function SettingsPanel({ canEdit }: { canEdit: boolean }) {
 
         <Card padding="none">
           <SectionHeader title={t('set_identity')} subtitle={t('set_identity_sub')} icon={BuildingOffice2Icon} tone="violet"
-            action={canEdit ? <Button size="sm" loading={saving} disabled={!dirty} onClick={save}>{t('save')}</Button> : undefined} />
+            action={canEdit ? <Button size="sm" loading={saving === 'identity'} disabled={!idDirty || colorBad} onClick={() => save('identity', identityBody(f))}>{t('save')}</Button> : undefined} />
           <fieldset disabled={!canEdit} className="flex flex-col gap-4 p-5 sm:p-6">
             <Field label={t('company_name')} required><Input dir="auto" value={f.company_name} maxLength={120} onChange={e => set('company_name', e.target.value)} /></Field>
             <Field label={t('address')} required><Textarea dir="auto" rows={2} value={f.physical_address} maxLength={400} onChange={e => set('physical_address', e.target.value)} /></Field>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label={t('brand_color')}>
+              <Field label={t('brand_color')} error={colorBad ? t('color_invalid') : undefined}>
                 <div className="flex items-center gap-2">
-                  <input type="color" value={f.brand_color} onChange={e => set('brand_color', e.target.value)} aria-label={t('brand_color')} className="h-10 w-12 shrink-0 cursor-pointer rounded-lg border border-line bg-surface p-1" />
-                  <Input dir="ltr" value={f.brand_color} maxLength={7} onChange={e => set('brand_color', e.target.value)} className="font-mono" />
+                  <input type="color" value={hexColor(f.brand_color) || '#0b8a92'} onChange={e => set('brand_color', e.target.value)} aria-label={t('brand_color')} className="h-10 w-12 shrink-0 cursor-pointer rounded-lg border border-line bg-surface p-1" />
+                  <Input dir="ltr" value={f.brand_color} maxLength={7} invalid={colorBad} onChange={e => set('brand_color', e.target.value)} className="font-mono" />
                 </div>
               </Field>
               <Field label={t('default_language')}>
@@ -204,7 +221,7 @@ export function SettingsPanel({ canEdit }: { canEdit: boolean }) {
             <Field label={t('test_to')}>
               <div className="flex gap-2">
                 <Input type="email" dir="ltr" value={testTo} onChange={e => setTestTo(e.target.value)} placeholder="you@company.com" />
-                <Button variant="secondary" loading={testing} disabled={!canEdit || !testTo.trim() || !s?.provider_config || dirty} onClick={test}>{t('test_btn')}</Button>
+                <Button variant="secondary" loading={testing} disabled={!canEdit || !testTo.trim() || !s?.provider_config || provDirty} onClick={test}>{t('test_btn')}</Button>
               </div>
             </Field>
             {s?.last_test_at && (
@@ -225,11 +242,23 @@ export function SettingsPanel({ canEdit }: { canEdit: boolean }) {
                 <p className="text-sm leading-relaxed text-body">{t(`wh_${f.provider}` as Key)}</p>
                 <CopyRow url={hooks[f.provider as 'sendgrid' | 'mailgun' | 'ses']} />
                 {(f.provider === 'mailgun' || f.provider === 'sendgrid') && (
-                  <Field label={t('signing_key')} hint={s?.webhook_signing_key_set ? t('signing_key_set') : f.provider === 'mailgun' ? t('signing_key_mailgun_hint') : t('signing_key_sendgrid_hint')}>
-                    <Input type="password" dir="ltr" autoComplete="new-password" disabled={!canEdit} value={f.signing_key} placeholder={s?.webhook_signing_key_set ? MASK : ''} onChange={e => set('signing_key', e.target.value)} />
+                  <>
+                  {f.provider === 'mailgun' && providerStored && !keySet && (
+                    <p className="flex items-start gap-2 rounded-xl border border-warning/30 bg-warning-bg px-3 py-2.5 text-[13px] text-warning">
+                      <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{t('signing_key_missing')}
+                    </p>
+                  )}
+                  <Field label={t('signing_key')} hint={!providerStored ? t('signing_key_first') : keySet ? t('signing_key_set') : f.provider === 'mailgun' ? t('signing_key_mailgun_hint') : t('signing_key_sendgrid_hint')}>
+                    <Input type="password" dir="ltr" autoComplete="new-password" disabled={!canEdit || !providerStored} value={f.signing_key} placeholder={keySet ? MASK : ''} onChange={e => set('signing_key', e.target.value)} />
                   </Field>
+                  </>
                 )}
-                {canEdit && f.signing_key && <Button size="sm" loading={saving} onClick={save} className="self-start">{t('save')}</Button>}
+                {canEdit && providerStored && (f.signing_key.trim() || keySet) && (
+                  <div className="flex flex-wrap gap-2">
+                    {f.signing_key.trim() && <Button size="sm" loading={saving === 'key'} onClick={() => save('key', { webhook_signing_key: f.signing_key.trim() })}>{t('save')}</Button>}
+                    {keySet && <Button size="sm" variant="ghost" loading={saving === 'key' && !f.signing_key.trim()} onClick={() => save('key', { webhook_signing_key: '' }, 'signing_key_removed')}>{t('signing_key_remove')}</Button>}
+                  </div>
+                )}
               </>
             )}
           </div>

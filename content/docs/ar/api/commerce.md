@@ -79,7 +79,7 @@ POST /api/v1/commerce/products
 GET /api/v1/commerce/orders?status=&phone=&from=2026-12-01&to=2026-12-31&page=1&limit=50
 ```
 
-`status`: ‏`new`، `confirmed`، `paid`، `shipped`، `delivered`، `cancelled`، `returned`.
+`status`: ‏`new`، `confirmed`، `paid`، `shipped`، `delivered`، `cancelled`، `returned`. و`from` و`to` يومان (`YYYY-MM-DD`) بالمنطقة الزمنية لحسابك.
 
 ### إنشاء طلب
 
@@ -102,9 +102,25 @@ POST /api/v1/commerce/orders
 
 يطبّق WABEK أسعار الكتالوج وقائمة أسعار العميل والضريبة وسعر صرف اليوم. تُحجز كمية المنتجات المتتبَّعة؛ والطلب الذي يتجاوز المخزون يُرد عليه بـ `409` والرمز `out_of_stock`.
 
+الاستجابة هي `{ "order": …, "warnings": [] }`. قد تحتوي `warnings` على `outside_delivery_zones` أو `below_minimum_order` أو `fx_rate_missing` (لا يوجد سعر صرف لهذه العملة، فيظهر الطلب منفصلًا في التقارير) أو `approval_pending`: الخصم أعلى من الحد الذي يسمح به متجرك دون مدير. تكون قيمة `approval_status` لهذا الطلب `pending`؛ فلا يمكن تأكيده أو دفعه، ولا يُرسل شيء إلى العميل، حتى يعتمد مدير الخصم من صفحة الطلب.
+
 ### طلبات المتاجر (الموصلات)
 
-أرسل `source` و`external_id` لنسخ طلب من متجرك. الاستدعاء متكرر بأمان (idempotent): أول استدعاء ينشئ الطلب (دون حجز مخزون ودون إرسال رسالة واتساب)، والاستدعاءات التالية بنفس `external_id` تنقل `status` و`payment_status` فقط.
+أرسل `source` و`external_id` لنسخ طلب من متجرك. الاستدعاء متكرر بأمان (idempotent): أول استدعاء ينشئ الطلب (دون حجز مخزون)، والاستدعاءات التالية بنفس `external_id` تنقل `status` و`payment_status` فقط. لا يُحسب ضمن حد الطلبات الشهري في باقتك إلا الطلبات الجديدة.
+
+| الحقل | النوع | إلزامي | الوصف |
+|---|---|---|---|
+| `source` | string | نعم | اسم متجرك (أحرف إنجليزية صغيرة وأرقام و`-` أو `_`) |
+| `external_id` | string | نعم | معرّف الطلب في متجرك |
+| `customer_phone` | string | نعم (للجديد) | رقم واتساب مع رمز الدولة، أرقام فقط |
+| `items` | object[] | نعم (للجديد) | ‏`{ external_product_id, name, sku, unit_price, quantity }` |
+| `discount_total` | number | لا | الخصم على البضاعة كمبلغ |
+| `delivery_fee` | number | لا | رسوم التوصيل |
+| `status` | string | لا | حالة الطلب في متجرك. يمكن أن تتقدّم مباشرةً، مثل الانتقال من `new` إلى `shipped` أو `delivered` عند الدفع عند الاستلام؛ ولا تعود إلى الوراء أبدًا |
+| `payment_status` | string | لا | ‏`unpaid` أو `paid` أو `refunded` |
+| `notify` | boolean | لا | `true` يرسل إلى العميل رسالة واتساب للحالة الجديدة. الافتراضي `false`: لا تصل العميل أي رسالة، فيمكنك نسخ طلباتك السابقة أيضًا |
+
+تعمل الحقول `customer_name` و`currency` و`address` و`notes` كما في قسم «إنشاء طلب». الطلب المدفوع أصلًا عند إرساله أول مرة لا يكسب نقاط ولاء ولا يُطلب له تقييم، إلا إذا كانت `notify` تساوي `true`؛ أما الذي يُدفع لاحقًا فيكسب نقاطه.
 
 ```json
 {
@@ -119,6 +135,8 @@ POST /api/v1/commerce/orders
   "delivery_fee": 20
 }
 ```
+
+الاستجابة هي `{ "order": …, "created": true, "warnings": [] }` بالحالة `201` لطلب جديد، أو `200` مع `"created": false` لطلب موجود من قبل. تحمل `order.status` دائمًا حالة الطلب الآن. إذا تعذّر ضبط الحالة التي أرسلتها، لأن الطلب في مرحلة أبعد أو أُلغي، تحتوي `warnings` على `status_not_moved`؛ والقيمة التي لا يعرفها WABEK تعطي `unknown_status` أو `unknown_payment_status`.
 
 ### عرض طلب
 
@@ -136,9 +154,9 @@ PATCH /api/v1/commerce/orders/{id}
 |---|---|---|---|
 | `status` | string | نعم | الحالة التالية. الانتقالات المسموحة: new ← confirmed / paid / cancelled؛ confirmed ← paid / shipped / cancelled؛ paid ← shipped / delivered / cancelled / returned؛ shipped ← delivered / returned / cancelled؛ delivered ← returned |
 | `tracking` | string | لا | يُضاف إلى رسالة «تم الشحن» |
-| `notify` | boolean | لا | `false` يغيّر الحالة دون مراسلة العميل |
+| `notify` | boolean | لا | الافتراضي `true`: تصل العميل رسالة الحالة الجديدة. `false` يغيّرها دون رسالة |
 
-الانتقال غير المسموح يُرد عليه بـ `409` والرمز `invalid_transition`.
+الانتقال غير المسموح يُرد عليه بـ `409` والرمز `invalid_transition`. الطلب الذي ينتظر خصمه اعتماد مدير (`approval_pending`) أو رُفض خصمه (`approval_rejected`) لا يمكن إلا إلغاؤه حتى يُتخذ القرار من صفحة الطلب.
 
 ### كائن الطلب
 
@@ -149,6 +167,7 @@ PATCH /api/v1/commerce/orders/{id}
     "number": 1048,
     "status": "new",
     "payment_status": "pending",
+    "approval_status": "not_required",
     "payment_method": "instapay",
     "payment_reference": "WB1048K7",
     "customer": { "phone": "201001234567", "name": "Mariam", "contact_id": null },
@@ -176,7 +195,7 @@ PATCH /api/v1/commerce/orders/{id}
 }
 ```
 
-`exchange_rate` هو عدد وحدات `currency` مقابل 1 من `base_currency` في يوم إنشاء الطلب (`0` = لم يُحدَّد سعر).
+`exchange_rate` هو عدد وحدات `currency` مقابل 1 من `base_currency` في يوم إنشاء الطلب (`0` = لم يُحدَّد سعر). وقيمة `approval_status` هي `not_required` أو `pending` أو `approved` أو `rejected`.
 
 ## روابط الدفع
 
@@ -225,13 +244,13 @@ POST /api/v1/commerce/payment-match
 
 | الحالة | `code` | السبب |
 |---|---|---|
-| `400` | ‏`invalid`، `no_items`، `invalid_phone`، `fx_rate_missing` … | طلب غير صالح (يوضّح `error` السبب) |
+| `400` | ‏`invalid`، `no_items`، `invalid_phone`، `fx_rate_missing`، `nothing_due` … | طلب غير صالح (يوضّح `error` السبب) |
 | `401` | — | مفتاح API غير صالح |
 | `403` | `plan_feature` | باقتك لا تتضمن التجارة |
 | `403` | `plan_limit` | بلغت حد المنتجات أو الطلبات الشهرية في باقتك |
 | `403` | `permission_denied` | المفتاح لا يملك `contacts:read` / `contacts:write` |
 | `404` | `not_found` | الطلب غير موجود |
-| `409` | ‏`out_of_stock`، `invalid_transition`، `approval_pending` | لا يمكن تغيير الطلب بهذه الطريقة |
+| `409` | ‏`out_of_stock`، `invalid_transition`، `approval_pending`، `approval_rejected` | لا يمكن تغيير الطلب بهذه الطريقة |
 | `429` | `rate_limited` | طلبات كثيرة جدًا |
 | `502` | `provider_error` | رفض مزوّد الدفع الطلب |
 

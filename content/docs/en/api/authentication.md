@@ -8,7 +8,7 @@ slug: api/authentication
 
 # Authentication
 
-Every API request is authenticated with an API key tied to your account. Each key grants full access to your account's API endpoints, so treat it like a password.
+Every API request is authenticated with an API key tied to your account. The default key has full access to your account's API endpoints; a named key can be limited to some [permissions](/docs/security/api-keys#permissions). Treat every key like a password.
 
 ## Base URL
 
@@ -69,7 +69,7 @@ For compatibility with older installs, some endpoints still accept the key in th
 | `/api/v1/*` | ✅ | ✅ | ✅ |
 | `/api/gateway/whatsapp` | ✅ | ✅ | ✅ (and `api_key` in the body) |
 | `/api/webhooks/wix` | ✅ | ✅ | ✅ |
-| `/api/webhooks/trigger` | ✅ | ❌ | ❌ |
+| `/api/webhooks/trigger` | ✅ | ✅ | ❌ |
 
 ## Response when authentication fails
 

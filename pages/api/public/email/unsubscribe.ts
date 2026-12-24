@@ -7,8 +7,9 @@ import { rateLimitAsync } from '@/lib/middleware'
 const limiter = rateLimitAsync({ maxRequests: 60, windowMs: 60 * 1000 })
 
 // Public unsubscribe page API (pages/email/unsubscribe.tsx).
-//   GET  ?t= → { company, color, language, email (masked), suppressed }
+//   GET  ?t= → { company, color, language, email (masked), suppressed, can_resubscribe }
 //   POST { t, action: 'unsubscribe' | 'resubscribe' } → { ok, suppressed }
+//        resubscribe answers 409 `blocked` when the address bounced, complained or was blocked by the business
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   res.setHeader('Cache-Control', 'no-store')
   if (!(await limiter(req, res))) return
@@ -29,12 +30,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           if (c?.language) language = c.language
         }
       }
-      return res.status(200).json({ company: s?.company_name || '', color: s?.brand_color || '#0B8A92', language, email: maskEmail(info.email), suppressed: info.suppressed })
+      return res.status(200).json({ company: s?.company_name || '', color: s?.brand_color || '#0B8A92', language, email: maskEmail(info.email), suppressed: info.suppressed, can_resubscribe: !info.reason || info.reason === 'unsubscribed' })
     }
     if (req.method === 'POST') {
       const action = (req.body || {}).action
       if (action === 'unsubscribe') { const r = await unsubscribe(t); return r ? res.status(200).json({ ok: true, suppressed: true }) : res.status(404).json({ error: 'not_found' }) }
-      if (action === 'resubscribe') { const ok = await resubscribe(t); return ok ? res.status(200).json({ ok: true, suppressed: false }) : res.status(404).json({ error: 'not_found' }) }
+      if (action === 'resubscribe') { const r = await resubscribe(t); return r === 'ok' ? res.status(200).json({ ok: true, suppressed: false }) : r ? res.status(409).json({ error: 'blocked', code: 'blocked' }) : res.status(404).json({ error: 'not_found' }) }
       return res.status(400).json({ error: 'invalid_action' })
     }
     return res.status(405).end()

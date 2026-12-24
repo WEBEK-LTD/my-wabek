@@ -79,7 +79,7 @@ New products above your plan's product limit are skipped and listed in `skipped`
 GET /api/v1/commerce/orders?status=&phone=&from=2026-12-01&to=2026-12-31&page=1&limit=50
 ```
 
-`status`: `new`, `confirmed`, `paid`, `shipped`, `delivered`, `cancelled`, `returned`.
+`status`: `new`, `confirmed`, `paid`, `shipped`, `delivered`, `cancelled`, `returned`. `from` and `to` are days (`YYYY-MM-DD`) in your account's time zone.
 
 ### Create an order
 
@@ -102,9 +102,25 @@ POST /api/v1/commerce/orders
 
 Catalog prices, the customer's price list, VAT and the exchange rate of the day are applied by WABEK. Products that track stock are reserved; an order for more than is in stock answers `409` with code `out_of_stock`.
 
+The answer is `{ "order": …, "warnings": [] }`. `warnings` can contain `outside_delivery_zones`, `below_minimum_order`, `fx_rate_missing` (no exchange rate for this currency: reports show the order separately) and `approval_pending`: the discount is above the limit your store allows without a manager. That order has the `approval_status` `pending`; it cannot be confirmed or paid, and nothing is sent to the customer, until a manager approves the discount on the order page.
+
 ### Store orders (connectors)
 
-Send `source` and `external_id` to mirror an order from your store. The call is idempotent: the first call creates the order (no stock is reserved and no WhatsApp message is sent), later calls with the same `external_id` only move its `status` and `payment_status`.
+Send `source` and `external_id` to mirror an order from your store. The call is idempotent: the first call creates the order (no stock is reserved), later calls with the same `external_id` only move its `status` and `payment_status`. Only new orders count towards the monthly order limit of your plan.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `source` | string | Yes | Your store's name (lowercase letters, digits, `-` or `_`) |
+| `external_id` | string | Yes | The order's id in your store |
+| `customer_phone` | string | Yes (new) | WhatsApp number with country code, digits only |
+| `items` | object[] | Yes (new) | `{ external_product_id, name, sku, unit_price, quantity }` |
+| `discount_total` | number | No | Discount on the goods, as an amount |
+| `delivery_fee` | number | No | Delivery fee |
+| `status` | string | No | Where the order is in your store. It may jump forward, e.g. from `new` straight to `shipped` or `delivered` for cash on delivery; it is never moved back |
+| `payment_status` | string | No | `unpaid`, `paid` or `refunded` |
+| `notify` | boolean | No | `true` sends the customer the WhatsApp message for the new status. Default `false`: the customer gets no message, so you can also copy your past orders |
+
+`customer_name`, `currency`, `address` and `notes` work as in “Create an order”. An order that is already paid when it is first sent earns no loyalty points and asks for no review, unless `notify` is `true`; one that is paid later earns its points.
 
 ```json
 {
@@ -119,6 +135,8 @@ Send `source` and `external_id` to mirror an order from your store. The call is 
   "delivery_fee": 20
 }
 ```
+
+The answer is `{ "order": …, "created": true, "warnings": [] }` with status `201` for a new order, or `200` with `"created": false` for one that was already there. `order.status` is always the status the order has now. When the status you sent could not be set, because the order is already further on or was cancelled, `warnings` contains `status_not_moved`; a value WABEK does not know gives `unknown_status` or `unknown_payment_status`.
 
 ### Get an order
 
@@ -136,9 +154,9 @@ PATCH /api/v1/commerce/orders/{id}
 |---|---|---|---|
 | `status` | string | Yes | Next status. Allowed moves: new → confirmed / paid / cancelled; confirmed → paid / shipped / cancelled; paid → shipped / delivered / cancelled / returned; shipped → delivered / returned / cancelled; delivered → returned |
 | `tracking` | string | No | Added to the “shipped” message |
-| `notify` | boolean | No | `false` changes the status without messaging the customer |
+| `notify` | boolean | No | Default `true`: the customer gets the message for the new status. `false` changes it without a message |
 
-A move that is not allowed answers `409` with code `invalid_transition`.
+A move that is not allowed answers `409` with code `invalid_transition`. An order whose discount waits for a manager (`approval_pending`) or was rejected (`approval_rejected`) can only be cancelled until somebody decides on the order page.
 
 ### Order object
 
@@ -149,6 +167,7 @@ A move that is not allowed answers `409` with code `invalid_transition`.
     "number": 1048,
     "status": "new",
     "payment_status": "pending",
+    "approval_status": "not_required",
     "payment_method": "instapay",
     "payment_reference": "WB1048K7",
     "customer": { "phone": "201001234567", "name": "Mariam", "contact_id": null },
@@ -176,7 +195,7 @@ A move that is not allowed answers `409` with code `invalid_transition`.
 }
 ```
 
-`exchange_rate` is the number of units of `currency` per 1 `base_currency` on the day the order was placed (`0` = no rate was set).
+`exchange_rate` is the number of units of `currency` per 1 `base_currency` on the day the order was placed (`0` = no rate was set). `approval_status` is `not_required`, `pending`, `approved` or `rejected`.
 
 ## Payment links
 
@@ -225,13 +244,13 @@ Only unpaid or partly paid orders of the last 60 days are considered, best match
 
 | Status | `code` | Cause |
 |---|---|---|
-| `400` | `invalid`, `no_items`, `invalid_phone`, `fx_rate_missing` … | Invalid request (`error` says what) |
+| `400` | `invalid`, `no_items`, `invalid_phone`, `fx_rate_missing`, `nothing_due` … | Invalid request (`error` says what) |
 | `401` | — | Invalid API key |
 | `403` | `plan_feature` | Your plan does not include commerce |
 | `403` | `plan_limit` | Product or monthly order limit of your plan reached |
 | `403` | `permission_denied` | The key lacks `contacts:read` / `contacts:write` |
 | `404` | `not_found` | Order not found |
-| `409` | `out_of_stock`, `invalid_transition`, `approval_pending` | The order cannot change that way |
+| `409` | `out_of_stock`, `invalid_transition`, `approval_pending`, `approval_rejected` | The order cannot change that way |
 | `429` | `rate_limited` | Too many requests |
 | `502` | `provider_error` | The payment provider refused the request |
 

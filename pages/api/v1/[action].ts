@@ -1,4 +1,5 @@
-import { smartSend, smartSendWAWeb, resolveProvider, isInWindow, checkSendAllowed } from '@/lib/wa-smart-send'
+import { smartSend, smartSendWAWeb, resolveProvider, isInWindow, checkSendAllowed, contactIdByPhone, phoneVariants, CODE_TEXT } from '@/lib/wa-smart-send'
+import { noCodeTemplate, type OtpTemplateAttempt } from '@/lib/otp-template'
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { handleCors, rateLimitAsync, rateLimitByKey, checkPlanLimit, contactLimitError } from '@/lib/middleware'
@@ -12,12 +13,17 @@ import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
 import { recordContactSource } from '@/lib/crm/source'
 import { apiSendContext, withApiSendLog } from '@/lib/message-logs/record'
+import { getAllowedInstances } from '@/lib/inbox-access'
+import { apiRecordAccess, applyAccess, CUSTOMER_NOT_OPEN, newContactFields, recipientOutOfScope, rowInAccess } from '@/lib/governance/scope'
+import { isApiPhone, phoneDigits } from '@/lib/api-params'
 
 // Per-IP ceiling before authentication (slows key guessing), then the
 // per-API-key limit. Both are shared across serverless instances and answer
 // 429 with a Retry-After header.
 const ipLimiter = rateLimitAsync({ maxRequests: 300, windowMs: 60 * 1000 })
 const KEY_LIMIT = { maxRequests: 100, windowMs: 60 * 1000 }
+/** Longest value of one template variable. */
+const MAX_TEMPLATE_VALUE = 1024
 
 // Permission each action needs on an API key (api_keys.permissions).
 function requiredPermission(method: string | undefined, action: string): ApiKeyPermission | null {
@@ -59,6 +65,34 @@ function otpCode(body: Record<string, any>): string | null {
     if (match) return match[1]
   }
   return null
+}
+
+type IdemClaim = { state: 'claimed' | 'busy' | 'off' } | { state: 'done'; response: unknown }
+
+/**
+ * Takes an Idempotency-Key for this request. A key is kept for 24 hours; an
+ * older entry is taken over in one step, so that two equal requests can never
+ * both get it.
+ */
+async function claimIdempotencyKey(db: ReturnType<typeof supabaseAdmin>, userId: string, key: string): Promise<IdemClaim> {
+  const off = (what: string, e: { message: string; code?: string }): IdemClaim => {
+    if (isMissingDbObject(e)) warnMissingOnce('api_idempotency_keys', e)
+    else console.error(`[v1/send] idempotency ${what} failed (sending without it):`, e.message)
+    return { state: 'off' }
+  }
+  const { error } = await db.from('api_idempotency_keys').insert({ user_id: userId, key })
+  if (!error) return { state: 'claimed' }
+  // Only a unique violation means the key was used before.
+  if (error.code !== '23505') return off('claim', error)
+  const dayAgo = new Date(Date.now() - 24 * 3600 * 1000).toISOString()
+  const { data: taken, error: takeErr } = await db.from('api_idempotency_keys')
+    .update({ response: null, created_at: new Date().toISOString() })
+    .eq('user_id', userId).eq('key', key).lt('created_at', dayAgo).select('key')
+  if (takeErr) return off('takeover', takeErr)
+  if (taken?.length) return { state: 'claimed' }
+  const { data: prior, error: priorErr } = await db.from('api_idempotency_keys').select('response').eq('user_id', userId).eq('key', key).maybeSingle()
+  if (priorErr) return off('lookup', priorErr)
+  return prior?.response ? { state: 'done', response: prior.response } : { state: 'busy' }
 }
 
 async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -112,6 +146,12 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   // POST /api/v1/send - Send a message
   if (req.method === 'POST' && action === 'send') {
     const { to, message, instance_id } = req.body
+    // A key that cannot be used is refused: ignored, a retry would send the message twice.
+    const idemHeader = Array.isArray(req.headers['idempotency-key']) ? req.headers['idempotency-key'][0] : req.headers['idempotency-key']
+    if (idemHeader !== undefined && !/^[A-Za-z0-9._:-]{8,100}$/.test(idemHeader)) {
+      logCtx.errorCode = 'validation'
+      return res.status(400).json({ error: 'Idempotency-Key must have 8-100 characters: letters, digits, ". _ : -"', code: 'invalid_idempotency_key' })
+    }
     if (!to || !message || typeof to !== 'string' || typeof message !== 'string') { logCtx.errorCode = 'validation'; return res.status(400).json({ error: 'to and message required' }) }
 
     // Get instance — specific or first available (any status)
@@ -120,6 +160,9 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     if (instance_id) {
       instanceQuery = instanceQuery.eq('id', instance_id)
     }
+    // Dashboard session of a team member: only the numbers they may use.
+    const ownNumbers = auth.actualUserId ? await getAllowedInstances(db, auth.actualUserId, auth.userId) : null
+    if (ownNumbers) instanceQuery = instanceQuery.in('id', ownNumbers)
     const { data: instances } = await instanceQuery.order('created_at', { ascending: true }).limit(instance_id ? 1 : 50)
     // Prefer the account's default connected number, then any connected, then any
     const instance = instances?.find(i => i.is_default && i.status === 'connected')
@@ -131,6 +174,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       return res.status(404).json({ error: 'No connected WhatsApp instance' })
     }
     logCtx.instanceId = instance.id
+    if (await recipientOutOfScope(await apiRecordAccess(auth), { phone: to, instance_id: instance.id })) { logCtx.errorCode = 'customer_not_open'; return res.status(400).json(CUSTOMER_NOT_OPEN) }
 
     // Plan limit + opt-out, checked once here because some paths below send
     // templates directly (the inner smartSend calls are told it is done).
@@ -139,33 +183,15 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
 
     // Optional Idempotency-Key: a retried request with the same key returns
     // the first result instead of sending the message twice.
-    const idemHeader = req.headers['idempotency-key']
-    let idemKey = typeof idemHeader === 'string' && /^[A-Za-z0-9._:-]{8,100}$/.test(idemHeader) ? idemHeader : null
+    let idemKey = idemHeader || null
     if (idemKey) {
       // Best effort: if api_idempotency_keys (migration 031) is missing or
       // unreachable, the send goes ahead without idempotency (old behaviour)
       // instead of failing with 409.
-      const { data: prior, error: priorErr } = await db.from('api_idempotency_keys')
-        .select('response, created_at')
-        .eq('user_id', auth.userId).eq('key', idemKey)
-        .gte('created_at', new Date(Date.now() - 24 * 3600 * 1000).toISOString())
-        .maybeSingle()
-      if (priorErr) {
-        if (isMissingDbObject(priorErr)) warnMissingOnce('api_idempotency_keys', priorErr)
-        else console.error('[v1/send] idempotency lookup failed (sending without it):', priorErr.message)
-        idemKey = null
-      } else {
-        if (prior?.response) return res.status(200).json({ ...(prior.response as object), idempotent_replay: true })
-        if (prior) return res.status(409).json({ error: 'A request with this Idempotency-Key is still in progress', code: 'idempotency_in_progress' })
-        const { error: claimErr } = await db.from('api_idempotency_keys').insert({ user_id: auth.userId, key: idemKey })
-        if (claimErr) {
-          // Only a unique violation means another request holds the key.
-          if (claimErr.code === '23505') return res.status(409).json({ error: 'A request with this Idempotency-Key is still in progress', code: 'idempotency_in_progress' })
-          if (isMissingDbObject(claimErr)) warnMissingOnce('api_idempotency_keys', claimErr)
-          else console.error('[v1/send] idempotency claim failed (sending without it):', claimErr.message)
-          idemKey = null
-        }
-      }
+      const claim = await claimIdempotencyKey(db, auth.userId, idemKey)
+      if (claim.state === 'done') return res.status(200).json({ ...(claim.response as object), idempotent_replay: true })
+      if (claim.state === 'busy') return res.status(409).json({ error: 'A request with this Idempotency-Key is still in progress', code: 'idempotency_in_progress' })
+      if (claim.state === 'off') idemKey = null
     }
     const releaseIdem = async () => {
       if (idemKey) await db.from('api_idempotency_keys').delete().eq('user_id', auth.userId).eq('key', idemKey).is('response', null)
@@ -175,12 +201,16 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       return res.status(200).json(payload)
     }
 
+    const { unreachableLately } = await import('@/lib/otp-delivery')
+    const unreachable = unreachableLately(db, auth.userId, to) // read now, before this message is the last one
     try {
       let result: { messageId?: string | null; error?: string; errorCode?: string } | undefined
       // true when smartSend / smartSendWAWeb already stored the message row
       let saved = false
+      // A verification code is never kept in the chat or the logs.
+      let stored = otpCode(body) ? CODE_TEXT : message
       if (resolveProvider(instance) === 'wa_web') {
-        result = await smartSendWAWeb({ userId: auth.userId, instanceId: instance.id, to, text: message, source: 'api', apiKeyId: auth.keyId, bypassLimits: true /* checked above */ })
+        result = await smartSendWAWeb({ userId: auth.userId, instanceId: instance.id, to, text: stored, recipientText: message, source: 'api', apiKeyId: auth.keyId, bypassLimits: true /* checked above */ })
         saved = true
       } else if (otpCode(body)) {
         // A sign-in code (`type: "otp"` or a `code` field): always through the
@@ -188,14 +218,12 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
         // outside the 24h window. Plain text is only a fallback inside the
         // window, when no Authentication template works on this account.
         const code = otpCode(body) as string
-        const { sendOtpTemplate } = await import('@/lib/otp-template')
-        const { getSetting } = await import('@/lib/settings')
-        const otpTemplateName = await getSetting('otp_template_name', 'wabek_otp') as string
+        const { otpTemplateName, sendOtpTemplate } = await import('@/lib/otp-template')
         const otpResult = await sendOtpTemplate({
           phoneNumberId: instance.phone_number_id,
           accessToken:   instance.access_token,
           to,
-          templateName:  otpTemplateName,
+          templateName:  await otpTemplateName(),
           code,
         })
         if (otpResult.sent) {
@@ -203,15 +231,16 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
         } else {
           const inWindow = await isInWindow((instance as any)?.user_id || (instance as any)?.userId || '', to, (instance as any)?.id || '')
           if (!inWindow) {
-            const lastAttempt = otpResult.attempts[otpResult.attempts.length - 1]
+            logCtx.errorCode = lastCode(otpResult.attempts) || 'template_failed'
             await releaseIdem(); return res.status(422).json({
               error: 'Failed to deliver the verification code',
-              detail: `Tried the Authentication template(s), but all attempts failed. Last error: ${lastAttempt?.error || 'Unknown error'}. Configure "OTP Template Name" in Settings → Security & OTP to match an Approved Authentication template in Meta Business Manager.`,
+              detail: codeNotSentText(otpResult.attempts),
+              code: 'template_failed', ...(noCodeTemplate(otpResult.attempts) ? { reason: 'otp_template_missing' } : {}),
               attempts: otpResult.attempts,
             })
           }
           console.error('[v1/send] OTP template failed, sending text inside the 24h window:', JSON.stringify(otpResult.attempts))
-          result = await smartSend({ userId: auth.userId, instanceId: instance.id, phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to: to, text: message, source: 'api', apiKeyId: auth.keyId, bypassLimits: true /* checked above */ })
+          result = await smartSend({ userId: auth.userId, instanceId: instance.id, phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to: to, text: stored, recipientText: message, source: 'api', apiKeyId: auth.keyId, bypassLimits: true /* checked above */ })
           saved = true
         }
       } else {
@@ -236,25 +265,25 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
             ? message.match(/\b(\d{4,8})\b/)
             : null
           if (codeMatch) {
-            const { sendOtpTemplate } = await import('@/lib/otp-template')
-            const { getSetting } = await import('@/lib/settings')
-            const otpTemplateName = await getSetting('otp_template_name', 'wabek_otp') as string
-
+            const { otpTemplateName, sendOtpTemplate } = await import('@/lib/otp-template')
             const otpResult = await sendOtpTemplate({
               phoneNumberId: instance.phone_number_id,
               accessToken:   instance.access_token,
               to,
-              templateName:  otpTemplateName,
+              templateName:  await otpTemplateName(),
               code:          codeMatch[1],
             })
 
             if (otpResult.sent) {
               result = { messageId: otpResult.messageId }
+              stored = CODE_TEXT
             } else {
-              const lastAttempt = otpResult.attempts[otpResult.attempts.length - 1]
+              logCtx.errorCode = lastCode(otpResult.attempts) || 'outside_window'
               await releaseIdem(); return res.status(422).json({
                 error: 'Failed to deliver message outside the 24h window',
-                detail: `Detected a verification code (${codeMatch[1]}) and tried sending via Authentication template(s), but all attempts failed. Last error: ${lastAttempt?.error || 'Unknown error'}. Configure "OTP Template Name" in Settings → Security & OTP to match an Approved Authentication template in Meta Business Manager.`,
+                code: 'outside_window',
+                detail: codeNotSentText(otpResult.attempts),
+                ...(noCodeTemplate(otpResult.attempts) ? { reason: 'otp_template_missing' } : {}),
                 attempts: otpResult.attempts,
               })
             }
@@ -262,16 +291,29 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
             // Not an OTP code. Outside the window we still need an approved
             // TEMPLATE to deliver anything. Use either:
             //  - an explicit `template` + `template_params` provided by the caller, or
-            //  - the configured "Marketing" template (e.g. marketing_offer) with a
-            //    `customer_name` parameter, as a sensible default for campaigns.
+            //  - the platform's marketing template, but only in the form that carries
+            //    the caller's whole text ({{customer_name}} + {{offer_details}}).
+            // Never a template that says something else than the caller wrote.
+            // The account's monthly budget for templates (Messaging costs); codes are never held back.
+            const { budgetBlocks } = await import('@/lib/number-health/server/costs')
+            if (await budgetBlocks(auth.userId, to, 'marketing')) {
+              logCtx.errorCode = 'budget_cap'
+              await releaseIdem(); return res.status(403).json({ error: 'Monthly messaging budget reached', code: 'budget_cap' })
+            }
             const { sendTemplateMessage } = await import('@/lib/whatsapp')
             const { getTemplateName } = await import('@/lib/wa-smart-send')
 
             const explicitTemplate: string | undefined = body.template
             const customerName: string = body.template_params?.customer_name || body.customer_name || 'Customer'
             // Sanitize for use as a Meta template parameter (no newlines/tabs/4+ spaces)
-            const offerDetails: string = (message || 'We have a special offer for you.')
-              .replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim().slice(0, 1024)
+            const offerDetails: string = message.replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim()
+            if (!explicitTemplate && offerDetails.length > MAX_TEMPLATE_VALUE) {
+              logCtx.errorCode = 'outside_window'
+              await releaseIdem(); return res.status(422).json({
+                error: 'Recipient is outside the 24-hour messaging window', code: 'outside_window',
+                detail: `Plain text cannot be delivered outside the 24h window, and the text is too long for a template (max ${MAX_TEMPLATE_VALUE} characters). Pass an approved "template" with "template_params".`,
+              })
+            }
 
             const templateName = explicitTemplate || await getTemplateName('MARKETING')
 
@@ -294,12 +336,17 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
               ]
             } else {
               variantList = [
+                // A template named without parameters: most likely it has none.
+                ...(explicitTemplate ? [{ label: 'no params', components: [] }] : []),
                 { label: '2 named params: customer_name + offer_details', components: [{ type: 'body', parameters: [
                   { type: 'text', parameter_name: 'customer_name', text: customerName },
-                  { type: 'text', parameter_name: 'offer_details', text: offerDetails },
+                  { type: 'text', parameter_name: 'offer_details', text: offerDetails.slice(0, MAX_TEMPLATE_VALUE) },
                 ] }] },
-                { label: 'named param: customer_name', components: [{ type: 'body', parameters: [{ type: 'text', parameter_name: 'customer_name', text: customerName }] }] },
-                { label: 'positional {{1}}',           components: [{ type: 'body', parameters: [{ type: 'text', text: customerName }] }] },
+                // Only for a template the caller chose: these leave the text out.
+                ...(explicitTemplate ? [
+                  { label: 'named param: customer_name', components: [{ type: 'body', parameters: [{ type: 'text', parameter_name: 'customer_name', text: customerName }] }] },
+                  { label: 'positional {{1}}',           components: [{ type: 'body', parameters: [{ type: 'text', text: customerName }] }] },
+                ] : []),
               ]
             }
 
@@ -309,10 +356,12 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
               ? body.template_language
               : null
             const { templateLanguageOrder } = await import('@/lib/wa-smart-send')
+            const { withCustomerWord } = await import('@/lib/campaign-text')
             // The given language first, then 'ar' -> 'en' -> 'en_US'
             const tmplLanguages = templateLanguageOrder(requestedLang)
             const tmplAttempts: { language: string; components: string; ok: boolean; status?: number; error?: string }[] = []
             let sent = false
+            let paramsNeeded: number | null = null // what Meta says the template takes
 
             for (const language of tmplLanguages) {
               for (const variant of variantList) {
@@ -323,7 +372,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
                     to,
                     templateName,
                     languageCode: language,
-                    components: variant.components,
+                    components: explicitTemplate ? variant.components : withCustomerWord(variant.components, language),
                   })
                   result = { messageId: tmplResult?.messages?.[0]?.id }
                   tmplAttempts.push({ language, components: variant.label, ok: true })
@@ -333,6 +382,8 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
                   const status = tmplErr?.response?.status
                   const errMsg = tmplErr?.response?.data?.error?.message || tmplErr?.message || 'Unknown error'
                   tmplAttempts.push({ language, components: variant.label, ok: false, status, error: errMsg })
+                  const wanted = /expected number of params \((\d+)\)/i.exec(String(tmplErr?.response?.data?.error?.error_data?.details || errMsg))
+                  if (wanted && tmplErr?.response?.data?.error?.code === 132000) paramsNeeded = Number(wanted[1])
                   // 132001: no template in this language - other shapes cannot help
                   if (tmplErr?.response?.data?.error?.code === 132001) break
                 }
@@ -342,11 +393,20 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
 
             if (!sent) {
               const lastAttempt = tmplAttempts[tmplAttempts.length - 1]
+              if (explicitTemplate && paramsNeeded !== null) {
+                logCtx.errorCode = 'template_params'
+                await releaseIdem(); return res.status(422).json({
+                  error: `The template "${templateName}" needs ${paramsNeeded} value(s) in "template_params"`,
+                  code: 'template_params', params_needed: paramsNeeded, attempts: tmplAttempts,
+                })
+              }
+              logCtx.errorCode = 'outside_window'
               await releaseIdem(); return res.status(422).json({
                 error: 'Recipient is outside the 24-hour messaging window',
-                detail: `Plain text cannot be delivered outside the 24h window. Tried sending via the "${templateName}" template (customer_name="${customerName}"), but all attempts failed. Last error: ${lastAttempt?.error || 'Unknown error'}. ` +
-                  'Make sure this template is Approved on Meta Business Manager and its body has either a {{customer_name}} named parameter or a single {{1}} positional parameter. ' +
-                  'Alternatively, pass a "template" + "template_params" in the request to use a specific Approved template.',
+                code: 'outside_window',
+                detail: explicitTemplate
+                  ? `Plain text cannot be delivered outside the 24h window. The template "${templateName}" could not be sent. Last error: ${lastAttempt?.error || 'Unknown error'}. Check that it is Approved on Meta Business Manager and that "template_params" fits its variables.`
+                  : `Plain text cannot be delivered outside the 24h window. Pass an approved "template" with "template_params" in the request. Last error: ${lastAttempt?.error || 'Unknown error'}.`,
                 attempts: tmplAttempts,
               })
             }
@@ -359,15 +419,16 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       if (result?.error) { logCtx.errorCode = result.errorCode || null; await releaseIdem(); return res.status(502).json({ error: 'Failed to send message', detail: result.error }) }
       // Template paths above send directly — store their row once here
       if (!saved) {
-        const row = await insertMessage({ user_id: auth.userId, instance_id: instance.id, contact_id: null, direction: 'outbound', type: 'text', content: message, wa_message_id: result?.messageId || null, status: 'sent', to_phone: String(to).replace(/[^0-9]/g, '') || null, meta: { source: 'api', ...(auth.keyId ? { api_key_id: auth.keyId } : {}) } })
-        if (!row.error) {
+        const contactId = await contactIdByPhone(auth.userId, to)
+        const row = await insertMessage({ user_id: auth.userId, instance_id: instance.id, contact_id: contactId, direction: 'outbound', type: 'text', content: stored, wa_message_id: result?.messageId || null, status: 'sent', to_phone: String(to).replace(/[^0-9]/g, '') || null, meta: { source: 'api', ...(auth.keyId ? { api_key_id: auth.keyId } : {}) } })
+        if (!row.error && stored !== CODE_TEXT) {
           await emitWebhookEvent(auth.userId, 'message_sent', {
             message_id: result?.messageId || null, id: row.id, to: String(to).replace(/[^0-9]/g, ''), instance_id: instance.id,
-            contact_id: null, type: 'text', message, source: 'api', method: 'template', campaign_id: null,
+            contact_id: contactId, type: 'text', message: stored, source: 'api', method: 'template', campaign_id: null,
           })
         }
       }
-      return respondSent({ success: true, message_id: result?.messageId })
+      return respondSent({ success: true, message_id: result?.messageId, ...((await unreachable) ? { warning: 'recipient_unreachable' } : {}) })
     } catch (err: unknown) {
       const e = err as { message?: string; response?: { data?: unknown } }
       console.error('[v1/send] error:', e?.message, e?.response?.data)
@@ -381,15 +442,16 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method === 'GET' && action === 'contacts') {
     const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? ''), 10) || 100, 1), 500)
     const cursorRaw = typeof req.query.cursor === 'string' ? req.query.cursor : ''
-    let q = db.from('contacts').select('*').eq('user_id', auth.userId)
+    let q = applyAccess(db.from('contacts').select('*').eq('user_id', auth.userId), await apiRecordAccess(auth), 'contact')
       .order('created_at', { ascending: true }).order('id', { ascending: true })
     if (cursorRaw) {
       let cur: { t?: string; id?: string } | null = null
       try { cur = JSON.parse(Buffer.from(cursorRaw, 'base64url').toString('utf8')) } catch { cur = null }
-      if (!cur?.t || !cur?.id || isNaN(Date.parse(cur.t)) || !/^[0-9a-f-]{36}$/i.test(cur.id)) {
+      if (!cur?.t || !cur?.id || !CURSOR_TIME.test(cur.t) || isNaN(Date.parse(cur.t)) || !/^[0-9a-f-]{36}$/i.test(cur.id)) {
         return res.status(400).json({ error: 'Invalid cursor' })
       }
-      q = q.or(`created_at.gt.${new Date(cur.t).toISOString()},and(created_at.eq.${new Date(cur.t).toISOString()},id.gt.${cur.id})`)
+      // As the database wrote it: a JavaScript date drops the microseconds, and the page starts over.
+      q = q.or(`created_at.gt.${cur.t},and(created_at.eq.${cur.t},id.gt.${cur.id})`)
       const { data, error } = await q.limit(limit + 1)
       if (error) return res.status(500).json({ error: 'Failed to load contacts' })
       return res.status(200).json(contactsPage(data || [], limit, null))
@@ -405,20 +467,34 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method === 'POST' && action === 'contacts') {
     const { phone, name, email, tags } = req.body
     if (!phone || typeof phone !== 'string') return res.status(400).json({ error: 'phone required' })
-    // Never send `id` in the upsert: on conflict it would replace the existing
-    // contact's id and break its conversations/messages.
-    const row: Record<string, unknown> = { user_id: auth.userId, phone }
+    // Digits only, as WhatsApp itself reports numbers: "+966 50..." must be the person who writes from 96650...
+    const digits = phoneDigits(phone)
+    if (!isApiPhone(phone)) return res.status(400).json({ error: 'phone must be an international number (7-15 digits)', code: 'invalid_phone' })
+    const row: Record<string, unknown> = {}
     if (typeof name === 'string') row.name = name.slice(0, 200)
     if (typeof email === 'string') row.email = email.slice(0, 200)
     if (Array.isArray(tags)) row.tags = tags.filter(t => typeof t === 'string').slice(0, 50)
-    const { data: before } = await db.from('contacts').select('id').eq('user_id', auth.userId).eq('phone', phone).limit(1)
-    const isNew = !before?.length
-    if (isNew) {
+    const access = await apiRecordAccess(auth)
+    const find = () => db.from('contacts').select('*').eq('user_id', auth.userId).in('phone', phoneVariants(digits)).order('created_at', { ascending: true }).limit(1)
+    const { data: before, error: findErr } = await find()
+    if (findErr) return res.status(500).json({ error: 'Failed to save contact' })
+    let existing = before?.[0] || null
+    let isNew = false
+    let data = existing
+    if (!existing) {
       const lim = await checkPlanLimit(auth.userId, 'contacts')
       if (!lim.allowed) return res.status(403).json(contactLimitError(lim.limit))
+      const ins = await db.from('contacts').insert({ ...row, user_id: auth.userId, phone: digits, ...newContactFields(access) }).select().single()
+      if (ins.error?.code === '23505') existing = (await find()).data?.[0] || null // another request was faster
+      if (ins.error && !existing) return res.status(500).json({ error: 'Failed to save contact' })
+      if (!ins.error) { data = ins.data; isNew = true }
     }
-    const { data, error } = await db.from('contacts').upsert(row, { onConflict: 'user_id,phone' }).select().single()
-    if (error) return res.status(500).json({ error: 'Failed to save contact' })
+    if (existing) {
+      if (!rowInAccess(access, 'contact', existing)) return res.status(400).json(CUSTOMER_NOT_OPEN)
+      const up = Object.keys(row).length ? await db.from('contacts').update(row).eq('id', existing.id).eq('user_id', auth.userId).select().single() : { data: existing, error: null }
+      if (up.error) return res.status(500).json({ error: 'Failed to save contact' })
+      data = up.data
+    }
     if (isNew) {
       await emitWebhookEvent(auth.userId, 'contact_created', {
         contact_id: data.id, phone: data.phone, name: data.name || null, email: data.email || null,
@@ -435,8 +511,8 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     const { phone, opted_out } = req.body
     if (!phone || typeof phone !== 'string') return res.status(400).json({ error: 'phone required' })
     const optedOut = opted_out === undefined ? true : (opted_out === true || opted_out === 'true' || opted_out === 1 || opted_out === '1')
-    const { phoneVariants } = await import('@/lib/wa-smart-send')
-    const variants = phoneVariants(phone)
+    if (!isApiPhone(phone)) return res.status(400).json({ error: 'phone must be an international number (7-15 digits)', code: 'invalid_phone' })
+    const variants = phoneVariants(phoneDigits(phone))
     const { data: existing } = await db.from('contacts').select('id, opted_out').eq('user_id', auth.userId).in('phone', variants)
     let contactId: string | null = null
     let changed = false
@@ -448,7 +524,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     } else {
       const lim = await checkPlanLimit(auth.userId, 'contacts')
       if (!lim.allowed) return res.status(403).json(contactLimitError(lim.limit))
-      const { data: created, error } = await db.from('contacts').insert({ user_id: auth.userId, phone, opted_out: optedOut }).select('id, phone').maybeSingle()
+      const { data: created, error } = await db.from('contacts').insert({ user_id: auth.userId, phone: phoneDigits(phone), opted_out: optedOut }).select('id, phone').maybeSingle()
       if (error) return res.status(500).json({ error: 'Failed to save contact' })
       contactId = created?.id || null
       changed = true
@@ -476,17 +552,25 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle()
-    if (!data) return res.status(404).json({ error: 'Message not found' })
+    if (!data) {
+      // A one-time code of /api/v1/otp has no message row.
+      const { data: sentCode } = await db.from('otp_codes').select('delivery_status, delivery_error').eq('user_id', auth.userId).eq('wa_message_id', id).limit(1).maybeSingle()
+      if (!sentCode) return res.status(404).json({ error: 'Message not found' })
+      const why = sentCode.delivery_error as { message?: string } | null
+      return res.status(200).json({ id, status: sentCode.delivery_status || 'sent', error: sentCode.delivery_status === 'failed' ? why?.message || null : null })
+    }
     const meta = (data.meta || {}) as Record<string, unknown>
-    return res.status(200).json({ id, status: data.status, error: data.status === 'failed' ? (meta.error_title || meta.error || null) : null })
+    return res.status(200).json({ id, status: data.status, error: data.status === 'failed' ? (meta.error_msg || meta.error_title || meta.error || null) : null })
   }
 
   // GET /api/v1/instances - List this account's WhatsApp numbers (safe fields only)
   if (req.method === 'GET' && action === 'instances') {
-    const { data, error } = await db.from('whatsapp_instances')
+    const ownNumbers = auth.actualUserId ? await getAllowedInstances(db, auth.actualUserId, auth.userId) : null
+    const list = db.from('whatsapp_instances')
       .select('id, display_name, phone_number, status, instance_type, is_default, created_at')
       .eq('user_id', auth.userId)
       .order('created_at', { ascending: true })
+    const { data, error } = await (ownNumbers ? list.in('id', ownNumbers) : list)
     if (error) return res.status(500).json({ error: 'Failed to load instances' })
     return res.status(200).json({ instances: data || [] })
   }
@@ -513,6 +597,8 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       return res.status(403).json({ success: false, error: guard.error, code: guard.code })
     }
     const { sendOTP, OtpSendError } = await import('@/lib/otp')
+    const { unreachableLately } = await import('@/lib/otp-delivery')
+    const unreachable = await unreachableLately(db, auth.userId, phone)
     try {
       const result = await sendOTP({
         userId: auth.userId,
@@ -521,12 +607,16 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
         instanceId: typeof instance_id === 'string' ? instance_id : undefined,
         brandName: typeof brand_name === 'string' ? brand_name : undefined,
       })
-      return res.status(200).json(result)
+      return res.status(200).json({ ...result, ...(unreachable ? { warning: 'recipient_unreachable' } : {}) })
     } catch (e: unknown) {
       if (e instanceof OtpSendError) {
         const status = e.code === 'no_instance' ? 409 : e.code === 'internal' ? 500 : 502
         console.error('[v1/otp]', e.code, e.message)
-        return res.status(status).json({ success: false, error: 'Failed to send verification code', code: e.code })
+        logCtx.errorCode = e.detail.errorCode || e.code
+        return res.status(status).json({
+          success: false, error: e.detail.noTemplate ? NO_CODE_TEMPLATE : 'Failed to send verification code', code: e.code,
+          ...(e.detail.noTemplate ? { reason: 'otp_template_missing' } : {}), ...(e.detail.templates ? { templates: e.detail.templates } : {}),
+        })
       }
       console.error('[v1/otp] unexpected:', (e as Error)?.message)
       return res.status(500).json({ success: false, error: 'Failed to send verification code', code: 'internal' })
@@ -567,6 +657,18 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
 
   return res.status(404).json({ error: 'Unknown action' })
 }
+
+const NO_CODE_TEMPLATE = 'This WhatsApp number has no approved authentication template. Create one in WhatsApp Manager (or with the template assistant in WABEK), wait until Meta approves it, then try again.'
+
+const lastCode = (attempts: OtpTemplateAttempt[]) => attempts[attempts.length - 1]?.code
+
+/** Why a code could not be sent, never with the code itself. */
+function codeNotSentText(attempts: OtpTemplateAttempt[]): string {
+  if (noCodeTemplate(attempts)) return NO_CODE_TEMPLATE
+  return `No authentication template could be sent. Last error: ${attempts[attempts.length - 1]?.error || 'Unknown error'}. Check in WhatsApp Manager that the template is approved.`
+}
+
+const CURSOR_TIME = /^\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d{1,6})?(Z|[+-]\d\d(:?\d\d)?)$/
 
 /** One page of contacts: `limit` rows, has_more, and the cursor for the next page. */
 function contactsPage(rows: Record<string, any>[], limit: number, page: number | null) {

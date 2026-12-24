@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  daysLeft, dueTrialReminders, effectiveCap, isReadOnlyRank, onlyAllowedKeys, pickTrialPlan, readOnlyCount, readOnlyIds,
+  daysLeft, dueTrialReminders, isReadOnlyRank, onlyAllowedKeys, pickTrialPlan, readOnlyCount, readOnlyIds,
   sanitizeTrialSettings, trialEligibility, trialOutcome, DEFAULT_TRIAL_SETTINGS, type EligibilityInput,
 } from '@/lib/platform-growth/trial/core'
 
@@ -88,16 +88,6 @@ test('outcome: paid = converted, end or plan removed = expired', () => {
   assert.equal(trialOutcome({ ...p, userPlanId: 's' }), 'converted') // another paid plan (gift / admin)
   assert.equal(trialOutcome({ ...p, now: 1000 }), 'expired')
   assert.equal(trialOutcome({ ...p, userPlanId: null, userPlanIsFree: true }), 'expired')
-})
-
-test('limits: same reading as checkPlanLimit (-1 / 0 / n)', () => {
-  assert.equal(effectiveCap(-1, false), null)
-  assert.equal(effectiveCap(null, false), null)
-  assert.equal(effectiveCap('abc', false), null)
-  assert.equal(effectiveCap(0, false), null)  // 0 = not set = unlimited by default
-  assert.equal(effectiveCap(0, true), 0)      // PLAN_LIMIT_ZERO=none
-  assert.equal(effectiveCap(500, false), 500)
-  assert.equal(effectiveCap('2', true), 2)
 })
 
 test('over-limit: the oldest N stay editable, the rest are read-only', () => {

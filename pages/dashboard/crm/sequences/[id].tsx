@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/router'
 import Link from 'next/link'
 import { useInfiniteQuery, useQuery, useQueryClient } from 'react-query'
@@ -16,7 +16,7 @@ import { Notice } from '@/components/settings/Shared'
 import { ContactPicker } from '@/components/crm/ContactPicker'
 import { useT } from '@/lib/i18n-local'
 import dict from '@/locales/dashboard/crm-automation/sequences'
-import type { BusinessHours, StepKind } from '@/lib/crm-automation/logic'
+import { neverOpen, type BusinessHours, type StepKind } from '@/lib/crm-automation/logic'
 import type { CrmContactRef } from '@/lib/crm/types'
 import {
   autoErrorText, autoRetry, defaultHours, DelayInput, errFields, fmtDelay, HoursEditor, PlanLocked, personTargetOptions,
@@ -25,7 +25,7 @@ import {
 import { contactLabel, phoneText } from '@/lib/channels/phone-display'
 
 type K = keyof typeof dict.en
-interface Step { id?: string; delay_minutes: number; kind: StepKind; config: Record<string, unknown>; stats?: Record<string, number> }
+interface Step { id?: string; key?: string; delay_minutes: number; kind: StepKind; config: Record<string, unknown>; stats?: Record<string, number> }
 interface Seq {
   id?: string; name: string; description: string | null; is_active: boolean; instance_id: string | null
   stop_on_reply: boolean; stop_on_booking: boolean; stop_on_payment: boolean; stop_on_deal_closed: boolean; send_window: BusinessHours | null
@@ -37,7 +37,9 @@ interface Enrollment {
 const KIND_ICON: Record<StepKind, React.ElementType> = { text: ChatBubbleLeftIcon, template: DocumentTextIcon, media: PhotoIcon, task: CheckCircleIcon }
 const ST_TONE: Record<Enrollment['status'], Tone> = { active: 'info', completed: 'success', stopped: 'neutral', failed: 'danger' }
 const NEW_SEQ: Seq = { name: '', description: null, is_active: true, instance_id: null, stop_on_reply: true, stop_on_booking: true, stop_on_payment: true, stop_on_deal_closed: true, send_window: null }
+let stepKeys = 0
 const newStep = (kind: StepKind, first = false): Step => ({
+  key: `new${++stepKeys}`,
   delay_minutes: first ? 0 : 1440, kind,
   config: kind === 'task' ? { title: '', priority: 'normal', due_in_hours: 24, assignee: 'deal_owner' } : kind === 'media' ? { media_type: 'image', media_url: '', caption: '' } : kind === 'template' ? { template_name: '', template_lang: 'en', params: [] } : { text: '' },
 })
@@ -69,7 +71,7 @@ function StepCard({ step, index, count, meta, canEdit, bad, onChange, onMove, on
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-chip text-chip-ink"><Icon className="h-4 w-4" aria-hidden="true" /></span>
           <span className="text-sm font-semibold text-ink">{t('step_n', { n: index + 1 })}</span>
           <div className="order-last w-full sm:order-none sm:w-52"><Select size="sm" aria-label={t('step_n', { n: index + 1 })} disabled={!canEdit} value={step.kind}
-            onChange={e => { const k = e.target.value as StepKind; onChange({ ...newStep(k), delay_minutes: step.delay_minutes, id: step.id }) }}
+            onChange={e => { const k = e.target.value as StepKind; onChange({ ...newStep(k), delay_minutes: step.delay_minutes, id: step.id, key: step.key }) }}
             options={(['text', 'template', 'media', 'task'] as StepKind[]).map(k => ({ value: k, label: t(`kind_${k}` as K) }))} /></div>
           {canEdit && <span className="ms-auto flex">
             <Button size="icon" variant="ghost" icon={ArrowUpIcon} aria-label="↑" disabled={index === 0} onClick={() => onMove(-1)} />
@@ -189,9 +191,9 @@ function Enrollments({ seqId, canEdit, firstDelay, stepCount }: { seqId: string;
   const qc = useQueryClient()
   const [status, setStatus] = useState('all')
   const [enrolling, setEnrolling] = useState(false)
-  const q = useInfiniteQuery<{ enrollments: Enrollment[] }>(['crm-automation', 'enrollments', seqId, status],
+  const q = useInfiniteQuery<{ enrollments: Enrollment[]; next_before: string | null }>(['crm-automation', 'enrollments', seqId, status],
     ({ pageParam }) => axios.get(`/api/crm/automation/sequences/${seqId}`, { params: { ...(status !== 'all' ? { status } : {}), ...(pageParam ? { before: pageParam } : {}) } }).then(r => r.data),
-    { retry: autoRetry, getNextPageParam: last => (last.enrollments.length === 50 ? last.enrollments[last.enrollments.length - 1].enrolled_at : undefined) })
+    { retry: autoRetry, getNextPageParam: last => last.next_before || undefined })
   const rows = (q.data?.pages || []).flatMap(p => p.enrollments)
   const stop = async (id: string) => {
     try { await axios.patch(`/api/crm/automation/enrollments/${id}`, { action: 'stop' }); toast.success(t('stopped_toast')); qc.invalidateQueries(['crm-automation']) }
@@ -235,7 +237,7 @@ function Enrollments({ seqId, canEdit, firstDelay, stepCount }: { seqId: string;
 }
 
 export default function SequenceEditorPage() {
-  const { t } = useT(dict)
+  const { t, fmtNumber } = useT(dict)
   const { t: tc } = useAutoT()
   const router = useRouter()
   const qc = useQueryClient()
@@ -243,7 +245,7 @@ export default function SequenceEditorPage() {
   const isNew = id === 'new'
   const meta = useAutomationMeta()
   const canEdit = useAutoCanEdit(meta.data)
-  const q = useQuery<{ sequence: Seq & { id: string }; steps: Step[] }>(['crm-automation', 'sequence', id],
+  const q = useQuery<{ sequence: Seq & { id: string }; steps: Step[]; active: number }>(['crm-automation', 'sequence', id],
     () => axios.get(`/api/crm/automation/sequences/${id}`).then(r => r.data), { enabled: !!id && !isNew, retry: autoRetry, refetchOnWindowFocus: false })
   const [seq, setSeq] = useState<Seq>(NEW_SEQ)
   const [steps, setSteps] = useState<Step[]>([newStep('text', true)])
@@ -253,9 +255,12 @@ export default function SequenceEditorPage() {
   const [bad, setBad] = useState<Set<string>>(new Set())
   const [err, setErr] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const loaded = useRef('')
   useEffect(() => {
-    if (q.data) { setSeq({ ...NEW_SEQ, ...q.data.sequence }); setSteps(q.data.steps.length ? q.data.steps : [newStep('text', true)]); setDirty(false) }
-  }, [q.data])
+    // Read again after someone was enrolled or stopped: unsaved changes stay.
+    if (q.data && dirty && loaded.current === q.data.sequence.id) return
+    if (q.data) { loaded.current = q.data.sequence.id; setSeq({ ...NEW_SEQ, ...q.data.sequence }); setSteps(q.data.steps.length ? q.data.steps : [newStep('text', true)]); setDirty(false) }
+  }, [q.data]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (isNew) { setSeq(NEW_SEQ); setSteps([newStep('text', true)]); setDirty(false); setTab('steps') } }, [isNew])
   const upd = (patch: Partial<Seq>) => { setSeq(s => ({ ...s, ...patch })); setDirty(true) }
   const setStep = (i: number, s: Step) => { setSteps(x => x.map((y, j) => (j === i ? s : y))); setDirty(true) }
@@ -271,15 +276,16 @@ export default function SequenceEditorPage() {
         qc.invalidateQueries(['crm-automation'])
         router.replace(`/dashboard/crm/sequences/${r.data.sequence.id}`)
       } else {
-        await axios.put(`/api/crm/automation/sequences/${id}`, body)
+        const r = await axios.put(`/api/crm/automation/sequences/${id}`, body)
+        setSteps(r.data.steps) // new steps have their ids from here on
         toast.success(t('saved'))
-        qc.invalidateQueries(['crm-automation'])
         setDirty(false)
+        qc.invalidateQueries(['crm-automation'])
       }
     } catch (e) {
       const f = errFields(e)
       setBad(new Set(f.map(x => x.field)))
-      setErr(f.some(x => x.field === 'name') ? t('err_name') : f.some(x => x.field === 'steps') ? t('err_no_steps') : f.some(x => x.field.startsWith('steps.')) ? t('err_steps') : autoErrorText(e, tc))
+      setErr(f.some(x => x.field === 'name') ? t('err_name') : f.some(x => x.field === 'send_window') ? t('no_open_day') : f.some(x => x.field === 'steps') ? t('err_no_steps') : f.some(x => x.field.startsWith('steps.')) ? t('err_steps') : autoErrorText(e, tc))
     } finally { setBusy(false) }
   }
   const remove = async () => {
@@ -317,9 +323,10 @@ export default function SequenceEditorPage() {
               {!isNew && <Tabs value={tab} onChange={setTab} tabs={[{ id: 'steps', label: t('tab_steps'), icon: QueueListIcon }, { id: 'enrollments', label: t('tab_enrollments'), icon: UsersIcon }]} />}
               {tab === 'steps' || isNew ? (
                 <section aria-label={t('tab_steps')}>
+                  {!isNew && canEdit && !!q.data?.active && <Notice tone="info" className="mb-5">{q.data.active === 1 ? t('inside_one') : t('inside_n', { n: fmtNumber(q.data.active) })}</Notice>}
                   <ol>
                     {steps.map((s, i) => (
-                      <StepCard key={s.id || `n${i}`} step={s} index={i} count={steps.length} meta={meta.data!} canEdit={canEdit && !locked} bad={bad.has(`steps.${i}`)}
+                      <StepCard key={s.id || s.key || i} step={s} index={i} count={steps.length} meta={meta.data!} canEdit={canEdit && !locked} bad={bad.has(`steps.${i}`)}
                         onChange={x => setStep(i, x)} onRemove={() => { setSteps(x => x.filter((_, j) => j !== i)); setDirty(true) }}
                         onMove={d => { setSteps(x => { const a = [...x]; const j = i + d; if (j < 0 || j >= a.length) return x; [a[i], a[j]] = [a[j], a[i]]; return a }); setDirty(true) }} />
                     ))}
@@ -366,6 +373,7 @@ export default function SequenceEditorPage() {
                 <div className="flex flex-col gap-4 px-5 pb-5 pt-4">
                   <Switch size="sm" disabled={!canEdit || locked} checked={!!seq.send_window} onChange={v => upd({ send_window: v ? defaultHours() : null })} label={t('window_on')} />
                   {seq.send_window && <HoursEditor idPrefix="seq-window" value={seq.send_window} disabled={!canEdit || locked} onChange={h => upd({ send_window: h })} />}
+                  {neverOpen(seq.send_window) && <Notice tone="warning">{t('no_open_day')}</Notice>}
                 </div>
               </Card>
             </aside>

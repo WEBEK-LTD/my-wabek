@@ -11,7 +11,7 @@ import { Empty, Loader, Ltr, Screen, T, TopBar } from '@/components/ui'
 import { GateView } from '@/components/CrmKit'
 import { Guard, Notice, Tiles, ToneBadge, openWeb } from '@/components/GrowthKit'
 
-interface Answer { campaigns: EmailCampaign[]; usage: { sent_this_month: number; limit: number }; ready: boolean; suppressed: number }
+interface Answer { campaigns: EmailCampaign[]; total?: number; usage: { sent_this_month: number; limit: number }; ready: boolean; suppressed: number }
 
 export default function EmailCampaigns() {
   const gt = useGT()
@@ -41,7 +41,7 @@ function Body() {
           {d.data && !d.data.ready ? <Notice text={gt('gr_e_not_ready')} action={{ label: gt('gr_open_web'), onPress: () => void openWeb('/dashboard/email-marketing') }} /> : null}
           {u ? <Tiles items={[
             { label: u.limit >= 0 ? gt('gr_e_sent_month_of', { max: fmtNumber(u.limit) }) : gt('gr_e_sent_month'), value: fmtNumber(u.sent_this_month) },
-            { label: gt('gr_e_campaigns'), value: fmtNumber(d.data?.campaigns.length || 0) },
+            { label: gt('gr_e_campaigns'), value: fmtNumber(d.data?.total ?? d.data?.campaigns.length ?? 0) },
             { label: gt('gr_e_suppressed'), value: fmtNumber(d.data?.suppressed || 0) },
           ]} /> : null}
           <Notice tone="info" icon="template" text={gt('gr_e_editor_web')} action={{ label: gt('gr_open_web'), onPress: () => void openWeb('/dashboard/email-marketing') }} />

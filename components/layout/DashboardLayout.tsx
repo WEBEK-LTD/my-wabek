@@ -2,7 +2,7 @@ import React, { Fragment, useCallback, useEffect, useState } from 'react'
 import Head from 'next/head'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
-import { useQuery } from 'react-query'
+import { useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import { formatDistanceToNow } from 'date-fns'
 import { ar as arLocale, enUS, fr as frLocale, tr as trLocale } from 'date-fns/locale'
@@ -10,12 +10,12 @@ import { Popover, Transition } from '@headlessui/react'
 import {
   BellIcon, ChatBubbleLeftRightIcon, CheckCircleIcon, Cog6ToothIcon, CreditCardIcon,
   ExclamationTriangleIcon, InformationCircleIcon, MegaphoneIcon, PlusIcon,
-  ShieldCheckIcon, ArrowRightOnRectangleIcon, ClockIcon, BookOpenIcon,
+  ShieldCheckIcon, ArrowRightOnRectangleIcon, ClockIcon, BookOpenIcon, SparklesIcon,
 } from '@heroicons/react/24/outline'
 import { useAuthStore } from '@/lib/store'
 import { useAuth } from '@/hooks/useAuth'
 import SessionLoading from './SessionLoading'
-import { getPushStatus } from '@/lib/push-client'
+import { keepPushAlive } from '@/lib/push-client'
 import { setStoredLang, whenLangLoaded } from '@/lib/i18n'
 import { useTranslation } from '@/hooks/useTranslation'
 import { useWhiteLabel, BRAND_ASSETS } from '@/hooks/useWhiteLabel'
@@ -26,6 +26,9 @@ import { cn } from '@/components/ui/utils'
 import { DASHBOARD_SECTIONS, findActive, isItemLocked } from './nav'
 import { canOpenPath, levelAllows, type PermissionMap } from '@/lib/team-permissions'
 import { NoSymbolIcon } from '@heroicons/react/24/outline'
+import { WhatsNew, openWhatsNew } from '@/components/whats-new/WhatsNew'
+import whatsNewMessages from '@/locales/dashboard/whats-new'
+import { translate } from '@/lib/i18n-local'
 import { TrialBanner } from '@/components/platform-growth/trial/TrialBanner'
 import {
   AccountCard, CommandPalette, LanguageMenu, ShellFrame, Sidebar, SubNav,
@@ -33,6 +36,7 @@ import {
 } from './AppShell'
 import { WorkspaceSwitcher } from '@/components/governance/WorkspaceSwitcher'
 import { ImpersonationBannerSlot } from '@/components/governance/ImpersonationBanner'
+import MaintenanceScreen from './MaintenanceScreen'
 
 export interface DashboardLayoutProps {
   children: React.ReactNode
@@ -48,6 +52,8 @@ export interface DashboardLayoutProps {
   bleed?: boolean
   /** Hide the section tab bar (e.g. focused editors). */
   hideSubnav?: boolean
+  /** The page itself shows what is left of the feature when the plan does not have it. */
+  ownPlanGate?: boolean
 }
 
 /** Legacy full-height pages that offset the content padding themselves (-m-6). */
@@ -83,8 +89,8 @@ interface NotificationRow {
   params?: Record<string, unknown> | null
 }
 
-export default function DashboardLayout({ children, title: rawTitle, titleKey, bleed, hideSubnav }: DashboardLayoutProps) {
-  const { user, logout, setUser } = useAuthStore()
+export default function DashboardLayout({ children, title: rawTitle, titleKey, bleed, hideSubnav, ownPlanGate }: DashboardLayoutProps) {
+  const { user, logout, setUser, maintenance } = useAuthStore()
   const router = useRouter()
   const { t, lang, dir } = useTranslation()
   const titleProp = titleKey ? t(titleKey) : rawTitle
@@ -95,34 +101,8 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
   // White label (tenants on their own domain keep their logo / colours / favicon)
   const { brandName, customLogo, favIcon, hidePoweredBy, customCss, customFooter, themeCss } = useWhiteLabel()
 
-  /* ── Push notifications ───────────────────────────────── */
-  useEffect(() => {
-    // Load VAPID key and check subscription state
-    fetch('/api/seo/public').then(r => r.json()).then(d => {
-      if (d.push?.vapid_public) getPushStatus().catch(() => {})
-    }).catch(() => {})
-  }, [])
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !('Notification' in window) || !('serviceWorker' in navigator)) return
-    const requestPushPermission = async () => {
-      if (Notification.permission === 'granted') return
-      const perm = await Notification.requestPermission()
-      if (perm !== 'granted') return
-      try {
-        const reg = await navigator.serviceWorker.ready
-        const { data: seoData } = await axios.get('/api/seo/public').catch(() => ({ data: {} as any }))
-        const vapidKey = seoData?.push?.vapid_public || process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY
-        if (!vapidKey) return
-        const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: vapidKey })
-        await axios.post('/api/push/subscribe', { subscription: sub.toJSON() })
-      } catch (e) { console.error('Push subscribe error:', e) }
-    }
-    const timer = setTimeout(() => {
-      if (Notification.permission === 'default') requestPushPermission()
-    }, 5000)
-    return () => clearTimeout(timer)
-  }, [])
+  /* ── Push notifications: turned on in Settings → Notifications ── */
+  useEffect(() => { if (ready) void keepPushAlive() }, [ready])
 
   /* ── Data ─────────────────────────────────────────────── */
   const { data: notifData, refetch: refetchNotifs } = useQuery('notifications',
@@ -168,15 +148,16 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
     () => axios.get('/api/inbox/inboxes').then(r => r.data),
     { refetchInterval: 60000, staleTime: 30000, retry: false, enabled: ready },
   )
-  const inboxUnread = (inboxData?.inboxes || []).reduce((s: number, i: { unread?: number }) => s + (i.unread || 0), 0)
+  const inboxUnread: number = inboxData?.total_unread || 0
 
   /* ── Navigation state ─────────────────────────────────── */
   // Team members only see the sections the owner gave them (lib/team-permissions.ts).
   const memberPerms: PermissionMap | null = me?.sub_account_of ? ((me as { member_permissions?: PermissionMap | null }).member_permissions || null) : null
+  const memberRole = me?.member_role as string | null | undefined
   const sections = React.useMemo(() => !memberPerms ? DASHBOARD_SECTIONS : DASHBOARD_SECTIONS
-    .map(sec => ({ ...sec, items: sec.items.filter(it => it.external || canOpenPath(it.href, memberPerms)) }))
-    .filter(sec => sec.items.length > 0), [memberPerms])
-  const denied = !canOpenPath(router.pathname, memberPerms)
+    .map(sec => ({ ...sec, items: sec.items.filter(it => it.external || canOpenPath(it.href, memberPerms, memberRole)) }))
+    .filter(sec => sec.items.length > 0), [memberPerms, memberRole])
+  const denied = !canOpenPath(router.pathname, memberPerms, memberRole)
   const canCreateCampaign = !memberPerms || levelAllows(memberPerms.campaigns, 'edit')
   const { section: activeSection, item: activeItem } = findActive(DASHBOARD_SECTIONS, router.pathname)
   const ctx = { features, isWix }
@@ -206,17 +187,20 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
     axios.put('/api/settings/profile', { language: code }).catch(() => {})
   }
 
+  // The Notifications page may be open under the bell.
+  const qc = useQueryClient()
+  const notifsChanged = () => { refetchNotifs(); qc.invalidateQueries('notifications-all') }
+
   const markOneRead = (n: NotificationRow) => {
-    axios.put('/api/notifications', { id: n.id }).then(() => refetchNotifs()).catch(() => {})
+    axios.put('/api/notifications', { id: n.id }).then(() => notifsChanged()).catch(() => {})
   }
 
   const markAllRead = async () => {
     await axios.put('/api/notifications', { action: 'mark_all_read' }).catch(() => {})
-    refetchNotifs()
+    notifsChanged()
   }
 
   /* ── Account card ─────────────────────────────────────── */
-  const memberRole = me?.member_role as string | null | undefined
   const roleLabel = me?.role === 'admin'
     ? t('shell_role_platform_admin')
     : memberRole ? t(`shell_role_${memberRole}`, memberRole) : t('shell_role_owner')
@@ -225,8 +209,9 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
 
   const accountItems = [
     { label: t('sub_account'), icon: Cog6ToothIcon, href: '/dashboard/settings' },
-    ...(!isWix && !memberPerms ? [{ label: t('sub_billing'), icon: CreditCardIcon, href: '/dashboard/billing' }] : []),
+    ...(!memberPerms ? [{ label: t('sub_billing'), icon: CreditCardIcon, href: '/dashboard/billing' }] : []),
     ...(me?.role === 'admin' ? [{ label: t('shell_admin_panel'), icon: ShieldCheckIcon, href: '/admin' }] : []),
+    { label: translate(whatsNewMessages, lang, 'menu'), icon: SparklesIcon, onClick: openWhatsNew },
     { label: t('sub_docs'), icon: BookOpenIcon, href: '/docs' },
     { label: t('shell_sign_out'), icon: ArrowRightOnRectangleIcon, onClick: () => { logout() }, danger: true, divider: true },
   ]
@@ -277,6 +262,8 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
       <Link href="/dashboard/billing" className="font-semibold text-inherit underline-offset-4 hover:text-inherit hover:underline">{t('shell_renew')}</Link>
     </div>
   ) : null
+
+  if (maintenance) return <MaintenanceScreen dir={dir} onSignOut={() => { logout() }} />
 
   if (!ready) {
     return (
@@ -337,8 +324,10 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
             <h2 className="text-lg font-semibold text-ink">{t('shell_no_access_title')}</h2>
             <p className="text-sm text-muted">{t('shell_no_access_body')}</p>
           </div>
-        ) : locked && activeItem?.feature ? <UpgradeWall feature={activeItem.feature} /> : children}
+        ) : locked && !ownPlanGate && activeItem?.feature ? <UpgradeWall feature={[activeItem.feature].flat()[0]} /> : children}
       </ShellFrame>
+
+      <WhatsNew brand={brandName || BRAND_ASSETS.name} canOpen={href => canOpenPath(href, memberPerms, memberRole)} quiet={isBleed} />
 
       <CommandPalette
         open={searchOpen}
@@ -415,7 +404,7 @@ function NotificationsMenu({ t, lang, items, unread, onMarkAllRead, onOpenItem }
                         <Icon className="h-4 w-4" aria-hidden="true" />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-semibold">{txt.title}</span>
+                        <span className="block truncate text-[13px] font-semibold" dir="auto">{txt.title}</span>
                         {txt.body && <span className="block truncate text-xs text-muted">{txt.body}</span>}
                         <span className="mt-0.5 block text-[11px] text-muted">
                           {(() => { try { return formatDistanceToNow(new Date(n.created_at), { addSuffix: true, locale }) } catch { return '' } })()}

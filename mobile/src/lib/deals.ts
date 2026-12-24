@@ -1,4 +1,5 @@
 // Deals & pipelines (web API: pages/api/crm/deals/*, pages/api/crm/pipelines/*; rules: lib/crm/deals.ts).
+import { latinDigits } from './digits'
 
 export type DealStatus = 'open' | 'won' | 'lost'
 export const DEAL_STATUSES: DealStatus[] = ['open', 'won', 'lost']
@@ -87,10 +88,17 @@ export function closeState(date: string | null | undefined, now: Date = new Date
 /** Date-only string (YYYY-MM-DD) as a local Date at noon (safe for formatting). */
 export const dateOnly = (s: string) => new Date(`${s}T12:00:00`)
 
-/** Parses a typed amount ("1,250.5", Arabic-Indic digits) into a number ≥ 0, or null. */
+/**
+ * A typed amount ≥ 0 with at most 2 decimals, or null: "1,250.5", "1.250,50", "1250,50", "1 250,5", "١٬٢٥٠٫٥".
+ * A single comma before exactly three digits separates thousands ("1,250" → 1250); a single dot there ("1.250")
+ * is refused, because it can mean both. Same rules as the server: lib/crm/logic.ts parseMoney.
+ */
 export function parseAmount(input: string): number | null {
-  const ascii = input.replace(/[\u0660-\u0669]/g, c => String(c.charCodeAt(0) - 0x0660)).replace(/[\u066C,\s]/g, '').replace('\u066B', '.')
-  if (!/^\d+(\.\d{1,2})?$/.test(ascii)) return null
-  const n = Number(ascii)
-  return Number.isFinite(n) && n >= 0 ? n : null
+  const s = latinDigits(input).replace(/\u060C/g, ',').replace(/\s/g, '')
+  const at = Math.max(s.lastIndexOf(','), s.lastIndexOf('.'))
+  // The last separator starts the decimals, unless it is used twice or is the comma of "1,250".
+  const whole = at < 0 || s.indexOf(s[at]) < at || /^[1-9]\d{0,2},\d{3}$/.test(s)
+  const int = whole ? s : s.slice(0, at), dec = whole ? '' : s.slice(at + 1)
+  if (!/^(\d+|\d{1,3}(,\d{2,3})*,\d{3}|\d{1,3}(\.\d{3})+)$/.test(int) || !/^\d{0,2}$/.test(dec)) return null
+  return Number(`${int.replace(/[,.]/g, '')}.${dec}`)
 }

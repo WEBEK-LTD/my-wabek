@@ -28,7 +28,7 @@ Work through these steps in order:
 
 - In the inbox: wait for the customer to message you.
 - In the API: send `template` and `template_params` with [Send a message](/docs/api/send-message).
-- In campaigns: campaigns always use templates; make sure you chose an approved one.
+- In campaigns: choose an approved template. A campaign with your own text reaches only customers who wrote to you in the last 24 hours.
 
 > **Note:** The window is per number. A customer's message to your other number does not open the window on this one.
 
@@ -95,6 +95,6 @@ There is no connected number on your account, or the `instance_id` you sent is n
 
 You reached the monthly message limit. The counter resets at the start of the calendar month, or you can upgrade from **Billing**.
 
-## A campaign is stuck on "scheduled"
+## A campaign does not start or stopped by itself
 
-Large campaigns are sent in batches; between batches the status briefly returns to `scheduled` and resumes within about a minute. If it stays that way for long, check that the number is connected, then click **Start**.
+Open the campaign: the reason is shown at the top of its page. If the number is disconnected, reconnect it: within 30 minutes the campaign continues by itself. After that, or when its send time passed more than 2 hours ago, it is paused and waits for you to click **Resume sending**.

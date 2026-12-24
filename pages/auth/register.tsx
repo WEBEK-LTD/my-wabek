@@ -16,6 +16,7 @@ import {
 } from '@/components/auth/AuthParts'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/auth'
+import { deviceTimeZone } from '@/lib/timezones'
 import type { MessageKey as AuthCopyKey } from '@/locales/auth'
 import { describeAuthError, safeRedirect, validateEmail } from '@/components/auth/session'
 import type { AuthErrorView } from '@/components/auth/session'
@@ -65,15 +66,22 @@ export default function RegisterPage() {
   const [notSent, setNotSent] = useState(false)
   const [resendLeft, setResendLeft] = useCooldown(0)
 
-  const validateInvite = (code: string) => {
+  /** false: the code can't be used. No answer (network, limit): the server decides at sign-up. */
+  const validateInvite = async (code: string): Promise<boolean> => {
     const v = code.trim()
-    if (!v || !CODE_RE.test(v)) { setInviteInfo(null); setInviteState(v ? 'invalid' : 'idle'); checkedCode.current = v; return }
-    if (checkedCode.current === v) return
+    if (!v || !CODE_RE.test(v)) { setInviteInfo(null); setInviteState(v ? 'invalid' : 'idle'); checkedCode.current = v; return !v }
+    if (checkedCode.current === v && (inviteState === 'valid' || inviteState === 'invalid')) return inviteState === 'valid'
     checkedCode.current = v
     setInviteState('checking')
-    axios.get(`/api/reseller/validate-code?code=${encodeURIComponent(v)}`)
-      .then(r => { if (checkedCode.current === v) { setInviteInfo(r.data.invite); setInviteState('valid') } })
-      .catch(() => { if (checkedCode.current === v) { setInviteInfo(null); setInviteState('invalid') } })
+    try {
+      const { data } = await axios.get(`/api/reseller/validate-code?code=${encodeURIComponent(v)}`)
+      if (checkedCode.current === v) { setInviteInfo(data.invite); setInviteState('valid') }
+      return true
+    } catch (e: any) {
+      const refused = [404, 410].includes(e?.response?.status)
+      if (checkedCode.current === v) { setInviteInfo(null); setInviteState(refused ? 'invalid' : 'idle') }
+      return !refused
+    }
   }
 
   useEffect(() => {
@@ -109,6 +117,7 @@ export default function RegisterPage() {
       password: form.password,
       phone: form.phone.trim(),
       ...(code ? { invite_code: code } : {}),
+      timezone: deviceTimeZone(),
     }
   }
 
@@ -124,8 +133,11 @@ export default function RegisterPage() {
 
     setLoading(true)
     setError(null)
+    // A typed code that can't be used stops here: it can't be added later.
+    if (!(await validateInvite(inviteCode))) { setInviteOpen(true); setLoading(false); return }
     try {
       const { data } = await axios.post('/api/auth/register', registerBody())
+      if (data.invite_applied === false) toast.error(t('invite_not_applied'), { duration: 8000 })
       if (data.requiresVerification) {
         // The code goes to the email address: it proves the address is yours.
         const sent = data.codeSent !== false
@@ -146,6 +158,7 @@ export default function RegisterPage() {
       if (status === 409) setError({ view: { body: 'reg_err_exists', tone: 'danger' } })
       else if (status === 403) setError({ view: { body: 'reg_err_disabled', tone: 'warning' } })
       else if (status === 429) setError({ view: { title: 'err_rate_t', body: 'reg_err_rate', tone: 'warning' } })
+      else if (d?.code === 'password_weak') setFieldErrors({ password: 'err_password_weak' })
       else if (status === 400 && Array.isArray(d?.details)) {
         const map: Partial<Record<FieldKey, AuthCopyKey>> = {}
         for (const it of d.details) {
@@ -256,7 +269,7 @@ export default function RegisterPage() {
         </div>
       )}
 
-      <OAuthButtons providers={['google', 'facebook', 'github']} redirect={redirectTo} />
+      <OAuthButtons providers={['google', 'facebook', 'github']} redirect={redirectTo} invite={inviteState === 'valid' ? inviteCode.trim() : undefined} />
       <AuthDivider>{t('or_email')}</AuthDivider>
 
       <form onSubmit={e => { e.preventDefault(); handleRegister() }} noValidate className="flex flex-col gap-4">

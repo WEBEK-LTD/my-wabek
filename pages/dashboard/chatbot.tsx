@@ -12,19 +12,23 @@ import {
 import { ChatbotFlowEditor, ChatbotFlowDraft, TRIGGER_TYPES } from '@/components/automation/ChatbotFlowEditor'
 import { ChatPreview, ChatMessage } from '@/components/automation/ChatPreview'
 import { FlowEdge, FlowNode } from '@/components/automation/chatbotNodes'
+import { formerNumberName, type FormerNumber } from '@/components/numbers/former-number'
 import { LoadError } from '@/components/analytics/LoadError'
 import { apiError } from '@/components/analytics/format'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/chatbot'
 import common from '@/locales/dashboard/common-a'
 import type { ChatbotT } from '@/components/automation/chatbotNodes'
+import { usePermissions } from '@/components/layout/usePermissions'
+import { Notice } from '@/components/settings/Shared'
 
 /** The tester (/api/chatbot/test) answers in English: translate its known lines, keep the rest. */
-function testerLine(line: string, t: ChatbotT): string {
+function testerLine(line: string, t: ChatbotT, people: Array<{ user_id: string | null; name: string }>): string {
   const s = String(line || '')
   let m: RegExpMatchArray | null
   if (s === '(This flow has no nodes yet)') return t('tx_no_nodes')
   if (s.startsWith('(Flow triggered but produced no message')) return t('tx_no_message')
+  if (s.startsWith('(No reply to this message;')) return t('tx_acted')
   if (s.startsWith('(Flow only has a Start node')) return t('tx_only_start')
   if (s.startsWith('(Start node has no connection')) return t('tx_start_unlinked')
   if ((m = s.match(/^No trigger matched\. This flow triggers on: (.*)$/))) return t('tx_no_trigger', { words: m[1] === 'any message' ? t('tx_any_message') : m[1] })
@@ -34,7 +38,7 @@ function testerLine(line: string, t: ChatbotT): string {
   if ((m = s.match(/^Delay (\d+)s$/))) return t('tl_delay', { n: m[1] })
   if ((m = s.match(/^Condition: (.*)$/))) return t('tl_condition', { expr: m[1] })
   if ((m = s.match(/^Tag: (.*)$/))) return t('tl_tag', { tags: m[1] })
-  if ((m = s.match(/^Assign to: (.*)$/))) return t('tl_assign', { who: m[1] === '(unassigned)' ? t('tl_unassigned') : m[1] })
+  if ((m = s.match(/^Assign to: (.*)$/))) return t('tl_assign', { who: m[1] === '(unassigned)' ? t('tl_unassigned') : people.find(p => p.user_id === m![1])?.name || t('tl_someone_gone') })
   if ((m = s.match(/^Answer saved as \{\{(.+)\}\}$/))) return t('tl_answer', { var: m[1] })
   if ((m = s.match(/^Button: (.*)$/))) return t('tl_button', { text: m[1] === '(no match)' ? t('tl_no_match') : m[1] })
   const node = ['start', 'message', 'question', 'buttons', 'condition', 'delay', 'tag', 'assign', 'end'].find(x => x === s)
@@ -43,8 +47,11 @@ function testerLine(line: string, t: ChatbotT): string {
 
 interface Flow {
   id: string; name: string; trigger_type: string; trigger_keywords: string[] | null; instance_id: string | null
+  former_instance_id?: string | null; former_number?: FormerNumber | null
   nodes: FlowNode[] | null; edges: FlowEdge[] | null; is_active: boolean; trigger_count: number | null; created_at: string; updated_at?: string
 }
+const numberDeleted = (f: Flow) => !f.instance_id && !!f.former_instance_id
+
 interface TestTarget { id: string; name: string; nodes?: FlowNode[]; edges?: FlowEdge[]; trigger_type?: string; trigger_keywords?: string[] }
 
 const newDraft = (): ChatbotFlowDraft => ({
@@ -69,11 +76,16 @@ export default function ChatbotPage() {
 
   const { data: flowsData, isLoading, isError, refetch } = useQuery<{ flows: Flow[] }>('chatbot-flows', () => axios.get('/api/chatbot').then(r => r.data))
   const { data: instData } = useQuery<{ instances: Array<{ id: string; status: string; display_name?: string; phone_number?: string }> }>('instances', () => axios.get('/api/whatsapp/instances').then(r => r.data))
-  const { data: teamData } = useQuery<{ members: Array<{ id: string; user_id: string; name: string }> }>('team', () => axios.get('/api/team').then(r => r.data))
+  const { data: teamData } = useQuery<{ members: Array<{ id: string; user_id: string | null; name: string; status: string }>; owner?: { id: string; name: string } | null }>('team', () => axios.get('/api/team').then(r => r.data))
+  const canEdit = usePermissions().can('automation', 'edit')
 
   const flows = flowsData?.flows || []
   const allInstances = instData?.instances || []
-  const teamMembers = teamData?.members || []
+  // Whoever can be given a conversation: the owner, and members who have joined and are active.
+  const teamMembers = [
+    ...(teamData?.owner ? [{ id: teamData.owner.id, user_id: teamData.owner.id, name: teamData.owner.name }] : []),
+    ...(teamData?.members || []).flatMap(m => (m.user_id && m.status === 'active' ? [{ id: m.id, user_id: m.user_id, name: m.name }] : [])),
+  ]
   const activeCount = flows.filter(f => f.is_active).length
   const totalTriggers = flows.reduce((s, f) => s + (f.trigger_count || 0), 0)
 
@@ -95,7 +107,7 @@ export default function ChatbotPage() {
   const openBuilder = (flow?: Flow) => {
     setEditing(flow ? {
       id: flow.id, name: flow.name, trigger_type: flow.trigger_type, trigger_keywords: flow.trigger_keywords || [],
-      instance_id: flow.instance_id || '', nodes: flow.nodes || [], edges: flow.edges || [],
+      instance_id: numberDeleted(flow) ? undefined : flow.instance_id || '', former_number: flow.former_number, nodes: flow.nodes || [], edges: flow.edges || [],
     } : newDraft())
     if (typeof window !== 'undefined') window.scrollTo({ top: 0 })
   }
@@ -103,7 +115,7 @@ export default function ChatbotPage() {
   const saveFlow = async (d: ChatbotFlowDraft) => {
     setSaving(true)
     try {
-      const payload = { name: d.name, trigger_type: d.trigger_type, trigger_keywords: d.trigger_type === 'keyword' ? d.trigger_keywords : [], instance_id: d.instance_id || null, nodes: d.nodes, edges: d.edges }
+      const payload = { name: d.name, trigger_type: d.trigger_type, trigger_keywords: d.trigger_type === 'keyword' ? d.trigger_keywords : [], instance_id: d.instance_id === '' ? null : d.instance_id, nodes: d.nodes, edges: d.edges }
       if (d.id) await axios.put(`/api/chatbot/${d.id}`, payload)
       else await axios.post('/api/chatbot', payload)
       toast.success(t('saved'))
@@ -132,8 +144,8 @@ export default function ChatbotPage() {
       const { data } = await axios.post('/api/chatbot/test', body)
       setTestState(data?.state || null)
       setTestMessages(m => [...m, {
-        role: 'bot', text: data.response ? testerLine(data.response, t) : t('no_reply'),
-        meta: data.triggered_nodes?.length ? t('steps_meta', { steps: data.triggered_nodes.map((x: string) => testerLine(x, t)).join(isRTL ? ' ← ' : ' → ') }) : undefined,
+        role: 'bot', text: data.response ? testerLine(data.response, t, teamMembers) : t('no_reply'),
+        meta: data.triggered_nodes?.length ? t('steps_meta', { steps: data.triggered_nodes.map((x: string) => testerLine(x, t, teamMembers)).join(isRTL ? ' ← ' : ' → ') }) : undefined,
       }])
     } catch (e) {
       setTestMessages(m => [...m, { role: 'bot', text: apiError(e, t('test_failed')), error: true }])
@@ -146,12 +158,14 @@ export default function ChatbotPage() {
     const code = (e as { response?: { data?: { code?: string } } })?.response?.data?.code
     if (code === 'plan_feature') return t('err_upgrade_chatbot')
     if (code === 'keywords_required') return t('e_keywords_required')
+    if (code === 'number_removed') return tc('err_number_removed')
     return apiError(e, fallback)
   }
 
-  const instanceName = (id: string | null) => {
-    if (!id) return t('all_numbers')
-    const i = allInstances.find(x => x.id === id)
+  const instanceName = (flow: Flow) => {
+    if (numberDeleted(flow)) return <span className="text-warning">{tc('former_number', { name: formerNumberName(flow.former_number) })}</span>
+    if (!flow.instance_id) return t('all_numbers')
+    const i = allInstances.find(x => x.id === flow.instance_id)
     return i?.display_name || i?.phone_number || t('specific_number')
   }
 
@@ -174,8 +188,9 @@ export default function ChatbotPage() {
             eyebrow={t('eyebrow')}
             title={t('title')}
             description={t('description')}
-            actions={<Button icon={PlusIcon} onClick={() => openBuilder()}>{t('new_flow')}</Button>}
+            actions={canEdit ? <Button icon={PlusIcon} onClick={() => openBuilder()}>{t('new_flow')}</Button> : undefined}
           />
+          {!canEdit && <Notice>{t('view_only')}</Notice>}
 
           <div className="grid gap-3.5 [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]">
             <StatCard loading={isLoading} label={t('stat_flows')} value={formatNumber(flows.length)} icon={Squares2X2Icon} />
@@ -190,7 +205,7 @@ export default function ChatbotPage() {
           ) : flows.length === 0 ? (
             <EmptyState variant="card" icon={CpuChipIcon} title={t('empty_title')}
               description={t('empty_desc')}
-              action={<Button icon={PlusIcon} onClick={() => openBuilder()}>{t('empty_action')}</Button>} />
+              action={canEdit ? <Button icon={PlusIcon} onClick={() => openBuilder()}>{t('empty_action')}</Button> : undefined} />
           ) : (
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {flows.map(flow => {
@@ -201,14 +216,14 @@ export default function ChatbotPage() {
                     <div className="flex flex-1 flex-col gap-4 p-5">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <h3 className="truncate font-semibold text-ink">{flow.name}</h3>
+                          <h3 className="truncate font-semibold text-ink" dir="auto">{flow.name}</h3>
                           <div className="mt-1.5 flex flex-wrap gap-1.5">
                             <Badge tone={flow.is_active ? 'success' : 'neutral'} dot pulse={flow.is_active}>{flow.is_active ? t('active') : t('paused')}</Badge>
                             <Badge tone="brand">{TRIGGER_TYPES[flow.trigger_type] ? t(TRIGGER_TYPES[flow.trigger_type].label) : flow.trigger_type}</Badge>
                           </div>
                         </div>
                         <Switch size="sm" checked={flow.is_active} aria-label={flow.is_active ? t('pause_x', { name: flow.name }) : t('activate_x', { name: flow.name })}
-                          disabled={toggleMut.isLoading && toggleMut.variables?.id === flow.id}
+                          disabled={!canEdit || (toggleMut.isLoading && toggleMut.variables?.id === flow.id)}
                           onChange={v => toggleMut.mutate({ id: flow.id, is_active: v })} />
                       </div>
 
@@ -226,14 +241,14 @@ export default function ChatbotPage() {
                         <div><dd className="tabular text-lg font-bold text-ink">{formatNumber(flow.trigger_count || 0)}</dd><dt className="text-2xs text-muted">{t('runs')}</dt></div>
                       </dl>
 
-                      <p className="text-xs text-muted">{instanceName(flow.instance_id)} · {t('created_on', { date: fmtDate(flow.created_at) })}</p>
+                      <p className="text-xs text-muted">{instanceName(flow)} · {t('created_on', { date: fmtDate(flow.created_at) })}</p>
 
                       <div className="mt-auto flex items-center gap-2">
-                        <Button size="sm" variant="secondary" icon={PencilSquareIcon} className="flex-1" onClick={() => openBuilder(flow)}>{tc('edit')}</Button>
+                        {canEdit && <Button size="sm" variant="secondary" icon={PencilSquareIcon} className="flex-1" onClick={() => openBuilder(flow)}>{tc('edit')}</Button>}
                         <Button size="sm" variant="ghost" icon={BeakerIcon} onClick={() => openTest({ id: flow.id, name: flow.name })}>{t('e_test')}</Button>
-                        <Dropdown label={t('options_for', { name: flow.name })} triggerClassName="h-9 w-9 justify-center text-muted hover:bg-surface-3 hover:text-ink"
+                        {canEdit && <Dropdown label={t('options_for', { name: flow.name })} triggerClassName="h-9 w-9 justify-center text-muted hover:bg-surface-3 hover:text-ink"
                           trigger={<EllipsisHorizontalIcon className="h-5 w-5" />}
-                          items={[{ label: tc('delete'), icon: TrashIcon, danger: true, onClick: () => setToDelete(flow) }]} />
+                          items={[{ label: tc('delete'), icon: TrashIcon, danger: true, onClick: () => setToDelete(flow) }]} />}
                       </div>
                     </div>
                   </Card>

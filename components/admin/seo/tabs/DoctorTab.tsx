@@ -14,6 +14,7 @@ import type { DoctorIssue, DoctorScan, FixHistoryEntry, FixPlan, FixSpec } from 
 import messages from '@/locales/admin/seo/doctor'
 
 type Msg = keyof typeof messages.en
+interface SafeFix { issue: DoctorIssue; preview: FixPlan['preview'] }
 interface Progress { id: string; total: number; done: number; finishing: boolean }
 interface ScanSummary { id: string; finishedAt: string; score: number; counts: DoctorScan['counts']; opened: number; closed: number; trigger: string }
 type Preview = FixPlan & { values?: { title?: string; description?: string }; source?: string }
@@ -33,7 +34,8 @@ function useDoctor() {
   const [scans, setScans] = useState<ScanSummary[]>([])
   const [history, setHistory] = useState<FixHistoryEntry[]>([])
   const [progress, setProgress] = useState<Progress | null>(null)
-  const running = useRef(false)
+  /** Number of the loop that may go on: Stop, a new scan or leaving the tab gives out a new one. */
+  const run = useRef(0)
 
   const load = useCallback(async () => {
     try {
@@ -49,22 +51,28 @@ function useDoctor() {
 
   /** Calls "step" until the job is done (each call is one short server run). */
   const drive = useCallback(async () => {
-    if (running.current) return
-    running.current = true
+    const mine = ++run.current
     try {
       for (let i = 0; i < 200; i++) {
         const { data } = await axios.post('/api/admin/seo-doctor', { action: 'step' })
+        if (run.current !== mine) return
         if (data.scan) { toast.success(t('scanDone')); break }
         if (!data.progress) break
         setProgress(data.progress)
       }
-    } catch (e) { toast.error(apiError(e, t('scanFailed'))) }
-    running.current = false
+    } catch (e) {
+      if (run.current !== mine) return
+      toast.error(apiError(e, t('scanFailed')))
+    }
     setProgress(null)
     await load()
   }, [apiError, load, t])
 
-  useEffect(() => { load().then(job => { if (job) drive() }) }, [load, drive])
+  useEffect(() => {
+    let left = false
+    load().then(job => { if (job && !left) drive() })
+    return () => { left = true; run.current++ }
+  }, [load, drive])
 
   const start = async (base: 'site' | 'current') => {
     try {
@@ -74,8 +82,8 @@ function useDoctor() {
     } catch (e) { toast.error(apiError(e, t('scanFailed'))) }
   }
   const cancel = async () => {
+    run.current++
     try { await axios.post('/api/admin/seo-doctor', { action: 'cancel' }) } catch { /* the next load shows the state */ }
-    running.current = false
     setProgress(null)
     load()
   }
@@ -94,9 +102,15 @@ export function DoctorTab({ s }: { s: SeoState }) {
   const [edit, setEdit] = useState<{ title?: string; description?: string }>({})
   const [applying, setApplying] = useState(false)
   const [bulkOpen, setBulkOpen] = useState(false)
+  /** What "Fix all safe" would change now (null while it is read). */
+  const [safeFixes, setSafeFixes] = useState<SafeFix[] | null>(null)
   const [bulkBusy, setBulkBusy] = useState(false)
   const [undoing, setUndoing] = useState<string | null>(null)
   const [conflict, setConflict] = useState<FixHistoryEntry | null>(null)
+
+  const scanAt = d.scan?.finishedAt
+  const { setDoctorAt } = s
+  useEffect(() => { if (scanAt) setDoctorAt(scanAt) }, [scanAt, setDoctorAt])
 
   const text = (key: string, params?: Record<string, string | number>) => t(key as Msg, params)
   const issues = d.scan?.issues || []
@@ -135,6 +149,12 @@ export function DoctorTab({ s }: { s: SeoState }) {
       s.reload?.()
     } catch (e) { toast.error(d.apiError(e, t('fixFailed'))) }
     setApplying(false)
+  }
+  const openBulk = async () => {
+    setSafeFixes(null)
+    setBulkOpen(true)
+    try { setSafeFixes((await axios.post('/api/admin/seo-doctor', { action: 'preview_safe' })).data.fixes || []) }
+    catch (e) { toast.error(d.apiError(e, t('fixFailed'))); setBulkOpen(false) }
   }
   const applySafe = async () => {
     setBulkBusy(true)
@@ -223,7 +243,7 @@ export function DoctorTab({ s }: { s: SeoState }) {
             {d.scan.partial && <Notice tone="warning">{t('partial')}</Notice>}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs text-muted">{t('dailyNote')}</p>
-              <Button size="sm" variant="secondary" icon={SparklesIcon} disabled={!safeCount || !!d.progress} onClick={() => setBulkOpen(true)}>{t('fixAllSafe', { n: safeCount })}</Button>
+              <Button size="sm" variant="secondary" icon={SparklesIcon} disabled={!safeCount || !!d.progress} onClick={openBulk}>{t('fixAllSafe', { n: safeCount })}</Button>
             </div>
           </>
         )}
@@ -389,8 +409,28 @@ export function DoctorTab({ s }: { s: SeoState }) {
         )}
       </Modal>
 
-      <ConfirmDialog open={bulkOpen} onClose={() => setBulkOpen(false)} onConfirm={applySafe} loading={bulkBusy}
-        title={t('fixAllSafeTitle')} description={t('fixAllSafeBody', { n: safeCount })} confirmLabel={t('fixAllSafe', { n: safeCount })} />
+      <Modal open={bulkOpen} onClose={() => !bulkBusy && setBulkOpen(false)} size="lg" title={t('fixAllSafeTitle')} description={t('fixAllSafeBody')}
+        footer={<>
+          <Button variant="ghost" onClick={() => setBulkOpen(false)} disabled={bulkBusy}>{t('close')}</Button>
+          <Button loading={bulkBusy} disabled={!safeFixes?.length} onClick={applySafe}>{safeFixes?.length ? t('fixAllSafe', { n: safeFixes.length }) : t('apply')}</Button>
+        </>}>
+        {!safeFixes ? <div className="space-y-2"><Skeleton className="h-6" /><Skeleton className="h-20" /></div>
+          : !safeFixes.length ? <Notice tone="success">{t('nothingToChange')}</Notice> : (
+            <ul className="space-y-2">
+              {safeFixes.map(f => (
+                <li key={f.issue.id} className="rounded-xl border border-line-soft p-3">
+                  <p className="text-sm font-medium text-ink">{text('c_' + f.issue.check)}</p>
+                  {f.preview.map((p, k) => (
+                    <p key={k} className="mt-1 break-words text-xs text-body">
+                      <bdi className="font-mono text-2xs text-muted">{p.label}</bdi>{': '}
+                      <bdi className="text-danger">{p.before.slice(0, 200)}</bdi>{' '}<span className="inline-block rtl:-scale-x-100">→</span>{' '}<bdi className="text-success">{p.after.slice(0, 200)}</bdi>
+                    </p>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          )}
+      </Modal>
       <ConfirmDialog open={!!conflict} onClose={() => setConflict(null)} onConfirm={() => { if (conflict) undo(conflict, true) }} loading={!!undoing} destructive
         title={t('undoConflictTitle')} description={t('undoConflictBody')} confirmLabel={t('undoAnyway')} />
     </div>

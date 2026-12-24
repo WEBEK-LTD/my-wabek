@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useRef, useState } from 'react'
 import Link from 'next/link'
 import {
   XMarkIcon, ArrowTopRightOnSquareIcon, CheckCircleIcon, ArchiveBoxIcon, ArrowUturnLeftIcon,
@@ -10,6 +10,7 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/inbox'
 import { STATUS_KEYS } from './ConversationList'
 import { dateTime } from './utils'
+import { formerNumberName } from '@/components/numbers/former-number'
 import { ConversationDeals } from '@/components/crm/ConversationDeals'
 import { ContactAiCard } from '@/components/ai-crm/ContactAiCard'
 import ConversationTickets from '@/components/crm-support/tickets/ConversationTickets'
@@ -28,10 +29,16 @@ export interface CustomerPanelProps {
   owner?: { id: string; name: string } | null
   /** View-only inbox members: everything shown, nothing editable. */
   readOnly?: boolean
-  onUpdate: (updates: Record<string, unknown>) => void
+  /** `{ notes }`: not saved, somebody else changed the notes meanwhile. */
+  onUpdate: (updates: Record<string, unknown>) => Promise<boolean | { notes: string }>
+  /** Something on this panel changed the contact itself. */
+  onContactChanged?: () => void
   onClose: () => void
+  /** Number products go out from (see InboxCommercePanel), and where they were filed. */
+  sendFrom?: string | null
+  onProductsSent?: (r: { conversation_id?: string | null }) => void
   /** Unified inbox: open (or load) another conversation of this contact, e.g. one started on SMS / email. */
-  onOpenConversation?: (conversationId: string, contactId: string) => void
+  onOpenConversation?: (conversationId: string) => void
   className?: string
 }
 
@@ -47,11 +54,26 @@ function Section({ title, children }: { title: React.ReactNode; children: React.
 export function CustomerPanel(p: CustomerPanelProps) {
   const { t, lang } = useT(messages)
   const [tagInput, setTagInput] = useState('')
-  // Notes are edited locally and saved on blur only when they changed.
+  // Notes are edited here and saved on leaving the field, never over someone else's change:
+  // `base` is what the person started from, `theirs` the newer text when it changed since.
   const savedNotes: string = p.conv.notes || ''
-  const [notes, setNotes] = useState(savedNotes)
-  const [notesFocused, setNotesFocused] = useState(false)
-  useEffect(() => { if (!notesFocused) setNotes(savedNotes) }, [savedNotes, p.conv.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [mine, setMine] = useState<string | null>(null) // null = as saved
+  const base = useRef('')
+  const [theirs, setTheirs] = useState<string | null>(null)
+  const convId = useRef(p.conv.id)
+  if (convId.current !== p.conv.id) {
+    // Not when a thread only got its conversation with this first note.
+    if (convId.current) { setMine(null); setTheirs(null) }
+    convId.current = p.conv.id
+  }
+  const editNotes = (v: string) => { if (mine === null) base.current = savedNotes; setMine(v) }
+  const saveNotes = async (was: string) => {
+    if (mine === null) return
+    if (mine === was) { setMine(null); setTheirs(null); return }
+    const r = await p.onUpdate({ notes: mine, notes_was: was })
+    if (typeof r === 'object') setTheirs(r.notes)
+    else if (r) { setTheirs(null); setMine(v => (v === mine ? null : v)); base.current = mine }
+  }
   const ro = !!p.readOnly
 
   // Assignee choices: the owner, me, and active team members (no duplicates);
@@ -76,7 +98,7 @@ export function CustomerPanel(p: CustomerPanelProps) {
     const tag = tagInput.trim().replace(/^#/, '').slice(0, 100)
     setTagInput('')
     if (!tag || convTags.includes(tag)) return
-    p.onUpdate({ tags: [...convTags, tag] })
+    p.onUpdate({ tags: [...convTags, tag], tags_was: convTags })
   }
 
   const activity: { icon: React.ElementType; label: string; value: string }[] = [
@@ -85,7 +107,7 @@ export function CustomerPanel(p: CustomerPanelProps) {
     { icon: InboxIcon, label: t('act_messages'), value: t('act_messages_v', { in: inbound.length, out: outbound.length }) },
     ...(contact.last_seen ? [{ icon: EyeIcon, label: t('act_last_seen'), value: dateTime(contact.last_seen, lang) }] : []),
     ...(contact.created_at ? [{ icon: CalendarDaysIcon, label: t('act_contact_since'), value: dateTime(contact.created_at, lang) }] : []),
-    ...(p.conv.resolved_at ? [{ icon: CheckCircleIcon, label: t('act_resolved'), value: dateTime(p.conv.resolved_at, lang) }] : []),
+    ...(p.conv.status === 'resolved' && p.conv.resolved_at ? [{ icon: CheckCircleIcon, label: t('act_resolved'), value: dateTime(p.conv.resolved_at, lang) }] : []),
   ]
 
   return (
@@ -120,6 +142,9 @@ export function CustomerPanel(p: CustomerPanelProps) {
               {inbox && (
                 <li className="flex items-center gap-2.5"><InboxIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><span className="truncate text-ink">{inbox.display_name || <bdi dir="ltr">{inbox.phone_number}</bdi>}</span></li>
               )}
+              {p.conv.former_number && (
+                <li className="flex items-center gap-2.5"><InboxIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><span className="min-w-0 text-warning">{t('former_number', { name: formerNumberName(p.conv.former_number) })}</span></li>
+              )}
             </ul>
           )}
         </Section>
@@ -128,7 +153,7 @@ export function CustomerPanel(p: CustomerPanelProps) {
 
         <ConversationDeals contact={contact.id ? contact : null} conversationId={p.conv.id || null} />
         {/* CRM AI: mood, buying intent, summary + next step, values found in the chat (crm/ai) */}
-        {contact.id && <ContactAiCard bare compact contactId={contact.id} instanceId={p.conv.instance_id} canEdit={!ro} />}
+        {contact.id && <ContactAiCard bare compact contactId={contact.id} instanceId={p.conv.instance_id} canEdit={!ro} onAccepted={p.onContactChanged} />}
 
         <Section title={t('conversation')}>
           <Field label={t('status')}>
@@ -159,7 +184,7 @@ export function CustomerPanel(p: CustomerPanelProps) {
                   <li key={tag} className={cn('inline-flex items-center gap-1 rounded-full bg-chip py-1 ps-2.5 text-xs font-medium text-chip-ink', ro ? 'pe-2.5' : 'pe-1')}>
                     #{tag}
                     {!ro && (
-                      <button type="button" aria-label={t('remove_tag', { tag: tag })} onClick={() => p.onUpdate({ tags: convTags.filter(x => x !== tag) })}
+                      <button type="button" aria-label={t('remove_tag', { tag: tag })} onClick={() => p.onUpdate({ tags: convTags.filter(x => x !== tag), tags_was: convTags })}
                         className="flex h-5 w-5 items-center justify-center rounded-full hover:bg-brand-teal/15">
                         <XMarkIcon className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -193,18 +218,24 @@ export function CustomerPanel(p: CustomerPanelProps) {
         <Section title={t('notes')}>
           <Textarea
             rows={4}
-            value={notes}
+            value={mine ?? savedNotes}
             readOnly={ro}
-            onChange={e => setNotes(e.target.value)}
-            onFocus={() => setNotesFocused(true)}
-            onBlur={() => {
-              setNotesFocused(false)
-              if (!ro && notes !== savedNotes) p.onUpdate({ notes })
-            }}
+            onChange={e => editNotes(e.target.value)}
+            onBlur={() => { if (!ro && theirs === null) saveNotes(base.current) }}
             placeholder={ro ? undefined : t('notes_ph')}
             aria-label={t('notes')}
             className="bg-warning-bg/40 text-[13px]"
           />
+          {theirs !== null && (
+            <div className="flex flex-col gap-2 rounded-field border border-warning/30 bg-warning-bg px-3 py-2.5 text-[13px]" role="alert">
+              <p className="font-medium text-warning">{t('notes_theirs')}</p>
+              <p className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words text-ink" dir="auto">{theirs || t('notes_theirs_empty')}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button size="xs" variant="secondary" onClick={() => { setMine(null); setTheirs(null) }}>{t('notes_use_theirs')}</Button>
+                <Button size="xs" variant="secondary" onClick={() => saveNotes(theirs)}>{t('notes_save_mine')}</Button>
+              </div>
+            </div>
+          )}
         </Section>
 
         <Section title={t('activity')}>
@@ -225,7 +256,7 @@ export function CustomerPanel(p: CustomerPanelProps) {
         <ConversationTickets conversationId={p.conv.id} instanceId={p.conv.instance_id}
           contact={p.conv.contact_id ? { id: p.conv.contact_id, name: p.contact?.name ?? p.conv.contacts?.name ?? null, phone: p.contact?.phone ?? p.conv.contacts?.phone ?? '' } : null} />
         {/* Commerce (CRM): orders, new order, send products */}
-        <InboxCommercePanel contactId={contact.id} phone={contact.phone} name={contact.name} instanceId={p.conv.instance_id} readOnly={ro} />
+        <InboxCommercePanel contactId={contact.id} phone={contact.phone} name={contact.name} instanceId={p.conv.instance_id} sendFrom={p.sendFrom} onSent={p.onProductsSent} readOnly={ro} />
 
         {!ro && (
           <div className="flex flex-col gap-2 px-5 py-4">

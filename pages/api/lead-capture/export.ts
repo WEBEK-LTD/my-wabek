@@ -3,6 +3,7 @@ import { requireLeadCapture, sendError } from '@/lib/lead-capture/server'
 import { exportFileName, parseExportFilter, submissionsCsv } from '@/lib/lead-capture/export'
 import { loadExport } from '@/lib/lead-capture/export-server'
 import { audit } from '@/lib/governance/audit'
+import { recordAccess } from '@/lib/governance/scope'
 
 export const config = { api: { responseLimit: '8mb' } }
 
@@ -19,7 +20,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const p = parseExportFilter(req.query as Record<string, unknown>)
   if (!p.ok) return res.status(400).json({ error: p.error, code: p.code })
   try {
-    const r = await loadExport(ctx.db, ctx.userId, p.filter)
+    const r = await loadExport(ctx.db, ctx.userId, p.filter, await recordAccess(ctx.user))
     if ('missing' in r) return res.status(404).json({ error: 'Form not found', code: 'not_found', forms: r.missing })
     await audit(req, ctx.user, { action: 'export', entity_type: 'export', summary: `lead form submissions (csv, ${r.rows.length} rows, ${p.filter.formIds.length || 'all'} forms)` })
     res.setHeader('Content-Type', 'text/csv; charset=utf-8')

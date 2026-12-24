@@ -14,11 +14,12 @@ import { NotReadyGate, UpgradeGate } from '@/components/portal/Gate'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/extension-portal/extension'
 import common from '@/locales/dashboard/extension-portal/common'
+import { Notice } from '@/components/settings/Shared'
 
 interface Session {
   id: string; label: string | null; actor_name: string | null; mine: boolean; created_at: string; last_used_at: string | null; expires_at: string; token_hint: string | null
 }
-interface PairingData { access: { allowed: boolean; maxDevices: number }; migrated: boolean; manage_all: boolean; sessions: Session[] }
+interface PairingData { access: { allowed: boolean; maxDevices: number }; migrated: boolean; manage_all: boolean; client_workspace?: boolean; sessions: Session[] }
 
 function useCountdown(until: string | null) {
   const [now, setNow] = useState(() => Date.now())
@@ -184,7 +185,7 @@ export default function ExtensionPage() {
         ) : (
           <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
             <div className="flex min-w-0 flex-col gap-6">
-              <PairCard data={q.data} />
+              {q.data.client_workspace ? <Notice tone="info" title={t('workspace_title')}>{t('workspace_desc')}</Notice> : <PairCard data={q.data} />}
               <DevicesCard data={q.data} />
             </div>
             <div className="flex min-w-0 flex-col gap-6">

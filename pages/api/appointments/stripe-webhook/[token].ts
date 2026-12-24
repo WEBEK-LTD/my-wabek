@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { readRawBody } from '@/lib/raw-body'
 import { decryptSettingSecret, stripeClient } from '@/lib/appointments/payments'
+import { cancelRegistration, type RegistrationRow } from '@/lib/appointments/events'
 import { cancelAppointment, getAppointment, loadSettings, markPaymentPaid } from '@/lib/appointments/server'
 
 export const config = { api: { bodyParser: false } }
@@ -38,11 +39,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       await markPaymentPaid(db, p.id)
     } else if (event.type === 'checkout.session.expired' && p.status === 'pending') {
       await db.from('appointment_payments').update({ status: 'expired' }).eq('id', p.id).eq('status', 'pending')
+      // Only the payment page the booking still waits for: a newer one may be open.
+      const settings = await loadSettings(db, s.user_id)
       if (p.kind === 'deposit') {
         const a = await getAppointment(db, s.user_id, p.ref_id)
-        if (a && a.status === 'pending_payment') await cancelAppointment(db, await loadSettings(db, s.user_id), a, { by: 'system', reason: 'deposit_unpaid', kind: 'hold_expired' })
+        if (a && a.status === 'pending_payment' && a.payment_id === p.id) await cancelAppointment(db, settings, a, { by: 'system', reason: 'deposit_unpaid', kind: 'hold_expired' })
       } else {
-        await db.from('event_registrations').update({ status: 'cancelled' }).eq('id', p.ref_id).eq('status', 'pending_payment')
+        const { data: reg } = await db.from('event_registrations').select('*').eq('id', p.ref_id).eq('status', 'pending_payment').eq('payment_id', p.id).maybeSingle()
+        if (reg) await cancelRegistration(db, settings, reg as RegistrationRow, 'unpaid')
       }
     }
     return res.status(200).json({ received: true })

@@ -1,10 +1,11 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
-import { GRAPH_BASE_URL } from '@/lib/whatsapp'
-import { checkInstanceCreateAllowed } from '@/lib/wa-smart-send'
+import { GRAPH_BASE_URL, toPublicInstance } from '@/lib/whatsapp'
 import { createMetaOAuthState, readMetaOAuthState, updateMetaOAuthState, consumeMetaOAuthState } from '@/lib/meta-oauth'
-import { isGraphId, saveMetaInstance } from '@/lib/meta-instance'
+import { checkMetaSignupAllowed, isGraphId, saveMetaInstance } from '@/lib/meta-instance'
 import { platformKeys } from '@/lib/platform-keys'
+
+export const config = { maxDuration: 26 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireMemberAccess(req, res, 'instances')
@@ -15,7 +16,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { META_APP_ID: appId, META_CONFIG_ID: configId } = await platformKeys(['META_APP_ID', 'META_CONFIG_ID'] as const)
     if (!appId) return res.status(500).json({ error: 'META_APP_ID is not configured (Admin → Platform keys)', code: 'meta_not_configured' })
 
-    const limit = await checkInstanceCreateAllowed(user.userId)
+    const limit = await checkMetaSignupAllowed(user.userId)
     if (!limit.allowed) return res.status(403).json({ error: limit.error, code: 'PLAN_LIMIT' })
 
     const oauthState = await createMetaOAuthState({ userId: user.userId, source: 'dashboard' })
@@ -82,14 +83,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     const saved = await saveMetaInstance({
-      userId: user.userId,
+      userId: user.userId, actualUserId: user.actualUserId,
       token: finalToken,
       phoneNumberId,
       wabaId,
       displayName: typeof display_name === 'string' ? display_name : undefined,
     })
     if (!saved.ok) return res.status(saved.status).json({ error: saved.error, code: saved.code })
-    return res.status(200).json({ success: true, reconnected: saved.reconnected, webhook_subscribed: saved.webhookSubscribed })
+    return res.status(200).json({
+      success: true, reconnected: saved.reconnected, webhook_subscribed: saved.webhookSubscribed, instance: toPublicInstance(saved.instance),
+    })
   }
 
   return res.status(405).json({ error: 'Method not allowed' })

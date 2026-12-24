@@ -142,7 +142,7 @@ export default function AdminPlansPage() {
                 <Card key={p.id} interactive className={cn('flex flex-col gap-4', !p.is_active && 'opacity-60')}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <h2 className="truncate text-lg font-semibold text-ink">{p.name}</h2>
+                      <h2 className="truncate text-lg font-semibold text-ink" dir="auto">{p.name}</h2>
                       {p.description && <p className="mt-0.5 line-clamp-2 text-xs text-muted">{p.description}</p>}
                     </div>
                     <div className="flex shrink-0 gap-1">

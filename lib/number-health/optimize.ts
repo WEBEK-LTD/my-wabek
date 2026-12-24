@@ -49,11 +49,13 @@ export function abRate(s: VariantStats, metric: AbMetric): number {
 }
 
 /**
- * Winner by the chosen rate (ties → A, the original message). `confidence`
+ * Winner by the chosen rate (ties → A, the original message). Without a single
+ * click the replies decide: `metric` is the rate that was used. `confidence`
  * is the one-sided two-proportion z-test confidence that the winner is
  * really better (0–1), shown to the owner as a hint.
  */
-export function abWinner(a: VariantStats, b: VariantStats, metric: AbMetric): { winner: Variant; rateA: number; rateB: number; confidence: number } {
+export function abWinner(a: VariantStats, b: VariantStats, chosen: AbMetric): { winner: Variant; metric: AbMetric; rateA: number; rateB: number; confidence: number } {
+  const metric = chosen === 'click' && a.clicks + b.clicks === 0 ? 'reply' : chosen
   const rateA = abRate(a, metric), rateB = abRate(b, metric)
   const winner: Variant = rateB > rateA ? 'B' : 'A'
   const n1 = a.sent, n2 = b.sent
@@ -63,7 +65,7 @@ export function abWinner(a: VariantStats, b: VariantStats, metric: AbMetric): { 
     const se = Math.sqrt(p * (1 - p) * (1 / n1 + 1 / n2))
     if (se > 0) confidence = normCdf(Math.abs(rateA - rateB) / se)
   }
-  return { winner, rateA, rateB, confidence: Math.round(confidence * 1000) / 1000 }
+  return { winner, metric, rateA, rateB, confidence: Math.round(confidence * 1000) / 1000 }
 }
 
 function normCdf(z: number): number {

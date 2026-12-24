@@ -29,6 +29,7 @@ export default function ManageAppointmentPage() {
   const token = typeof router.query.token === 'string' ? router.query.token : ''
   const isNew = router.query.new === '1'
   const paidReturn = router.query.paid === '1'
+  const sent = router.query.sent === '1'
   const { t } = useT(messages)
   const errText = usePublicError()
 
@@ -70,22 +71,23 @@ export default function ManageAppointmentPage() {
   const [weekStart, setWeekStart] = useState<string | null>(null)
   const [days, setDays] = useState<PublicDaySlots[]>([])
   const [slotsLoading, setSlotsLoading] = useState(false)
+  const [slotsError, setSlotsError] = useState(false)
   const [selectedDay, setSelectedDay] = useState<string | null>(null)
   const [slot, setSlot] = useState<{ start: string; staff_id: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [confirmCancel, setConfirmCancel] = useState(false)
 
   const loadSlots = useCallback((from: string) => {
-    setSlotsLoading(true)
+    setSlotsLoading(true); setSlotsError(false)
     axios.get(url, { params: { slots_date: from } })
       .then(r => {
         const list: PublicDaySlots[] = r.data.days || []
         setDays(list)
         setSelectedDay(list.find(d => d.slots.length)?.date || list[0]?.date || null)
       })
-      .catch(e => setBanner({ tone: 'danger', text: errText(e) }))
+      .catch(() => { setDays([]); setSlotsError(true) })
       .finally(() => setSlotsLoading(false))
-  }, [url, errText])
+  }, [url])
 
   useEffect(() => { if (moving) { setSlot(null); loadSlots(weekStart || today) } }, [moving, weekStart, today, loadSlots])
 
@@ -126,7 +128,7 @@ export default function ManageAppointmentPage() {
             <CheckCircleIcon className="h-7 w-7 shrink-0 text-success" aria-hidden="true" />
             <div>
               <p className="text-base font-semibold text-ink">{paidNow ? t('paid_title') : t('booked_title')}</p>
-              <p className="text-sm text-body">{paidNow ? t('paid_desc') : t('booked_desc')}</p>
+              <p className="text-sm text-body">{paidNow ? t('paid_desc') : a.can_reschedule || a.can_cancel ? t(sent ? 'booked_desc' : 'booked_desc_plain') : t(sent ? 'booked_desc_fixed' : 'booked_desc_fixed_plain')}</p>
             </div>
           </div>
         )}
@@ -189,12 +191,12 @@ export default function ManageAppointmentPage() {
               <h2 className="text-base font-semibold text-ink">{t('pick_new_time')}</h2>
               <Button variant="ghost" size="sm" onClick={() => setMoving(false)}>{t('back')}</Button>
             </div>
-            <SlotPicker
+            {slotsError ? <PublicNotice kind="error" action={<RetryButton onClick={() => loadSlots(weekStart || today)} />} /> : <SlotPicker
               days={days} loading={slotsLoading} selectedDay={selectedDay} onSelectDay={d => { setSelectedDay(d); setSlot(null) }}
               selected={slot?.start || null} onSelect={setSlot} canPrev={(weekStart || today) > today}
               onPrev={() => setWeekStart(p => { const n = addDaysKey(p || today, -7); return n < today ? today : n })}
               onNext={() => setWeekStart(p => addDaysKey(p || today, 7))} tz={tz}
-            />
+            />}
             {slot && (
               <AccentButton className="mt-5 w-full sm:w-auto" loading={busy} onClick={() => act({ action: 'reschedule', starts_at: slot.start, staff_id: slot.staff_id }, t('rescheduled_done'))}>
                 {t('confirm_new_time', { time: `${f.keyLong(selectedDay || f.dayKey(slot.start))} ${f.time(slot.start)}` })}

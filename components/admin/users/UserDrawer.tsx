@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useQuery } from 'react-query'
 import axios from 'axios'
 import {
-  ArrowRightOnRectangleIcon, CheckCircleIcon, CreditCardIcon, DevicePhoneMobileIcon, ExclamationTriangleIcon, NoSymbolIcon, ShieldCheckIcon, UserIcon,
+  ArrowRightOnRectangleIcon, BanknotesIcon, CheckCircleIcon, CreditCardIcon, DevicePhoneMobileIcon, ExclamationTriangleIcon, NoSymbolIcon, ShieldCheckIcon, UserIcon,
 } from '@heroicons/react/24/outline'
 import {
   Avatar, Badge, Button, Card, ConfirmDialog, Field, Input, Select, Skeleton, StatusPill, Tabs,
@@ -10,8 +10,10 @@ import {
 import { Drawer, InfoTile, Notice } from '../shared'
 import { useAdminT, useEnumLabel } from '../i18n'
 import type { AdminPlanRef, AdminUser, AdminUserDetail, UserUpdateBody } from './types'
+import { ManualActivationModal } from './ManualActivation'
 import messages from '@/locales/admin/user-drawer'
 import impMessages from '@/locales/admin/impersonation'
+import { planCodeOf } from '@/lib/plan-codes'
 
 interface Props {
   user: AdminUser | null
@@ -27,7 +29,13 @@ interface Props {
   impersonateDisabledReason?: string | null
 }
 
-const dayOnly = (v?: string | null) => (v ? String(v).split('T')[0] : '')
+/** The day of a stored time as the admin's calendar shows it. */
+const dayOnly = (v?: string | null) => {
+  const d = v ? new Date(v) : null
+  return d && !isNaN(d.getTime()) ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : ''
+}
+/** A plan runs until the end of the chosen day. */
+const endOfDay = (day: string) => new Date(`${day}T23:59:59`).toISOString()
 
 export function UserDrawer({ user, plans, onClose, onSave, saving, error, isSelf, onImpersonate, impersonateDisabledReason }: Props) {
   const { t: ti } = useAdminT(impMessages)
@@ -44,6 +52,7 @@ export function UserDrawer({ user, plans, onClose, onSave, saving, error, isSelf
   const [expiry, setExpiry] = useState('')
   const [role, setRole] = useState<'user' | 'admin'>('user')
   const [confirm, setConfirm] = useState<null | 'suspend' | 'activate' | 'role' | 'removePlan'>(null)
+  const [activateOpen, setActivateOpen] = useState(false)
 
   useEffect(() => {
     if (!user) return
@@ -59,11 +68,12 @@ export function UserDrawer({ user, plans, onClose, onSave, saving, error, isSelf
   const resellerBilled = source === 'reseller'
   const stripeBilled = source === 'stripe' || resellerBilled
   const appleBilled = source === 'apple'
+  const googleBilled = source === 'google'
   const planChanged = planId !== (user.plan_id || '')
   const expiryChanged = expiry !== dayOnly(user.plan_expires_at)
   const roleChanged = role !== (user.role === 'admin' ? 'admin' : 'user')
   // Owners always have a plan: "no plan" is the Free plan (DB trigger, migration 044).
-  const freePlan = plans.find(p => String(p.name).trim().toLowerCase() === 'free')
+  const freePlan = plans.find(p => planCodeOf(p) === 'free')
   const planOptions = [
     ...(freePlan ? [] : [{ value: '', label: t('noPlanFree') }]),
     ...plans.map(p => ({ value: p.id, label: `${p.name} — $${p.price_monthly ?? 0}${t('mo')}` })),
@@ -76,7 +86,7 @@ export function UserDrawer({ user, plans, onClose, onSave, saving, error, isSelf
     if (planChanged) body.plan_id = planId || null
     // A plan change always carries the expiry shown in the form (empty = no expiry),
     // so the server never silently drops the date the admin sees.
-    if (planId && (expiryChanged || planChanged)) body.plan_expires_at = expiry ? new Date(expiry).toISOString() : null
+    if (planId && (expiryChanged || planChanged)) body.plan_expires_at = expiry ? endOfDay(expiry) : null
     return onSave(user.id, body, t('planUpdated'))
   }
 
@@ -94,7 +104,7 @@ export function UserDrawer({ user, plans, onClose, onSave, saving, error, isSelf
           <div className="flex items-center gap-4">
             <Avatar name={name} size="lg" />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-lg font-semibold text-ink">{user.name || '—'}</p>
+              <p className="truncate text-lg font-semibold text-ink" dir="auto">{user.name || '—'}</p>
               <p dir="ltr" className="truncate text-start text-sm text-muted">{user.email}</p>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 <StatusPill status={user.is_active ? 'active' : 'blocked'}>{user.is_active ? t('active') : t('suspended')}</StatusPill>
@@ -159,6 +169,17 @@ export function UserDrawer({ user, plans, onClose, onSave, saving, error, isSelf
                 {t('appleManaged')}
               </Notice>
             )}
+            {googleBilled && (
+              <Notice tone="warning" title={t('billedThroughGoogle')}>
+                {t('googleManaged')}
+              </Notice>
+            )}
+            {!stripeBilled && !appleBilled && !googleBilled && !user.sub_account_of && (
+              <div className="flex flex-col gap-3 rounded-xl border border-brand-teal/30 bg-surface p-3.5 sm:flex-row sm:items-center">
+                <p className="min-w-0 flex-1 text-xs text-muted">{t('activatePaidHint')}</p>
+                <Button size="sm" className="shrink-0 self-start sm:self-auto" icon={BanknotesIcon} onClick={() => setActivateOpen(true)} data-testid="manual-activate-open">{t('activatePaid')}</Button>
+              </div>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label={t('plan')}>
                 <Select value={planId} onChange={e => setPlanId(e.target.value)} options={planOptions} />
@@ -215,6 +236,7 @@ export function UserDrawer({ user, plans, onClose, onSave, saving, error, isSelf
         </div>
       </Drawer>
 
+      <ManualActivationModal open={activateOpen} onClose={() => setActivateOpen(false)} userId={user.id} userName={name} plans={plans} currentPlanId={user.plan_id} />
       <ConfirmDialog cancelLabel={t('cancel')}
         open={confirm === 'suspend'}
         destructive

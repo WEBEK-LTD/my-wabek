@@ -10,11 +10,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const ctx = await v1JourneysAuth(req, res, 'landing', '/api/v1/landing-pages')
   if (!ctx) return
   try {
-    const rows = check(await ctx.db.from('landing_pages').select('id, kind, slug, title, status, language, views, clicks, leads, published_at, updated_at')
+    const rows = check(await ctx.db.from('landing_pages').select('id, kind, published_kind, slug, title, status, language, views, clicks, leads, published_at, updated_at')
       .eq('user_id', ctx.userId).order('updated_at', { ascending: false }).limit(200)) as Array<Record<string, unknown>>
     const base = publicBaseUrl()
     return res.status(200).json({
-      pages: rows.map(r => ({ ...r, url: `${base}${publicPath(String(r.kind), String(r.slug))}`, published: r.status === 'published' })),
+      pages: rows.map(({ published_kind, ...r }) => ({ ...r, url: `${base}${publicPath(String(published_kind || r.kind), String(r.slug))}`, published: r.status === 'published' })),
     })
   } catch (e) { return sendError(res, e) }
 }

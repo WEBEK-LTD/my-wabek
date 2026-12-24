@@ -15,6 +15,7 @@ import type { ContactSnap, EnrolmentStatus, JGraph, JNode, NodeConfig } from './
 
 export const MAX_STEPS_PER_ADVANCE = 60
 export const MAX_PATH = 300
+const RETRY_MS = 5 * 60_000
 
 export interface EnrolmentState {
   node: string | null
@@ -44,7 +45,7 @@ export type StepInput = { kind: 'start' } | { kind: 'tick' } | { kind: 'event'; 
 
 export type ActionOutcome =
   | { status: 'done'; detail?: Record<string, unknown> }
-  /** Not now (quiet hours, frequency cap): the node runs again at `until`. */
+  /** Not now (quiet hours, frequency cap, held up past the sending hours): the node runs again at `until`. */
   | { status: 'deferred'; until: number; reason: string }
   /** Not done but the journey continues (channel not connected, budget reached, opted out). */
   | { status: 'skipped'; reason: string; detail?: Record<string, unknown> }
@@ -64,9 +65,10 @@ export interface Effects {
   inSegment(segmentId: string, contact: ContactSnap): Promise<boolean>
   /** Goal condition met since `since` (ms epoch)? (tag / lifecycle / field are current state.) */
   goalMet(goal: NodeConfig, contact: ContactSnap, since: number): Promise<boolean>
-  /** A polled event (order paid, deal won, tag added…) happened since `since`? */
-  eventSince(waitKey: string, contact: ContactSnap, since: number): Promise<boolean>
+  /** Did the event happen since `since`? Its text / data when they were kept. */
+  eventSince(waitKey: string, contact: ContactSnap, since: number): Promise<boolean | Pick<JourneyEvent, 'text' | 'data'>>
 }
+// Look-ups (inSegment, goalMet, eventSince) throw when they cannot tell: the contact is asked about again, never sent down a guess.
 
 export interface TraceEntry {
   at: number
@@ -82,8 +84,12 @@ export interface RunEnv {
   effects: Effects
   /** Fill {{placeholders}} (lib/campaign-templates personalize). */
   personalize: (text: string, c: { name: string | null; phone: string; variables: Record<string, unknown> | null }) => string
-  /** Time zone for "wait until a time window" (the contact's, from the phone number). */
+  /** Time zone for "wait until a time window" (the contact's, from the phone number, else the account's). */
   tz: string
+  /** The contact goes on long after the wait ended (paused journey, runner down): messages keep to the last time window passed. */
+  heldUp?: boolean
+  /** No time left to begin another step: the enrolment stays 'active' where it is and the runner goes on from there. */
+  outOfTime?: () => boolean
   /** Stable seed for A/B splits (the enrolment id). */
   seed: string
 }
@@ -110,12 +116,14 @@ export function waitKey(c: NodeConfig): string {
   return ev
 }
 
-export function eventMatchesKey(key: string, e: JourneyEvent): boolean {
-  if (e.type === 'tag_added') return key === `tag:${String(e.tag || '').trim().toLowerCase()}`
-  if (e.type === 'api_event') return key === `api:${String(e.name || '').trim().toLowerCase()}`
-  if (e.type === 'form_submitted') return key === 'form'
-  return key === e.type
-}
+/** The wait key an event answers. */
+export const eventKey = (e: JourneyEvent): string => waitKey({ event: e.type, tag: e.tag, name: e.name })
+export const eventMatchesKey = (key: string, e: JourneyEvent): boolean => key === eventKey(e)
+
+const hasTag = (c: ContactSnap, tag: string) => c.tags.some(t => String(t).trim().toLowerCase() === tag)
+
+/** The contact's phone number; '' without one, or when WhatsApp shows only a hidden id ("…@lid"). */
+export const phoneNumber = (c: Pick<ContactSnap, 'phone'>): string => (c.phone.includes('@') ? '' : c.phone)
 
 /** FNV-1a → 0..99 */
 export function bucket(seed: string): number {
@@ -134,7 +142,7 @@ export function pickVariant(variants: Array<{ key: string; weight: number }>, se
 
 export function fieldValue(contact: ContactSnap, vars: Record<string, unknown>, field: string): unknown {
   if (field === 'name') return contact.name
-  if (field === 'phone') return contact.phone
+  if (field === 'phone') return phoneNumber(contact)
   if (field === 'email') return contact.email
   if (field === 'tags') return contact.tags
   if (field === 'lifecycle_stage') return contact.lifecycle_stage
@@ -171,8 +179,9 @@ export function compareField(value: unknown, op: string, target: unknown): boole
 }
 
 export function replyMatches(reply: string | null | undefined, op: string, value: unknown): boolean {
+  // A photo or voice message is a reply too, with no text.
+  if (op === 'any_reply') return typeof reply === 'string'
   const text = String(reply || '')
-  if (op === 'any_reply') return !!text.trim()
   if (!text.trim()) return false
   if (op === 'is_number') return /^\s*[0-9]+([.,][0-9]+)?\s*$/.test(toLatinDigits(text))
   if (op === 'equals') return normalizeText(text) === normalizeText(String(value || ''))
@@ -198,6 +207,16 @@ export function nextWindowStart(now: number, tz: string, days: number[], start: 
   return now + 86_400_000
 }
 
+/** When the window opens the next time: after today's if it is open now, a day later when it never closes. */
+export function windowReopens(c: NodeConfig, now: number, tz: string): number {
+  for (let t = now + 300_000; t <= now + 8 * 86_400_000; t += 300_000) if (windowStart(c, t, tz) > t) return windowStart(c, t, tz)
+  return now + 86_400_000
+}
+
+/** Next opening of a "wait until a time window" step. */
+const windowStart = (c: NodeConfig, now: number, tz: string): number =>
+  nextWindowStart(now, tz, Array.isArray(c.days) ? (c.days as number[]) : [0, 1, 2, 3, 4, 5, 6], String(c.start || '10:00'), String(c.end || '18:00'))
+
 /** Placeholders a template may use besides contact fields: trigger.<key>, last_reply. */
 function renderVars(contact: ContactSnap, vars: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...(contact.variables || {}) }
@@ -212,7 +231,7 @@ const TEXT_KEYS = new Set(['text', 'subject', 'body', 'title', 'value', 'note'])
 
 export function renderConfig(cfg: NodeConfig, contact: ContactSnap, vars: Record<string, unknown>, personalize: RunEnv['personalize']): NodeConfig {
   const variables = renderVars(contact, vars)
-  const fill = (s: string) => personalize(s, { name: contact.name, phone: contact.phone, variables })
+  const fill = (s: string) => personalize(s, { name: contact.name, phone: phoneNumber(contact), variables })
   const out: NodeConfig = { ...cfg }
   for (const [k, v] of Object.entries(cfg)) {
     if (TEXT_KEYS.has(k) && typeof v === 'string') out[k] = fill(v)
@@ -256,6 +275,18 @@ export async function advance(env: RunEnv, prev: EnrolmentState, input: StepInpu
     log(nodeId, 'wait', { until: until ? new Date(until).toISOString() : null, event: key, ...(detail || {}) })
     return { state, trace, entered, endedAt, failedNodes }
   }
+  /** The node runs again at `until`. */
+  const defer = (nodeId: string, until: number, reason: string): AdvanceResult => {
+    state.status = 'waiting'; state.waitUntil = until; state.waitEvent = null; state.waitingSince = now()
+    // Still held up by the same thing: that is in the history already.
+    if (state.vars._deferred === `${nodeId}:${reason}` && !entered.length && trace.every(x => x.kind === 'resume')) {
+      trace.length = 0
+      return { state, trace, entered, endedAt, failedNodes }
+    }
+    state.vars._deferred = `${nodeId}:${reason}`
+    log(nodeId, 'deferred', { reason, until: new Date(until).toISOString() })
+    return { state, trace, entered, endedAt, failedNodes }
+  }
   const enter = (nd: JNode) => {
     if (state.path.length < MAX_PATH) state.path.push(nd.id)
     entered.push(nd.id)
@@ -274,9 +305,7 @@ export async function advance(env: RunEnv, prev: EnrolmentState, input: StepInpu
       if (input.kind === 'event' && input.event.type === 'reply' && goal.config.goal === 'replied') met = true
       else if (input.kind === 'event' && input.event.type === 'order_paid' && goal.config.goal === 'order_paid') met = true
       else if (input.kind === 'event' && input.event.type === 'deal_won' && goal.config.goal === 'deal_won') met = true
-      else {
-        try { met = await effects.goalMet(goal.config, env.contact, enteredAt) } catch { met = false }
-      }
+      else met = await effects.goalMet(goal.config, env.contact, enteredAt)
       if (!met) continue
       enter(goal)
       state.vars._converted_at = now()
@@ -311,20 +340,26 @@ export async function advance(env: RunEnv, prev: EnrolmentState, input: StepInpu
     let handle: string | null = null
     if (def?.kind === 'wait' && cur.type === 'wait.event') {
       const key = state.waitEvent || waitKey(cur.config)
-      if (input.kind === 'event' && eventMatchesKey(key, input.event)) handle = 'event'
-      else if (state.waitUntil !== null && t >= state.waitUntil) handle = 'timeout'
-      else if (input.kind === 'tick' && !key.startsWith('api:') && key !== 'reply' && key !== 'form') {
-        let happened = false
-        try { happened = await effects.eventSince(key, env.contact, state.waitingSince ?? enteredAt) } catch { happened = false }
-        if (happened) handle = 'event'
+      const due = state.waitUntil !== null && t >= state.waitUntil
+      if (input.kind === 'event' && eventMatchesKey(key, input.event)) {
+        handle = 'event'
+        if (input.event.data) state.vars.event = input.event.data
+      } else if (due || input.kind === 'tick') {
+        // Before "timed out": it may have happened without anyone telling this contact's journey.
+        const happened = await effects.eventSince(key, env.contact, state.waitingSince ?? enteredAt)
+          || (key.startsWith('tag:') && !state.vars._had_tag && hasTag(env.contact, key.slice(4)))
+        if (happened) {
+          handle = 'event'
+          if (key === 'reply') state.vars.last_reply = (typeof happened === 'object' && happened.text || '').slice(0, 1000)
+          if (typeof happened === 'object' && happened.data) state.vars.event = happened.data
+        } else if (due) handle = 'timeout'
       }
       if (!handle) return { state, trace, entered, failedNodes }
-      if (input.kind === 'event' && handle === 'event' && input.event.data) state.vars.event = input.event.data
     } else if (def?.kind === 'wait') {
       if (state.waitUntil === null || t < state.waitUntil) return { state, trace, entered, failedNodes }
       handle = 'next'
     } else {
-      // A deferred action: run it again once due.
+      // A deferred step: run it again once due.
       if (state.waitUntil !== null && t < state.waitUntil) return { state, trace, entered, failedNodes }
       skipEnter = true
     }
@@ -340,8 +375,16 @@ export async function advance(env: RunEnv, prev: EnrolmentState, input: StepInpu
   const visited = new Set<string>()
   let steps = 0
   while (cur) {
+    if (steps && env.outOfTime?.()) { state.node = cur.id; return { state, trace, entered, endedAt, failedNodes } }
     if (++steps > MAX_STEPS_PER_ADVANCE) return finish('failed', cur.id, 'error', { reason: 'too_many_steps' })
-    if (visited.has(cur.id)) return finish('failed', cur.id, 'error', { reason: 'loop' })
+    if (visited.has(cur.id)) {
+      // Round again through an open time window: once per opening, not again and again while it is open.
+      const round = Array.from(visited)
+      const win = round.slice(round.indexOf(cur.id)).map(byId).find(n => n?.type === 'wait.window')
+      if (!win) return finish('failed', cur.id, 'error', { reason: 'loop' })
+      state.node = cur.id
+      return defer(cur.id, windowReopens(win.config, now(), env.tz), 'window')
+    }
     visited.add(cur.id)
     state.node = cur.id
     state.steps++
@@ -360,15 +403,17 @@ export async function advance(env: RunEnv, prev: EnrolmentState, input: StepInpu
         cur = nextNode(g, cur.id, 'next'); if (!cur) return finish('completed', state.node, 'complete'); continue
       }
       if (cur.type === 'wait.window') {
-        const days = Array.isArray(cur.config.days) ? (cur.config.days as number[]) : [0, 1, 2, 3, 4, 5, 6]
-        const at = nextWindowStart(t, env.tz, days, String(cur.config.start || '10:00'), String(cur.config.end || '18:00'))
+        const at = windowStart(cur.config, t, env.tz)
         if (at > t) return wait(cur.id, at, null, { window: true })
         cur = nextNode(g, cur.id, 'next'); if (!cur) return finish('completed', state.node, 'complete'); continue
       }
       // wait.event
       const timeout = Math.min(durationMs(cur.config.timeout_amount, cur.config.timeout_unit), MAX_WAIT_MS)
+      const key = waitKey(cur.config)
       state.waitingSince = t
-      return wait(cur.id, timeout > 0 ? t + timeout : null, waitKey(cur.config))
+      // A tag the contact has already is not "added" while waiting.
+      if (key.startsWith('tag:')) state.vars._had_tag = hasTag(env.contact, key.slice(4))
+      return wait(cur.id, timeout > 0 ? t + timeout : null, key)
     }
 
     if (def.kind === 'condition') {
@@ -376,9 +421,8 @@ export async function advance(env: RunEnv, prev: EnrolmentState, input: StepInpu
       if (cur.type === 'cond.field') handle = compareField(fieldValue(env.contact, state.vars, String(cur.config.field || '')), String(cur.config.op || ''), cur.config.value) ? 'yes' : 'no'
       else if (cur.type === 'cond.reply') handle = replyMatches(state.vars.last_reply as string, String(cur.config.op || ''), cur.config.value) ? 'yes' : 'no'
       else if (cur.type === 'cond.segment') {
-        let r = false
-        try { r = await effects.inSegment(String(cur.config.segment_id || ''), env.contact) } catch { r = false }
-        handle = r ? 'yes' : 'no'
+        // Could not be looked up: the steps before this one are done, so the contact waits here and is asked about again.
+        try { handle = (await effects.inSegment(String(cur.config.segment_id || ''), env.contact)) ? 'yes' : 'no' } catch { return defer(cur.id, t + RETRY_MS, 'retry') }
       } else if (cur.type === 'cond.ab_split') {
         const ab = { ...((state.vars.ab || {}) as Record<string, string>) }
         handle = ab[cur.id] || pickVariant(abVariants(cur.config), `${env.seed}:${cur.id}`) || 'a'
@@ -396,18 +440,20 @@ export async function advance(env: RunEnv, prev: EnrolmentState, input: StepInpu
     }
 
     if (def.kind === 'action') {
+      if (env.heldUp && (def.sends || cur.type === 'act.run_flow')) {
+        const passed: JNode | null | undefined = [...state.path].reverse().map(byId).find(n => n?.type === 'wait.window')
+        const opens = passed ? windowStart(passed.config, t, env.tz) : t
+        if (opens > t) return defer(cur.id, opens, 'window')
+      }
       const config = renderConfig(cur.config, env.contact, state.vars, env.personalize)
       let outcome: ActionOutcome
       try { outcome = await effects.action({ node: cur, config, contact: env.contact, vars: state.vars }) } catch (e) { outcome = { status: 'failed', reason: (e as Error)?.message || 'error' } }
-      if (outcome.status === 'deferred') {
-        state.status = 'waiting'; state.waitUntil = outcome.until; state.waitEvent = null; state.waitingSince = t
-        log(cur.id, 'deferred', { reason: outcome.reason, until: new Date(outcome.until).toISOString() })
-        return { state, trace, entered, endedAt, failedNodes }
-      }
+      if (outcome.status === 'deferred') return defer(cur.id, outcome.until, outcome.reason)
       log(cur.id, outcome.status === 'done' ? 'action' : outcome.status, { ...(outcome.status !== 'done' ? { reason: outcome.reason } : {}), ...(outcome.detail || {}) })
       if (outcome.status === 'failed') failedNodes.push(cur.id) // counted on the node; the journey goes on
       if (!state.vars._converted) {
-        const gr = await checkGoals()
+        // The step is done: a failed look-up must not repeat it. The goal is checked again on the next move.
+        const gr = await checkGoals().catch(() => null)
         if (gr && gr !== 'continue') return gr
         if (gr === 'continue') { cur = byId(state.node); continue }
       }

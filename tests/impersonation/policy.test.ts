@@ -81,7 +81,7 @@ test('extend: +60 min from now, capped at 4 h, refused when expired or nothing t
 // ── Refusal rules ────────────────────────────────────────────────────────────
 const user = (p: Record<string, unknown> = {}) => ({ id: USER, role: 'user', is_active: true, sub_account_of: null, deletion_requested_at: null, ...p })
 
-test('refusals: reason, missing user, self, admin, suspended, deleted, already impersonating', () => {
+test('refusals: reason, missing user, self, admin, deleted, already impersonating; a suspended account can be opened', () => {
   const base = { adminId: ADMIN, reason: 'Fix an error', alreadyImpersonating: false, owner: null }
   assert.deepEqual(decideStart({ ...base, target: user() }), { ok: true, accountId: USER, viaMember: false })
   const code = (r: ReturnType<typeof decideStart>) => (r.ok ? 'ok' : r.code)
@@ -89,8 +89,8 @@ test('refusals: reason, missing user, self, admin, suspended, deleted, already i
   assert.equal(code(decideStart({ ...base, target: null })), 'not_found')
   assert.equal(code(decideStart({ ...base, target: user({ id: ADMIN, role: 'admin' }) })), 'self')
   assert.equal(code(decideStart({ ...base, target: user({ role: 'admin' }) })), 'target_admin')
-  assert.equal(code(decideStart({ ...base, target: user({ is_active: false }) })), 'target_suspended')
-  assert.equal(code(decideStart({ ...base, target: user({ deletion_requested_at: '2026-12-01T00:00:00Z' }) })), 'target_deleted')
+  assert.equal(code(decideStart({ ...base, target: user({ is_active: false }) })), 'ok')
+  assert.equal(code(decideStart({ ...base, target: user({ is_active: false, deletion_requested_at: '2026-12-01T00:00:00Z' }) })), 'target_deleted')
   assert.equal(code(decideStart({ ...base, alreadyImpersonating: true, target: user() })), 'already_impersonating')
   // NULL is_active counts as active (as in getAuthUser).
   assert.equal(code(decideStart({ ...base, target: user({ is_active: null }) })), 'ok')
@@ -107,7 +107,7 @@ test('refusals: a team member maps to the owner account, whose rules then apply'
   assert.equal(code(decideStart({ ...base, target: member, owner: null })), 'owner_not_found')
   assert.equal(code(decideStart({ ...base, target: member, owner: user({ id: 'someone-else' }) })), 'owner_not_found')
   assert.equal(code(decideStart({ ...base, target: member, owner: user({ id: OWNER, role: 'admin' }) })), 'target_admin')
-  assert.equal(code(decideStart({ ...base, target: member, owner: user({ id: OWNER, is_active: false }) })), 'target_suspended')
+  assert.equal(code(decideStart({ ...base, target: member, owner: user({ id: OWNER, is_active: false, deletion_requested_at: '2026-12-01T00:00:00Z' }) })), 'target_deleted')
   // The admin's own team-member login, or an admin owner, is still refused.
   assert.equal(code(decideStart({ ...base, adminId: OWNER, target: member, owner })), 'self')
 })
@@ -126,6 +126,7 @@ test('block list: every required area is covered', () => {
     ['POST', '/api/settings/passkeys/register', 'passkeys'], ['POST', '/api/auth/passkey/register', 'auth_flows'],
     ['POST', '/api/auth/verify-otp', 'auth_flows'], ['GET', '/api/auth/sso/start', 'auth_flows'],
     ['PUT', '/api/governance/security', 'login_security'], ['POST', '/api/governance/security/sso', 'sso'],
+    ['GET', '/api/whatsapp/instances/7c9e6679-7425-40de-944b-e07fc1f90ae7/register', 'number_pin'],
     // deleting the account
     ['POST', '/api/settings/delete-account', 'delete_account'], ['POST', '/api/mobile/delete-account', 'mobile_api'],
     // API key secrets
@@ -160,6 +161,7 @@ test('block list: the work support is there for stays allowed', () => {
     ['POST', '/api/instances'], ['PUT', '/api/integrations/whmcs'], ['POST', '/api/automation'], ['POST', '/api/chat/send'],
     ['POST', '/api/channels/accounts'], ['PUT', '/api/settings/wix-settings'], ['POST', '/api/commerce/payment-accounts'],
     ['GET', '/api/governance/backups'], ['GET', '/api/contacts'], ['DELETE', '/api/contacts/7c9e6679-7425-40de-944b-e07fc1f90ae7'],
+    ['POST', '/api/whatsapp/instances/7c9e6679-7425-40de-944b-e07fc1f90ae7/register'],
   ]
   for (const [m, p] of allowed) assert.equal(blocked(m, p), null, `${m} ${p}`)
   assert.deepEqual([...ADMIN_ALLOWED_DURING_IMPERSONATION].sort(), ['/api/admin/impersonate/extend', '/api/admin/impersonate/stop'])

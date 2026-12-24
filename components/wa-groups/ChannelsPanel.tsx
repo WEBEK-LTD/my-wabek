@@ -11,7 +11,8 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/channels/groups'
 import { canPostToChannel, MAX_TEXT } from '@/lib/wa-groups/core'
 import { groupsError, type Channel } from './shared'
-import { uploadAttachment, type Attachment } from './SendModal'
+import { fileRefusal, uploadErrorText, uploadMedia, type UploadedMedia } from '@/components/inbox/uploadMedia'
+import { acceptTypes, mediaKind, mimeOfFile } from '@/lib/media-types'
 
 export function ChannelsPanel({ instanceId, canEdit, connected }: { instanceId: string; canEdit: boolean; connected: boolean }) {
   const { t } = useT(messages)
@@ -51,7 +52,7 @@ export function ChannelsPanel({ instanceId, canEdit, connected }: { instanceId: 
 function ChannelCard({ channel: c, canEdit, onChange }: { channel: Channel; canEdit: boolean; onChange: () => void }) {
   const { t, fmtNumber, fmtRelative } = useT(messages)
   const [text, setText] = useState('')
-  const [att, setAtt] = useState<Attachment | null>(null)
+  const [att, setAtt] = useState<UploadedMedia | null>(null)
   const [busy, setBusy] = useState<'' | 'post' | 'upload' | 'refresh'>('')
   const [confirm, setConfirm] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -60,9 +61,12 @@ function ChannelCard({ channel: c, canEdit, onChange }: { channel: Channel; canE
 
   const pick = async (f: File | undefined) => {
     if (!f) return
-    if (!f.type.startsWith('image/') && !f.type.startsWith('video/')) { toast.error(t('image_only')); return }
+    if (fileRef.current) fileRef.current.value = '' // the same file can be chosen again
+    if (!['image', 'video'].includes(mediaKind(mimeOfFile(f.name, f.type) || f.type))) { toast.error(t('image_only')); return }
+    const refusal = fileRefusal(f)
+    if (refusal) { toast.error(refusal, { duration: 8000 }); return }
     setBusy('upload')
-    try { setAtt(await uploadAttachment(f)) } catch (e) { toast.error(groupsError(e)) } finally { setBusy(''); if (fileRef.current) fileRef.current.value = '' }
+    try { setAtt(await uploadMedia(f)) } catch (e) { toast.error(uploadErrorText(e), { duration: 8000 }) } finally { setBusy('') }
   }
   const post = async () => {
     setBusy('post')
@@ -105,7 +109,7 @@ function ChannelCard({ channel: c, canEdit, onChange }: { channel: Channel; canE
         <div className="flex flex-col gap-2.5 border-b border-line-soft px-5 py-4 sm:px-6">
           <Textarea rows={3} value={text} maxLength={MAX_TEXT} onChange={e => setText(e.target.value)} placeholder={t('post_ph')} aria-label={t('post_ph')} dir="auto" />
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <input ref={fileRef} type="file" className="hidden" accept="image/*,video/*" onChange={e => pick(e.target.files?.[0])} />
+            <input ref={fileRef} type="file" className="hidden" accept={acceptTypes(['image', 'video'])} onChange={e => pick(e.target.files?.[0])} />
             {att ? (
               <span className="inline-flex max-w-full items-center gap-2 rounded-full border border-line bg-surface-2 py-1 pe-1 ps-3 text-sm text-body">
                 <PaperClipIcon className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="truncate" dir="auto">{att.filename}</span>

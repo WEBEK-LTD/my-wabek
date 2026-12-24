@@ -34,6 +34,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         brand_logo:  notLegacy(brand.logo_url) || notLegacy(brand.brand_logo) || defaultLogo(),
         favicon_url: notLegacy(brand.favicon_url),
         brand_color: brand.primary_color || brand.brand_color || null,
+        support_email: brand.support_email || null,
       }
       // Browser cache only (the answer depends on ?domain / Host): brand changes show within a minute.
       res.setHeader('Cache-Control', 'private, max-age=60')

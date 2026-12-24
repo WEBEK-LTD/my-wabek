@@ -9,8 +9,8 @@ import { getJwtSecret, randomCode } from '@/lib/security'
 import { hashClickIp } from '@/lib/link-safety'
 import { getClientIp } from '@/lib/middleware'
 import {
-  balances, cardFraudFlags, commissionAmount, earnsForPeriod, normalizeCode, rateFor, reversalTotal,
-  round2, signupFraudFlags, type FraudFlag, type ProgramSettings,
+  balances, cardFraudFlags, commissionAmount, coveredMonths, earningShare, maskEmail, monthNumber, normalizeCode, rateFor, reversalTotal,
+  round2, signupFraudFlags, unreviewedFlags, type Balance, type CommissionRow, type FraudFlag, type PayoutRow, type ProgramSettings,
 } from './core'
 import { AFF_COOKIE, signAffCookie, verifyAffCookie, type AffCookie } from './cookie'
 import { getProgramSettings } from './settings'
@@ -154,9 +154,11 @@ async function affiliateOwnCards(db: DB, affiliateUserId: string): Promise<strin
 export async function recordCommissionForInvoice(db: DB, p: { userId: string; invoice: Stripe.Invoice; planId: string }): Promise<void> {
   const { invoice } = p
   if (!invoice?.id || !(invoice.amount_paid > 0)) return
-  const { data: ref } = await db.from('affiliate_referrals').select('*').eq('referred_user_id', p.userId).maybeSingle()
+  const { data: ref, error: refReadErr } = await db.from('affiliate_referrals').select('*').eq('referred_user_id', p.userId).maybeSingle()
+  if (refReadErr) throw new Error(`referral lookup failed: ${refReadErr.message}`)
   if (!ref || ref.status === 'rejected') return
-  const { data: aff } = await db.from('affiliate_profiles').select('*').eq('id', ref.affiliate_id).maybeSingle()
+  const { data: aff, error: affErr } = await db.from('affiliate_profiles').select('*').eq('id', ref.affiliate_id).maybeSingle()
+  if (affErr) throw new Error(`affiliate lookup failed: ${affErr.message}`)
   if (!aff || aff.status !== 'approved' || aff.user_id === p.userId) return
   const settings = await getProgramSettings()
   if (!settings.enabled) return
@@ -165,38 +167,44 @@ export async function recordCommissionForInvoice(db: DB, p: { userId: string; in
   const { data: existing } = await db.from('affiliate_commissions').select('id').eq('affiliate_id', aff.id).eq('payment_ref', invoice.id).maybeSingle()
   if (existing) return
 
-  const { count: previous } = await db.from('affiliate_commissions').select('id', { count: 'exact', head: true }).eq('referral_id', ref.id)
-  const periodIndex = (previous || 0) + 1
-  if (!earnsForPeriod(settings, periodIndex)) return
+  // The terms promise months, not invoices: a yearly payment uses up twelve of them and an
+  // extra invoice after a plan change none. Only the part inside the promised months earns.
+  const paidSec = invoice.status_transitions?.paid_at
+  const paidAt = paidSec ? paidSec * 1000 : Date.now()
+  const month = ref.first_paid_at ? monthNumber(Date.parse(ref.first_paid_at), paidAt) : 1
+  const share = earningShare(settings, month, coveredMonths(invoice.lines?.data || []))
+  if (share <= 0) return
 
   const { chargeId, fingerprint } = await cardFingerprint(invoice)
   const flags = new Set<FraudFlag>((ref.fraud_flags || []) as FraudFlag[])
   if (fingerprint) {
     const { data: others } = await db.from('affiliate_referrals').select('card_fingerprints').eq('affiliate_id', aff.id).neq('id', ref.id)
+      .contains('card_fingerprints', [fingerprint]).limit(5)
     const otherCards = (others || []).flatMap(r => (r.card_fingerprints || []) as string[])
     for (const f of cardFraudFlags(fingerprint, otherCards, await affiliateOwnCards(db, aff.user_id))) flags.add(f)
   }
 
   // Mark the referral paid first so the tier counts this customer.
   const refUpdate: Record<string, unknown> = {}
-  if (!ref.first_paid_at) refUpdate.first_paid_at = new Date().toISOString()
+  if (!ref.first_paid_at) refUpdate.first_paid_at = new Date(paidAt).toISOString()
   if (fingerprint && !(ref.card_fingerprints || []).includes(fingerprint)) refUpdate.card_fingerprints = [...(ref.card_fingerprints || []), fingerprint].slice(-10)
-  const flagged = flags.size > 0
+  const flagged = unreviewedFlags(flags, ref.reviewed_flags).length > 0
   refUpdate.fraud_flags = [...flags]
   refUpdate.status = flagged ? 'flagged' : 'paid'
-  await db.from('affiliate_referrals').update(refUpdate).eq('id', ref.id)
+  const { error: refErr } = await db.from('affiliate_referrals').update(refUpdate).eq('id', ref.id)
+  if (refErr) throw new Error(`referral update failed: ${refErr.message}`)
 
   const { count: paidCount } = await db.from('affiliate_referrals').select('id', { count: 'exact', head: true })
     .eq('affiliate_id', aff.id).not('first_paid_at', 'is', null).neq('status', 'rejected')
   const rate = rateFor(settings, paidCount || 0, aff.rate_override_pct === null ? null : Number(aff.rate_override_pct))
   const currency = String(invoice.currency || 'usd').toUpperCase()
   const gross = round2(fromMinor(invoice.amount_paid, currency))
-  const amount = commissionAmount(gross, rate)
+  const amount = commissionAmount(gross * share, rate)
   if (amount <= 0) return
 
   const { error } = await db.from('affiliate_commissions').insert({
     affiliate_id: aff.id, referral_id: ref.id, referred_user_id: p.userId, payment_ref: invoice.id, charge_ref: chargeId,
-    period_index: periodIndex, gross_amount: gross, currency, rate_pct: rate, amount,
+    period_index: month, gross_amount: gross, currency, rate_pct: rate, amount,
     status: flagged ? 'flagged' : 'pending',
     available_at: new Date(Date.now() + settings.hold_days * 86400_000).toISOString(),
   })
@@ -230,33 +238,58 @@ export async function reverseCommissionsForCharge(db: DB, p: { kind: 'refund' | 
   }
 }
 
-// ── Affiliate dashboard data ─────────────────────────────────────────────────
+// ── Totals and dashboard data ────────────────────────────────────────────────
+export interface AffiliateTotals { signups: number; paid: number; flagged: number; clicks: number; clicks_30d: number; balances: Balance[]; open_request: boolean }
+
+/**
+ * Counts and balances of these affiliates, added up in the database (migration 569) so
+ * they stay right however many rows there are. The affiliate page, the payout check
+ * and the admin page all use this.
+ */
+export async function affiliateTotals(db: DB, ids: string[]): Promise<{ totals: Map<string, AffiliateTotals>; error: { message?: string; code?: string } | null }> {
+  const totals = new Map<string, AffiliateTotals>()
+  if (!ids.length) return { totals, error: null }
+  const { data, error } = await db.rpc('affiliate_totals', { p_affiliates: ids })
+  if (error) return { totals, error }
+  for (const r of (data || []) as Record<string, unknown>[]) {
+    const commissions = (r.commissions || []) as Omit<CommissionRow, 'available_at'>[]
+    const payouts = (r.payouts || []) as PayoutRow[]
+    totals.set(String(r.affiliate_id), {
+      signups: Number(r.signups) || 0, paid: Number(r.paid) || 0, flagged: Number(r.flagged) || 0, clicks: Number(r.clicks) || 0, clicks_30d: Number(r.clicks_30d) || 0,
+      // 'pending' rows whose hold is over already come as 'approved'.
+      balances: balances(commissions.map(c => ({ ...c, available_at: '' })), payouts),
+      open_request: payouts.some(p => p.status === 'requested' || p.status === 'approved'),
+    })
+  }
+  return { totals, error: null }
+}
+
+/** Rows shown in the lists of the affiliate page (the figures above them count everything). */
+const LIST = 100
+
 export async function dashboardData(db: DB, aff: AffiliateProfile, settings: ProgramSettings) {
-  const [clicks, referrals, commissions, payouts] = await Promise.all([
-    db.from('affiliate_clicks').select('id', { count: 'exact', head: true }).eq('affiliate_id', aff.id),
-    db.from('affiliate_referrals').select('id, status, first_paid_at, created_at, referred:referred_user_id(email)').eq('affiliate_id', aff.id).order('created_at', { ascending: false }).limit(500),
-    db.from('affiliate_commissions').select('id, period_index, gross_amount, currency, rate_pct, amount, reversed_amount, status, available_at, reversal_reason, created_at, referral_id').eq('affiliate_id', aff.id).order('created_at', { ascending: false }).limit(500),
-    db.from('affiliate_payouts').select('id, amount, currency, method, status, reference, admin_note, requested_at, decided_at, paid_at').eq('affiliate_id', aff.id).order('requested_at', { ascending: false }).limit(200),
+  const [sums, referrals, commissions, payouts] = await Promise.all([
+    affiliateTotals(db, [aff.id]),
+    db.from('affiliate_referrals').select('id, status, first_paid_at, created_at, referred:referred_user_id(email)', { count: 'exact' }).eq('affiliate_id', aff.id).order('created_at', { ascending: false }).limit(LIST),
+    db.from('affiliate_commissions').select('id, period_index, gross_amount, currency, rate_pct, amount, reversed_amount, status, available_at, reversal_reason, created_at, referral_id', { count: 'exact' }).eq('affiliate_id', aff.id).order('created_at', { ascending: false }).limit(LIST),
+    db.from('affiliate_payouts').select('id, amount, currency, method, status, reference, admin_note, requested_at, decided_at, paid_at', { count: 'exact' }).eq('affiliate_id', aff.id).order('requested_at', { ascending: false }).limit(LIST),
   ])
-  const err = referrals.error || commissions.error || payouts.error || clicks.error
-  if (err) return { error: err }
-  const refs = referrals.data || []
-  const { maskEmail } = await import('./core')
-  const clicks30 = await db.from('affiliate_clicks').select('id', { count: 'exact', head: true }).eq('affiliate_id', aff.id).gte('created_at', new Date(Date.now() - 30 * 86400_000).toISOString())
+  const total = sums.totals.get(aff.id)
+  const err = sums.error || referrals.error || commissions.error || payouts.error || (total ? null : { message: 'no totals' })
+  if (err || !total) return { error: err }
   return {
     stats: {
-      clicks: clicks.count || 0,
-      clicks_30d: clicks30.count || 0,
-      signups: refs.length,
-      paid: refs.filter(r => !!r.first_paid_at && r.status !== 'rejected').length,
-      current_rate_pct: rateFor(settings, refs.filter(r => !!r.first_paid_at && r.status !== 'rejected').length, aff.rate_override_pct === null ? null : Number(aff.rate_override_pct)),
+      clicks: total.clicks, clicks_30d: total.clicks_30d, signups: total.signups, paid: total.paid,
+      current_rate_pct: rateFor(settings, total.paid, aff.rate_override_pct === null ? null : Number(aff.rate_override_pct)),
     },
-    balances: balances(commissions.data || [], payouts.data || []),
-    referrals: refs.slice(0, 100).map(r => ({
+    balances: total.balances,
+    open_request: total.open_request,
+    totals: { referrals: referrals.count || 0, commissions: commissions.count || 0, payouts: payouts.count || 0 },
+    referrals: (referrals.data || []).map(r => ({
       id: r.id, status: r.status, paid: !!r.first_paid_at, created_at: r.created_at,
       email: maskEmail((r.referred as unknown as { email?: string } | null)?.email),
     })),
-    commissions: (commissions.data || []).slice(0, 100),
+    commissions: commissions.data || [],
     payouts: payouts.data || [],
   }
 }

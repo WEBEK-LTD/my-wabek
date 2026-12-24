@@ -21,7 +21,7 @@ export default function ContactWarrantiesPanel({ contactId, contactName, contact
   const fixedContact = { id: contactId, name: contactName || null, phone: contactPhone || '' }
   const invalidate = ['crm-warranties', 'crm-maintenance']
   const wEd = useWarrantyEditor({ today, fixedContact, invalidate })
-  const mEd = useMaintenanceEditor({ today, fixedContact, warranties: ws.data?.warranties, invalidate })
+  const mEd = useMaintenanceEditor({ today, fixedContact, invalidate })
 
   if (ws.isError) return <div className="border-t border-line-soft"><CrmErrorState error={ws.error} onRetry={() => ws.refetch()} size="sm" /></div>
   const loading = ws.isLoading || ms.isLoading
@@ -49,7 +49,7 @@ export default function ContactWarrantiesPanel({ contactId, contactName, contact
             <section aria-label={t('contact_w_title')}>
               <h3 className="px-5 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-muted sm:px-6">{t('contact_w_title')}</h3>
               <ul className="divide-y divide-line-soft border-y border-line-soft">
-                {warranties.map(w => <WarrantyRow key={w.id} w={w} today={today} canEdit={canEdit} showContact={false} onEdit={() => wEd.openEdit(w)} onDelete={() => wEd.openDelete(w)} />)}
+                {warranties.map(w => <WarrantyRow key={w.id} w={w} today={today} canEdit={canEdit} showContact={false} onEdit={() => wEd.openEdit(w)} onDelete={() => wEd.openDelete(w)} onRemind={() => wEd.remind(w)} />)}
               </ul>
             </section>
           )}
@@ -57,7 +57,7 @@ export default function ContactWarrantiesPanel({ contactId, contactName, contact
             <section aria-label={t('contact_m_title')}>
               <h3 className="px-5 pb-1 pt-4 text-xs font-semibold uppercase tracking-wide text-muted sm:px-6">{t('contact_m_title')}</h3>
               <ul className="divide-y divide-line-soft border-y border-line-soft">
-                {plans.map(p => <MaintenanceRow key={p.id} p={p} canEdit={canEdit} showContact={false} onEdit={() => mEd.openEdit(p)} onDelete={() => mEd.openDelete(p)} onDone={() => mEd.markDone(p)} doneLoading={mEd.doneId === p.id} />)}
+                {plans.map(p => <MaintenanceRow key={p.id} p={p} canEdit={canEdit} showContact={false} onEdit={() => mEd.openEdit(p)} onDelete={() => mEd.openDelete(p)} onRemind={() => mEd.remind(p)} onDone={() => mEd.markDone(p)} doneLoading={mEd.doneId === p.id} />)}
               </ul>
             </section>
           )}

@@ -14,8 +14,12 @@ import http2 from 'node:http2'
 import { SignJWT, importPKCS8 } from 'jose'
 import { supabaseAdmin } from './supabase'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
+import { isAccountSuspended } from './account-state'
+import { forgetPushTokens } from './push-tokens'
 import { teamAudience } from './team-recipients'
+import { wellFormedFetch, wellFormedJson } from './well-formed'
 import type { PermGroup } from './team-permissions'
+import type { RecordAccess } from './governance/scope'
 
 export type MobilePushKind = 'message' | 'number_disconnected' | 'number_connected' | 'campaign_done'
   // admins only (sendAdminPush)
@@ -262,7 +266,7 @@ export function isDevicePushToken(t: unknown, provider: unknown): t is string {
   return false
 }
 
-interface TokenRow { token: string; provider: string | null; locale: string | null; prefs: Record<string, unknown> | null; actual_user_id?: string | null }
+interface TokenRow { token: string; provider: string | null; locale: string | null; prefs: Record<string, unknown> | null; actual_user_id?: string | null; session_id?: string | null }
 interface Msg { title: string; body: string; channel: string; data: Record<string, string> }
 
 // ── Apple (APNs, token-based auth with the .p8 key) ─────────────────────────
@@ -279,22 +283,25 @@ async function apnsAuth(): Promise<string | null> {
   return token
 }
 
-async function sendApns(tokens: { token: string; msg: Msg }[]): Promise<string[]> {
-  if (!tokens.length) return []
+/** Tokens the service no longer knows, and how many phones it took the notification for. */
+interface Delivered { dead: string[]; sent: number }
+
+async function sendApns(tokens: { token: string; msg: Msg }[]): Promise<Delivered> {
+  const out: Delivered = { dead: [], sent: 0 }
+  if (!tokens.length) return out
   const auth = await apnsAuth()
-  if (!auth) return []
+  if (!auth) return out
   const host = process.env.APNS_SANDBOX === '1' ? 'https://api.sandbox.push.apple.com' : 'https://api.push.apple.com'
   const topic = process.env.APNS_BUNDLE_ID || 'com.webek.wabek'
-  const dead: string[] = []
   const client = http2.connect(host)
   client.on('error', e => console.error('[mobile-push] APNs connection:', e.message))
   try {
     await Promise.all(tokens.map(({ token, msg }) => new Promise<void>(resolve => {
-      const payload = JSON.stringify({
+      const payload = wellFormedJson(JSON.stringify({
         aps: { alert: { title: msg.title, body: msg.body }, sound: 'default', 'thread-id': msg.channel },
         ...msg.data,
         body: msg.data, // read by expo-notifications as the notification's data
-      })
+      }))
       const req = client.request({
         ':method': 'POST', ':path': `/3/device/${token}`,
         authorization: `bearer ${auth}`, 'apns-topic': topic, 'apns-push-type': 'alert', 'apns-priority': '10',
@@ -307,8 +314,9 @@ async function sendApns(tokens: { token: string; msg: Msg }[]): Promise<string[]
       req.on('data', c => { body += c })
       req.on('end', () => {
         clearTimeout(timer)
-        if (status === 410 || (status === 400 && /BadDeviceToken|DeviceTokenNotForTopic/.test(body))) dead.push(token)
+        if (status === 410 || (status === 400 && /BadDeviceToken|DeviceTokenNotForTopic/.test(body))) out.dead.push(token)
         else if (status >= 400) console.error('[mobile-push] APNs', status, body.slice(0, 200))
+        else if (status) out.sent++
         resolve()
       })
       req.on('error', () => { clearTimeout(timer); resolve() })
@@ -317,7 +325,7 @@ async function sendApns(tokens: { token: string; msg: Msg }[]): Promise<string[]
   } finally {
     client.close()
   }
-  return dead
+  return out
 }
 
 // ── Google (FCM HTTP v1, OAuth with the service account) ────────────────────
@@ -347,14 +355,14 @@ async function fcmAccess(): Promise<{ token: string; project: string } | null> {
   return fcmAuth
 }
 
-async function sendFcm(tokens: { token: string; msg: Msg }[]): Promise<string[]> {
-  if (!tokens.length) return []
+async function sendFcm(tokens: { token: string; msg: Msg }[]): Promise<Delivered> {
+  const out: Delivered = { dead: [], sent: 0 }
+  if (!tokens.length) return out
   const auth = await fcmAccess()
-  if (!auth) return []
-  const dead: string[] = []
+  if (!auth) return out
   await Promise.all(tokens.map(async ({ token, msg }) => {
     try {
-      const r = await fetch(`https://fcm.googleapis.com/v1/projects/${auth.project}/messages:send`, {
+      const r = await wellFormedFetch(`https://fcm.googleapis.com/v1/projects/${auth.project}/messages:send`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${auth.token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -369,14 +377,14 @@ async function sendFcm(tokens: { token: string; msg: Msg }[]): Promise<string[]>
       })
       if (r.status === 404 || r.status === 400) {
         const t = await r.text()
-        if (/UNREGISTERED|registration-token-not-registered|INVALID_ARGUMENT.*token/i.test(t)) dead.push(token)
+        if (/UNREGISTERED|registration-token-not-registered|INVALID_ARGUMENT.*token/i.test(t)) out.dead.push(token)
         else console.error('[mobile-push] FCM', r.status, t.slice(0, 200))
       } else if (!r.ok) {
         console.error('[mobile-push] FCM', r.status)
-      }
+      } else out.sent++
     } catch { /* timeout / network: skip this one */ }
   }))
-  return dead
+  return out
 }
 
 /**
@@ -385,32 +393,48 @@ async function sendFcm(tokens: { token: string; msg: Msg }[]): Promise<string[]>
  * Installs signed in by the owner always get it. Installs signed in by a team
  * member (actual_user_id) only while the membership is active, the member may
  * view the section (e.g. inbox for messages) and, with `opts.instanceId`, may
- * use that number. Tokens of members who left / were suspended are removed.
+ * use that number; `opts.about` leaves out members whose record access does not
+ * include what it is about. Tokens of members who left / were suspended, and of phones
+ * whose session was ended, are removed. A suspended account gets nothing.
+ * Returns the phones it was for and how many of them Apple / Google took it for.
  */
 export async function sendMobilePush(
   userId: string, kind: MobilePushKind, vars: Vars, extra: Record<string, string> = {},
-  opts: { instanceId?: string | null; onlyUserId?: string | null } = {},
-): Promise<void> {
+  opts: { instanceId?: string | null; onlyUserId?: string | null; about?: (access: RecordAccess) => Promise<boolean> } = {},
+): Promise<{ devices: number; sent: number }> {
+  const none = { devices: 0, sent: 0 }
   try {
     const db = supabaseAdmin()
-    const { data, error } = await db.from('mobile_push_tokens').select('token, provider, locale, prefs, actual_user_id').eq('user_id', userId).limit(100)
+    // select('*'): session_id only exists from migration 400.
+    const { data, error } = await db.from('mobile_push_tokens').select('*').eq('user_id', userId).limit(100)
     if (error) {
       if (isMissingDbObject(error)) warnMissingOnce('mobile_push_tokens (mobile app push)', error)
-      return
+      return none
     }
     let rows = ((data || []) as TokenRow[]).filter(r => isDevicePushToken(r.token, r.provider) && r.prefs?.[PREF[kind]] !== false)
     // One person only (e.g. a task's assignee): the owner's installs have no actual_user_id.
     if (opts.onlyUserId) rows = rows.filter(r => (r.actual_user_id || userId) === opts.onlyUserId)
-    if (!rows.length) return
+    if (!rows.length || await isAccountSuspended(userId)) return none
+
+    const sids = rows.map(r => r.session_id).filter((x): x is string => !!x)
+    if (sids.length) {
+      const { data: ended } = await db.from('auth_sessions').select('id').in('id', sids).not('revoked_at', 'is', null)
+      const gone = new Set((ended || []).map(s => s.id as string))
+      if (gone.size) {
+        await forgetPushTokens({ sessionIds: Array.from(gone) })
+        rows = rows.filter(r => !r.session_id || !gone.has(r.session_id))
+        if (!rows.length) return none
+      }
+    }
 
     const memberIds = Array.from(new Set(rows.map(r => r.actual_user_id).filter((x): x is string => !!x && x !== userId)))
     if (memberIds.length) {
       const group = MEMBER_GROUP[kind]
-      const audience = await teamAudience(userId, group === 'never' ? null : group, opts.instanceId, memberIds)
+      const audience = await teamAudience(userId, group === 'never' ? null : group, opts.instanceId, memberIds, 'view', opts.about)
       const stale = audience ? rows.filter(r => r.actual_user_id && r.actual_user_id !== userId && !audience.active.has(r.actual_user_id)).map(r => r.token) : []
       if (stale.length) await db.from('mobile_push_tokens').delete().in('token', stale)
       rows = rows.filter(r => !r.actual_user_id || r.actual_user_id === userId || (group !== 'never' && !!audience?.allowed.has(r.actual_user_id)))
-      if (!rows.length) return
+      if (!rows.length) return none
     }
 
     const build = (r: TokenRow) => {
@@ -424,14 +448,16 @@ export async function sendMobilePush(
       }
       return { token: r.token, msg }
     }
-    const [deadA, deadF] = await Promise.all([
+    const [a, f] = await Promise.all([
       sendApns(rows.filter(r => r.provider === 'apns').map(build)),
       sendFcm(rows.filter(r => r.provider === 'fcm').map(build)),
     ])
-    const dead = [...deadA, ...deadF]
+    const dead = [...a.dead, ...f.dead]
     if (dead.length) await db.from('mobile_push_tokens').delete().in('token', dead)
+    return { devices: rows.length - dead.length, sent: a.sent + f.sent }
   } catch (e) {
     console.error('[mobile-push] send failed:', e instanceof Error ? e.message : e)
+    return none
   }
 }
 

@@ -9,6 +9,7 @@ import {
   authenticateApiKey, apiKeyHasPermission, apiPlanAllowed, apiAuthMemberCan, MEMBER_FORBIDDEN_ERROR, PLAN_NO_API_ERROR, permissionDeniedError,
 } from '@/lib/api-key-auth'
 import type { JWTPayload } from '@/lib/auth'
+import { apiRecordAccess } from '@/lib/governance/scope'
 import { planAccess, PLAN_ERROR, type Ctx } from './server'
 
 const ipLimiter = rateLimitAsync({ maxRequests: 300, windowMs: 60_000 })
@@ -27,7 +28,9 @@ export async function v1Delivery(req: NextApiRequest, res: NextApiResponse, meth
   if (!(await apiAuthMemberCan(auth, 'delivery', String(req.method || 'GET')))) { res.status(403).json(MEMBER_FORBIDDEN_ERROR); return null }
   const access = await planAccess(auth.userId).catch(() => null)
   if (!access?.delivery) { res.status(403).json(PLAN_ERROR); return null }
+  const records = await apiRecordAccess(auth).catch(() => null)
+  if (!records) { res.status(500).json({ error: 'Something went wrong' }); return null }
   const actorId = auth.actualUserId || auth.createdBy || auth.userId
   const user = { userId: auth.userId, actualUserId: auth.actualUserId, email: '', role: 'user', memberRole: auth.memberRole, memberPermissions: auth.memberPermissions } as JWTPayload
-  return { user, db: supabaseAdmin(), access, ownerId: auth.userId, actorId }
+  return { user, db: supabaseAdmin(), access, records, ownerId: auth.userId, actorId }
 }
