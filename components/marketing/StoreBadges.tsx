@@ -33,8 +33,8 @@ function PlayLogo() {
  * white-label domains (the apps are WABEK-branded).
  */
 export function StoreBadges({ lang, tone = 'deep', align = 'center', className, appleOnly = false }: { lang: string; tone?: 'deep' | 'light'; align?: 'center' | 'start'; className?: string; appleOnly?: boolean }) {
-  const { brandName } = useWhiteLabel()
-  if (brandName) return null
+  const { isWhiteLabel } = useWhiteLabel()
+  if (isWhiteLabel) return null
   const tx = TEXT[lang] || TEXT.en
   const btn = cn(
     'inline-flex h-12 min-w-[164px] items-center gap-2.5 rounded-xl border px-3.5 text-start transition-colors',

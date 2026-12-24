@@ -118,6 +118,8 @@ export function useWhiteLabel() {
   const customFavicon = brandOverride(settings.favicon_url)
 
   return {
+    /** The name to show. Also set on the platform's own domain (Admin → Branding):
+     *  to know whether this is a reseller's site, use `isWhiteLabel`. */
     brandName:           settings.brand_name || null,
     brandColor:          settings.brand_color || '#12B5BE',
     /** Always a usable logo URL: tenant override or the official mark. */
@@ -135,6 +137,7 @@ export function useWhiteLabel() {
     isCustomDomain:      !onMain,
     /** Brand colours as theme CSS — custom (white-label) domains only. */
     themeCss:            onMain ? null : brandThemeCss(settings.brand_color, settings.brand_secondary_color),
+    /** A reseller's own site: the WABEK apps and partners are not mentioned. */
     isWhiteLabel:        !onMain && !!settings.brand_name,
     settings,
     wl: settings,

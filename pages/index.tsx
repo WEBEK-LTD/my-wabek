@@ -101,7 +101,7 @@ const INTEGRATIONS: { logo: IntegrationLogoKey; name: string; bk: Key; dk: Key }
 ]
 
 export default function HomePage({ docs = {} }: { docs?: GroupDocs }) {
-  const { brandName, customLogo } = useWhiteLabel()
+  const { brandName, customLogo, isWhiteLabel } = useWhiteLabel()
   const name = brandName || 'WABEK'
   const { t, lang, dir, locale } = useT(messages)
   const plans = usePublicPlans(useSeo().page?.plans as PublicPlan[] | null | undefined)
@@ -122,7 +122,7 @@ export default function HomePage({ docs = {} }: { docs?: GroupDocs }) {
         })
       : t(`faq${n}_a` as Key)
   // The apps are WABEK-branded: no app pillar or app section on a white-label domain.
-  const pillars = HOME_PILLARS.filter(p => !(brandName && p.id === 'mobile'))
+  const pillars = HOME_PILLARS.filter(p => !(isWhiteLabel && p.id === 'mobile'))
   const faq = FAQ.map(n => ({ q: t(`faq${n}_q` as Key, { name }), a: faqAnswer(n) }))
 
   const arrow = <ArrowLeftIcon className="h-4 w-4 ltr:rotate-180" aria-hidden="true" />
@@ -168,11 +168,11 @@ export default function HomePage({ docs = {} }: { docs?: GroupDocs }) {
         description={t('meta_description')}
         faq={faq}
         offers={plans.loading ? undefined : offersFromPlans(plans.plans)}
-        mobileApps={brandName ? undefined : [{ os: 'iOS', url: APP_STORE_URL }, { os: 'Android', url: PLAY_STORE_URL }]}
+        mobileApps={isWhiteLabel ? undefined : [{ os: 'iOS', url: APP_STORE_URL }, { os: 'Android', url: PLAY_STORE_URL }]}
       />
 
       {/* Safari on iPhone shows its "Open in the App Store" banner. */}
-      {!brandName && <Head><meta key="apple-itunes-app" name="apple-itunes-app" content={`app-id=${APP_STORE_ID}`} /></Head>}
+      {!isWhiteLabel && <Head><meta key="apple-itunes-app" name="apple-itunes-app" content={`app-id=${APP_STORE_ID}`} /></Head>}
 
       <MarketingPage active="/" lang={lang} dir={dir} hero={hero} rings>
         {/* Hero cards (campaign, inbox, auto-reply, chat) */}
@@ -316,7 +316,7 @@ export default function HomePage({ docs = {} }: { docs?: GroupDocs }) {
         </Section>
 
         {/* Mobile app (WABEK-branded apps: hidden on white-label domains) */}
-        {!brandName && (
+        {!isWhiteLabel && (
           <Section id="app" className="scroll-mt-24 pt-4">
             <FeatureRow
               kicker={t('app_k')}

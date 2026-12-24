@@ -142,7 +142,7 @@ export default defineMessages({
     playBody: 'You subscribed in the Android app. Change or cancel your subscription in Google Play.',
     playOpen: 'Open Google Play subscriptions',
     managedBySupport: 'Managed by WABEK support',
-    paymentsBy: 'Card payments are paused — upgrades by support, the mobile apps or Wix',
+    paymentsBy: 'Card payments are paused — upgrades by support, the iPhone app or Wix',
     descriptionOff: 'Track your usage, compare plans and see how to upgrade.',
   },
   ar: {
@@ -282,7 +282,7 @@ export default defineMessages({
     playBody: 'اشتركت من تطبيق Android. غيّر اشتراكك أو ألغه من Google Play.',
     playOpen: 'فتح اشتراكات Google Play',
     managedBySupport: 'تُدار من دعم WABEK',
-    paymentsBy: 'الدفع بالبطاقة متوقف — الترقية عبر الدعم أو تطبيقات الموبايل أو Wix',
+    paymentsBy: 'الدفع بالبطاقة متوقف — الترقية عبر الدعم أو تطبيق iPhone أو Wix',
     descriptionOff: 'تابع استهلاكك، وقارن الباقات، واعرف كيف تُرقّي باقتك.',
   },
   fr: {

@@ -18,9 +18,9 @@ const EMBER = '#FF5A1F'
  * reseller's white-label brand.
  */
 export function YallappPartner({ className }: { className?: string }) {
-  const { brandName } = useWhiteLabel()
+  const { isWhiteLabel } = useWhiteLabel()
   const { t, dir } = useT(messages)
-  if (brandName) return null
+  if (isWhiteLabel) return null
   const name = 'WABEK'
 
   return (
