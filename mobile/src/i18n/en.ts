@@ -353,6 +353,7 @@ const en = {
   account: 'Account',
   plan: 'Plan',
   plan_free: 'Free',
+  plan_until: 'Valid until {date}',
   renews_on: 'Renews {date}',
   trial_until: 'Trial until {date}',
   manage_plan: 'Manage plan',

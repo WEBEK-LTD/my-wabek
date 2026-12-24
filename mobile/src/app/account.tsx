@@ -58,7 +58,7 @@ export default function Account() {
   const used = stats.data?.stats.messages_used_this_month ?? stats.data?.stats.sent_this_month ?? 0
   const max = plan.data?.features?.max_messages_month ?? null
   const pct = max && max > 0 ? Math.min(100, Math.round((used / max) * 100)) : 0
-  const renew = me?.plan_expires_at ? t('renews_on', { date: fmtDate(me.plan_expires_at) }) : me?.trial_ends_at ? t('trial_until', { date: fmtDate(me.trial_ends_at) }) : ''
+  const renew = me?.plan_expires_at ? t('plan_until', { date: fmtDate(me.plan_expires_at) }) : me?.trial_ends_at ? t('trial_until', { date: fmtDate(me.trial_ends_at) }) : ''
   const twoStep = me?.otp_mode === 'always' ? t('two_step_always') : me?.otp_mode === 'new_device' ? t('two_step_new') : t('two_step_off')
   const web = (path: string) => () => void WebBrowser.openBrowserAsync(`${API_URL}${path}`)
 

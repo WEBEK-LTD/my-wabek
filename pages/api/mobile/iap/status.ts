@@ -62,7 +62,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     billing_source: billingSource,
     status: live ? sub!.status : null,
     cycle: live ? sub!.billing_cycle : null,
-    renews: live ? !sub!.cancel_at_period_end : false,
+    // A plan activated by the support team or a gift just ends.
+    renews: live && billingSource !== 'manual' ? !sub!.cancel_at_period_end : false,
     expires_at: account?.plan_expires_at || null,
     plan: current ? { id: current.id, name: current.name, code: planCodeOf(current) || null } : null,
     android: {

@@ -341,6 +341,7 @@ const ar: { [K in keyof typeof en]: string } = {
   account: 'الحساب',
   plan: 'الباقة',
   plan_free: 'مجانية',
+  plan_until: 'سارية حتى {date}',
   renews_on: 'تتجدد في {date}',
   trial_until: 'تجربة حتى {date}',
   manage_plan: 'إدارة الباقة',
