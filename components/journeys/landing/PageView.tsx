@@ -35,11 +35,12 @@ function hexToRgb(hex: string): [number, number, number] {
   const m = hex.replace('#', '')
   return [parseInt(m.slice(0, 2), 16), parseInt(m.slice(2, 4), 16), parseInt(m.slice(4, 6), 16)]
 }
+
 export function themeVars(theme: PageTheme): React.CSSProperties {
   const rgb = hexToRgb(theme.color)
   const onAccent = inkOn(theme.color)
   const dark = theme.background === 'dark'
-  const bg = dark ? '#0B1A1C' : theme.background === 'tint' ? `rgba(${rgb.join(',')},0.08)` : '#F5F8F8'
+  const bg = dark ? '#0B1A1C' : theme.background === 'tint' ? `rgb(${rgb.map(v => Math.round(255 - (255 - v) * 0.08)).join(',')})` : '#F5F8F8' // opaque: a dark app behind it must not show through
   return {
     ['--pg-accent' as string]: theme.color,
     ['--pg-accent-soft' as string]: `rgba(${rgb.join(',')},${dark ? 0.22 : 0.12})`,
