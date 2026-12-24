@@ -81,7 +81,8 @@ test('the contacts cursor passes the stored time on unchanged', async () => {
 test('outside the window without a template: the whole text or nothing', async () => {
   const r = await call('POST', 'send', { to: '201000000001', message: 'Your delivery is\ndelayed to Sunday' })
   assert.equal(r.status, 200)
-  assert.deepEqual((sent[0].components as { parameters: Row[] }[])[0].parameters.map(p => p.text), ['Customer', 'Your delivery is delayed to Sunday'])
+  // The Arabic version of the template is tried first, with the Arabic word for a nameless customer.
+  assert.deepEqual((sent[0].components as { parameters: Row[] }[])[0].parameters.map(p => p.text), ['عميلنا العزيز', 'Your delivery is delayed to Sunday'])
   sent.length = 0
   meta = metaError(132000, 'does not match the expected number of params (1)')
   const no = await call('POST', 'send', { to: '201000000001', message: 'Your delivery is delayed' })
