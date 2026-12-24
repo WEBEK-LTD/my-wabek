@@ -156,7 +156,7 @@ export default function SignPage() {
                         <li key={s} className={cn('flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium',
                           current ? 'border-brand-teal bg-surface text-ink shadow-sm' : done ? 'border-transparent bg-success-bg text-success' : 'border-line bg-surface-2 text-muted')}
                           aria-current={current ? 'step' : undefined}>
-                          <span className={cn('flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px]', current ? 'bg-brand-gradient text-[#04282C]' : done ? 'bg-success text-white' : 'bg-surface-3')}>
+                          <span className={cn('flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px]', current ? 'bg-brand-gradient text-[#04282C]' : done ? 'bg-success text-surface' : 'bg-surface-3')}>
                             {done ? <CheckCircleIcon className="h-4 w-4" aria-hidden="true" /> : i + 1}
                           </span>
                           <span className="truncate">{t(`step_${s}` as 'step_review')}</span>

@@ -84,7 +84,7 @@ export function TaskRow({ task, me, canEdit, onEdit, hideContact, compact, full 
         aria-label={done ? t('task_reopen') : t('task_mark_done')}
         onClick={() => patch({ status: done ? 'open' : 'done' }, done ? t('task_reopened') : t('task_done_toast'))}
         className={cn('mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition',
-          done ? 'border-transparent bg-success text-white' : 'border-line-strong hover:border-brand-teal',
+          done ? 'border-transparent bg-success text-surface' : 'border-line-strong hover:border-brand-teal',
           !canToggle && 'cursor-not-allowed opacity-50')}>
         {done && <CheckIcon className="h-3.5 w-3.5" aria-hidden="true" />}
       </button>

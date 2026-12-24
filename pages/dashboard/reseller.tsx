@@ -658,7 +658,7 @@ function ResellerContent({ lapsed = false }: { lapsed?: boolean }) {
                     <div className="space-y-3">
                     <Notice tone="warning" title={t('connectLegacyTitle')}>{t('connectLegacyBody')}</Notice>
                     <div className="flex flex-wrap items-center gap-3 rounded-card border border-success/20 bg-success-bg/60 p-4">
-                      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-success text-white"><CheckIcon className="h-5 w-5" aria-hidden="true" /></span>
+                      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-success text-surface"><CheckIcon className="h-5 w-5" aria-hidden="true" /></span>
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-semibold text-ink">{t('stripeConnectedLabel')}</p>
                         <p className="text-xs text-muted">{t('stripeConnectedDesc')} · <span dir="ltr" className="font-mono">{String(profile.stripe_connect_account_id).replace(/^(acct_).*(.{4})$/, '$1••••$2')}</span></p>

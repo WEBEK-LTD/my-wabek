@@ -139,8 +139,8 @@ function Scanner({ id }: { id: string }) {
       {res && ResIcon && (
         <div role="status" aria-live="assertive"
           className={cn('flex items-center gap-4 rounded-panel px-5 py-5 shadow-card',
-            TONE[res.result] === 'success' && 'bg-success text-white',
-            TONE[res.result] === 'warning' && 'bg-warning text-white',
+            TONE[res.result] === 'success' && 'bg-success text-surface',
+            TONE[res.result] === 'warning' && 'bg-warning text-surface',
             TONE[res.result] === 'danger' && 'bg-danger-solid text-white')}>
           <ResIcon className="h-12 w-12 shrink-0" aria-hidden="true" />
           <div className="min-w-0">

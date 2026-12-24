@@ -38,9 +38,9 @@ export function fitZoom(points: { lat: number; lng: number }[], w: number, h: nu
 
 const TONE: Record<NonNullable<MapPoint['tone']>, string> = {
   brand: 'bg-brand-teal text-[#04282C]',
-  success: 'bg-success text-white',
-  danger: 'bg-danger text-white',
-  warning: 'bg-warning text-white',
+  success: 'bg-success text-surface',
+  danger: 'bg-danger text-surface',
+  warning: 'bg-warning text-surface',
   neutral: 'bg-surface-3 text-ink',
   courier: 'bg-[#04282C] text-white ring-2 ring-brand-teal',
   store: 'bg-violet text-white',

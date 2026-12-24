@@ -126,7 +126,7 @@ function Calendar({ o }: { o: SchedulingOverview }) {
                 { done: !!setup?.has_number, label: t('setup_number'), href: '/dashboard/instances' },
               ].map((s, i) => (
                 <li key={i} className={cn('flex items-center gap-3 rounded-2xl border p-3.5', s.done ? 'border-success/30 bg-success-bg/40' : 'border-line bg-surface')}>
-                  <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold', s.done ? 'bg-success text-white' : 'bg-chip text-chip-ink')}>
+                  <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold', s.done ? 'bg-success text-surface' : 'bg-chip text-chip-ink')}>
                     {s.done ? <CheckCircleIcon className="h-5 w-5" aria-hidden="true" /> : i + 1}
                   </span>
                   <span className="min-w-0 flex-1 text-sm font-medium text-ink">{s.label}</span>
