@@ -40,8 +40,8 @@ export async function supportWhatsAppNumbers(): Promise<string[]> {
 }
 
 const MESSAGES = {
-  en: 'Online card payments are paused. To upgrade, contact our support team, use the WABEK app on iPhone or Android, or pay through Wix if you installed WABEK from the Wix App Market.',
-  ar: 'الدفع بالبطاقة عبر الموقع متوقف حاليًا. للترقية تواصل مع فريق الدعم، أو استخدم تطبيق WABEK على iPhone أو Android، أو ادفع عبر Wix إذا ثبّتّ WABEK من متجر تطبيقات Wix.',
+  en: 'Online card payments are paused. To upgrade, contact our support team, use the WABEK app on iPhone, or pay through Wix if you installed WABEK from the Wix App Market.',
+  ar: 'الدفع بالبطاقة عبر الموقع متوقف حاليًا. للترقية تواصل مع فريق الدعم، أو استخدم تطبيق WABEK على iPhone، أو ادفع عبر Wix إذا ثبّتّ WABEK من متجر تطبيقات Wix.',
 } as const
 
 export function webCheckoutDisabledMessage(lang?: string | null): string {
