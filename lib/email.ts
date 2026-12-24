@@ -327,6 +327,8 @@ export interface EmailLayoutInput {
   preheader?: string
   /** Plain text; escaped here. */
   heading?: string
+  /** Trusted HTML on the dark brand colour, under the logo. */
+  heroHtml?: string
   /** Trusted HTML built from the blocks above. */
   bodyHtml: string
   button?: { label: string; url: string } | null
@@ -412,7 +414,7 @@ a[x-apple-data-detectors]{color:inherit!important;text-decoration:none!important
 <td valign="middle" style="${logoGap}"><img src="${logo}" width="40" height="40" alt="${name}" style="display:block;width:40px;height:40px;border:0;border-radius:10px"></td>
 <td valign="middle" style="font-family:${FONT_LTR};font-size:21px;line-height:1;font-weight:800;letter-spacing:0.6px;color:#FFFFFF">${name}</td>
 </tr></table>
-</a>
+</a>${input.heroHtml ? `\n${input.heroHtml}` : ''}
 </td></tr>
 
 <tr><td height="4" bgcolor="${BRAND.teal}" style="height:4px;line-height:4px;font-size:0;background-color:${BRAND.teal};background-image:linear-gradient(90deg,${BRAND.teal} 0%,${BRAND.green} 100%)">&nbsp;</td></tr>

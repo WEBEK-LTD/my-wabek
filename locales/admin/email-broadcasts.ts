@@ -14,6 +14,10 @@ export default defineMessages({
 
     composeTitle: 'Message',
     composeSubtitle: 'Write it in one or more languages. Each user gets the version in their account language, otherwise English (or the first written language).',
+    releaseOffer: '“What’s new” email: ready in four languages, with the new design and the feature list.',
+    releaseOn: 'The “What’s new” design is on. You can edit the subject, the opening text and the button; the feature list is added below them.',
+    releaseUse: 'Use it',
+    releaseRemove: 'Start empty',
     langEn: 'English',
     langAr: 'Arabic',
     langFr: 'French',
@@ -143,6 +147,10 @@ export default defineMessages({
 
     composeTitle: 'الرسالة',
     composeSubtitle: 'اكتبها بلغة واحدة أو أكثر. يتلقى كل مستخدم النسخة بلغة حسابه، وإلا فالإنجليزية (أو أول لغة مكتوبة).',
+    releaseOffer: 'رسالة «الجديد»: جاهزة بأربع لغات بالتصميم الجديد وقائمة المميزات.',
+    releaseOn: 'تصميم «الجديد» مفعّل. يمكنك تعديل العنوان والمقدمة والزر، وتُضاف قائمة المميزات أسفلها.',
+    releaseUse: 'استخدمها',
+    releaseRemove: 'ابدأ من جديد',
     langEn: 'الإنجليزية',
     langAr: 'العربية',
     langFr: 'الفرنسية',
@@ -272,6 +280,10 @@ export default defineMessages({
 
     composeTitle: 'Message',
     composeSubtitle: 'Rédigez-le dans une ou plusieurs langues. Chaque utilisateur reçoit la version dans la langue de son compte, sinon l’anglais (ou la première langue rédigée).',
+    releaseOffer: 'E-mail « Nouveautés » : prêt en quatre langues, avec le nouveau design et la liste des nouveautés.',
+    releaseOn: 'Le design « Nouveautés » est actif. Vous pouvez modifier l’objet, l’introduction et le bouton ; la liste est ajoutée en dessous.',
+    releaseUse: 'L’utiliser',
+    releaseRemove: 'Repartir de zéro',
     langEn: 'Anglais',
     langAr: 'Arabe',
     langFr: 'Français',
@@ -401,6 +413,10 @@ export default defineMessages({
 
     composeTitle: 'Mesaj',
     composeSubtitle: 'Bir veya daha fazla dilde yazın. Her kullanıcı hesap dilindeki sürümü, yoksa İngilizceyi (veya yazılan ilk dili) alır.',
+    releaseOffer: '“Yenilikler” e-postası: yeni tasarım ve özellik listesiyle dört dilde hazır.',
+    releaseOn: '“Yenilikler” tasarımı açık. Konuyu, giriş metnini ve düğmeyi düzenleyebilirsiniz; liste bunların altına eklenir.',
+    releaseUse: 'Kullan',
+    releaseRemove: 'Boş başla',
     langEn: 'İngilizce',
     langAr: 'Arapça',
     langFr: 'Fransızca',

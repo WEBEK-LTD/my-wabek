@@ -4,7 +4,10 @@
 // pages/api/email/unsubscribe.ts. Schema: supabase/migrations/039_email_broadcasts.sql.
 import { createHmac } from 'crypto'
 import { supabaseAdmin } from './supabase'
-import { emailTemplate, platformBrand, sendEmail } from './email'
+import { emailDir, emailTemplate, platformBrand, sendEmail } from './email'
+import type { EmailBrand } from './email'
+import { RELEASE } from './whats-new/release'
+import { releaseEmailHtml, releaseEmailText } from './whats-new/email'
 import { escapeHtml, getJwtSecret, safeEqual } from './security'
 import { getSetting, settingObject } from './settings'
 import { planCodeOf, planRefs } from './plan-codes'
@@ -33,13 +36,15 @@ export interface BroadcastContent {
   subject: Partial<Record<BroadcastLang, string>>
   body: Partial<Record<BroadcastLang, string>>
   button: { url: string; label: Partial<Record<BroadcastLang, string>> } | null
+  /** The "What's new" design with the features of this release (lib/whats-new/release.ts). */
+  release?: string
 }
 
 /** Stored shape of email_broadcasts.body: the texts per language + the optional button. */
-export type StoredBody = Partial<Record<BroadcastLang, string>> & { button?: BroadcastContent['button'] }
+export type StoredBody = Partial<Record<BroadcastLang, string>> & { button?: BroadcastContent['button']; release?: string }
 
 export function contentToStored(c: BroadcastContent): { subject: Record<string, string>; body: StoredBody } {
-  return { subject: { ...c.subject } as Record<string, string>, body: { ...c.body, ...(c.button ? { button: c.button } : {}) } }
+  return { subject: { ...c.subject } as Record<string, string>, body: { ...c.body, ...(c.button ? { button: c.button } : {}), ...(c.release ? { release: c.release } : {}) } }
 }
 
 export function contentFromStored(subject: unknown, body: unknown): BroadcastContent {
@@ -50,6 +55,7 @@ export function contentFromStored(subject: unknown, body: unknown): BroadcastCon
     if (typeof s[l] === 'string' && s[l]) out.subject[l] = s[l] as string
     if (typeof b[l] === 'string' && b[l]) out.body[l] = b[l] as string
   }
+  if (b.release === RELEASE.id) out.release = RELEASE.id
   const btn = b.button as { url?: unknown; label?: Record<string, unknown> } | undefined
   if (btn && typeof btn.url === 'string' && /^https:\/\//i.test(btn.url)) {
     const label: Partial<Record<BroadcastLang, string>> = {}
@@ -69,7 +75,7 @@ const str = (v: unknown) => (typeof v === 'string' ? v : '')
 /** Validates client input. Returns the normalised content or an English error message. */
 export function parseContent(input: unknown): { content: BroadcastContent } | { error: string } {
   if (!input || typeof input !== 'object') return { error: 'Content is required' }
-  const raw = input as { subject?: Record<string, unknown>; body?: Record<string, unknown>; button?: { url?: unknown; label?: Record<string, unknown> } | null }
+  const raw = input as { subject?: Record<string, unknown>; body?: Record<string, unknown>; button?: { url?: unknown; label?: Record<string, unknown> } | null; release?: unknown }
   const content: BroadcastContent = { subject: {}, body: {}, button: null }
   for (const l of BROADCAST_LANGS) {
     const subject = str(raw.subject?.[l]).replace(/[\r\n]+/g, ' ').trim()
@@ -81,6 +87,7 @@ export function parseContent(input: unknown): { content: BroadcastContent } | { 
     content.body[l] = body
   }
   if (!filledLangs(content).length) return { error: 'Write the email in at least one language' }
+  if (raw.release === RELEASE.id) content.release = RELEASE.id
   const url = str(raw.button?.url).trim()
   if (url) {
     let ok = false
@@ -132,7 +139,8 @@ const A_STYLE = 'color:#0f766e;text-decoration:underline'
  * after the markup is built, HTML-escaped, so a user's name cannot inject
  * markup or links.
  */
-export function renderBodyHtml(text: string, vars: RecipientVars): string {
+export function renderBodyHtml(text: string, vars: RecipientVars, lang: BroadcastLang = 'en'): string {
+  const font = emailDir(lang).font
   const paragraphs = text.split(/\n{2,}/).map(p => p.trim()).filter(Boolean)
   return paragraphs.map(p => {
     let h = escapeHtml(p)
@@ -144,7 +152,7 @@ export function renderBodyHtml(text: string, vars: RecipientVars): string {
       })
     h = h.replace(/\n/g, '<br>')
     h = subVars(h, vars, escapeHtml)
-    return `<p style="${P_STYLE}">${h}</p>`
+    return `<p class="em-text" style="${P_STYLE};font-family:${font}">${h}</p>`
   }).join('\n')
 }
 
@@ -156,12 +164,13 @@ export function renderBodyText(text: string, vars: RecipientVars): string {
   return subVars(plain, vars, v => v)
 }
 
-export interface Brand { name: string; color: string }
+export interface Brand { name: string; color: string; mail?: EmailBrand }
 
 export async function getBrand(): Promise<Brand> {
   const s = settingObject(await getSetting('brand_settings', null))
   const color = typeof s.brand_color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(s.brand_color) ? s.brand_color : '#00D46A'
-  return { name: (await platformBrand()).name, color }
+  const mail = await platformBrand()
+  return { name: mail.name, color, mail }
 }
 
 export const appBaseUrl = () => (process.env.NEXT_PUBLIC_APP_URL || 'https://waabek.com').replace(/\/+$/, '')
@@ -178,12 +187,19 @@ export function renderEmail(c: BroadcastContent, lang: BroadcastLang, vars: Reci
   const button = c.button
     ? `<p style="margin:8px 0 24px"><a href="${escapeHtml(c.button.url)}" target="_blank" rel="noopener" style="display:inline-block;background:${brand.color};color:#000;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;font-size:15px">${escapeHtml(subVars(btnLabel, vars, v => v))}</a></p>`
     : ''
+  if (c.release && brand.mail) {
+    const label = subVars(btnLabel, vars, v => v)
+    const html = releaseEmailHtml({ lang: L, brand: brand.mail, subject, introHtml: renderBodyHtml(body, vars, L), button: c.button ? { url: c.button.url, label } : null, stopUrl: unsubscribeUrl })
+    const text = [renderBodyText(body, vars), releaseEmailText(L, brand.name), c.button ? `${label}: ${c.button.url}` : '',
+      `--\n${tx.reason.replace('{brand}', brand.name)}${unsubscribeUrl ? `\n${tx.unsubscribe}: ${unsubscribeUrl}` : ''}`].filter(Boolean).join('\n\n')
+    return { lang: L, subject, html, text }
+  }
   const reason = escapeHtml(tx.reason.replace('{brand}', brand.name))
   const unsub = unsubscribeUrl
     ? ` <a href="${escapeHtml(unsubscribeUrl)}" style="color:#6b7280;text-decoration:underline">${escapeHtml(tx.unsubscribe)}</a>`
     : ''
   const content = `<div dir="${rtl ? 'rtl' : 'ltr'}" lang="${L}" style="text-align:${rtl ? 'right' : 'left'}">
-${renderBodyHtml(body, vars)}
+${renderBodyHtml(body, vars, L)}
 ${button}
 <p style="margin:24px 0 0;padding-top:16px;border-top:1px solid #e5e7eb;font-size:12px;line-height:1.6;color:#9ca3af">${reason}${unsub}</p>
 </div>`

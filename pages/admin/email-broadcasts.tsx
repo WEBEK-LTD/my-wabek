@@ -5,7 +5,7 @@ import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
   ArrowPathIcon, BeakerIcon, CheckCircleIcon, EnvelopeIcon, ExclamationTriangleIcon, EyeIcon,
-  PaperAirplaneIcon, StopCircleIcon, TrashIcon, UserGroupIcon,
+  PaperAirplaneIcon, SparklesIcon, StopCircleIcon, TrashIcon, UserGroupIcon,
 } from '@heroicons/react/24/outline'
 import {
   Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, DataTable, EmptyState, Field, Input, Modal,
@@ -17,6 +17,7 @@ import { useApiError, useAdminT } from '@/components/admin/i18n'
 import { ErrorState, Pagination } from '@/components/admin/shared'
 import messages from '@/locales/admin/email-broadcasts'
 import { planCodeOf } from '@/lib/plan-codes'
+import { releaseDraft } from '@/lib/whats-new/draft'
 
 const API = '/api/admin/email-broadcasts'
 const LIST_KEY = 'admin-email-broadcasts'
@@ -34,6 +35,8 @@ interface Draft {
   buttonOn: boolean
   buttonUrl: string
   buttonLabel: Record<Lang, string>
+  /** The "What's new" design (lib/whats-new). */
+  release?: string
 }
 interface AudienceState {
   segment: Segment
@@ -90,7 +93,7 @@ function toContent(d: Draft) {
     if (d.subject[l].trim() || d.body[l].trim()) { subject[l] = d.subject[l]; body[l] = d.body[l] }
     if (d.buttonLabel[l].trim()) label[l] = d.buttonLabel[l]
   }
-  return { subject, body, button: d.buttonOn && d.buttonUrl.trim() ? { url: d.buttonUrl.trim(), label } : null }
+  return { subject, body, button: d.buttonOn && d.buttonUrl.trim() ? { url: d.buttonUrl.trim(), label } : null, release: d.release }
 }
 
 const toAudience = (a: AudienceState) => ({ ...a, signup_from: a.signup_from || null, signup_to: a.signup_to || null })
@@ -160,7 +163,8 @@ export default function AdminEmailBroadcastsPage() {
 
   // ── Rendered preview (iframe) ──
   const contentKey = useDebounced(JSON.stringify(toContent(draft)), 600)
-  const renderEnabled = filled.length > 0 && !buttonUrlInvalid
+  // The debounced copy: right after the first letters it is still empty.
+  const renderEnabled = Object.keys(JSON.parse(contentKey).body).length > 0 && !buttonUrlInvalid
   const rendered = useQuery<{ subject: string; html: string; lang: Lang }>(
     ['admin-email-broadcast-render', contentKey, tab],
     () => axios.post(API, { action: 'render', content: JSON.parse(contentKey), lang: tab }).then(r => r.data),
@@ -417,6 +421,13 @@ export default function AdminEmailBroadcastsPage() {
             <CardHeader title={t('composeTitle')} icon={EnvelopeIcon} />
             <div className="flex flex-col gap-4 px-5 pb-5 sm:px-[22px] sm:pb-[22px]">
               <p className="-mt-2 text-sm text-muted">{t('composeSubtitle')}</p>
+              {(draft.release || !LANGS.some(l => draft.subject[l].trim() || draft.body[l].trim())) && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-brand-teal/25 bg-chip/60 px-4 py-3">
+                <SparklesIcon className="h-5 w-5 shrink-0 text-chip-ink" aria-hidden="true" />
+                <p className="min-w-0 flex-1 basis-56 text-sm text-ink">{t(draft.release ? 'releaseOn' : 'releaseOffer')}</p>
+                {draft.release
+                  ? <Button size="sm" variant="secondary" onClick={() => setDraft(EMPTY_DRAFT)}>{t('releaseRemove')}</Button>
+                  : <Button size="sm" variant="dark" onClick={() => setDraft(releaseDraft('WABEK', process.env.NEXT_PUBLIC_APP_URL?.startsWith('https://') ? process.env.NEXT_PUBLIC_APP_URL : 'https://waabek.com'))}>{t('releaseUse')}</Button>}
+              </div>}
               <Tabs variant="pills" size="sm" idPrefix="eb-lang" aria-label={t('composeTitle')}
                 value={tab} onChange={id => setTab(id as Lang)}
                 tabs={LANGS.map(l => ({

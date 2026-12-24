@@ -10,7 +10,7 @@ import { Popover, Transition } from '@headlessui/react'
 import {
   BellIcon, ChatBubbleLeftRightIcon, CheckCircleIcon, Cog6ToothIcon, CreditCardIcon,
   ExclamationTriangleIcon, InformationCircleIcon, MegaphoneIcon, PlusIcon,
-  ShieldCheckIcon, ArrowRightOnRectangleIcon, ClockIcon, BookOpenIcon,
+  ShieldCheckIcon, ArrowRightOnRectangleIcon, ClockIcon, BookOpenIcon, SparklesIcon,
 } from '@heroicons/react/24/outline'
 import { useAuthStore } from '@/lib/store'
 import { useAuth } from '@/hooks/useAuth'
@@ -26,6 +26,9 @@ import { cn } from '@/components/ui/utils'
 import { DASHBOARD_SECTIONS, findActive, isItemLocked } from './nav'
 import { canOpenPath, levelAllows, type PermissionMap } from '@/lib/team-permissions'
 import { NoSymbolIcon } from '@heroicons/react/24/outline'
+import { WhatsNew, openWhatsNew } from '@/components/whats-new/WhatsNew'
+import whatsNewMessages from '@/locales/dashboard/whats-new'
+import { translate } from '@/lib/i18n-local'
 import { TrialBanner } from '@/components/platform-growth/trial/TrialBanner'
 import {
   AccountCard, CommandPalette, LanguageMenu, ShellFrame, Sidebar, SubNav,
@@ -208,6 +211,7 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
     { label: t('sub_account'), icon: Cog6ToothIcon, href: '/dashboard/settings' },
     ...(!memberPerms ? [{ label: t('sub_billing'), icon: CreditCardIcon, href: '/dashboard/billing' }] : []),
     ...(me?.role === 'admin' ? [{ label: t('shell_admin_panel'), icon: ShieldCheckIcon, href: '/admin' }] : []),
+    { label: translate(whatsNewMessages, lang, 'menu'), icon: SparklesIcon, onClick: openWhatsNew },
     { label: t('sub_docs'), icon: BookOpenIcon, href: '/docs' },
     { label: t('shell_sign_out'), icon: ArrowRightOnRectangleIcon, onClick: () => { logout() }, danger: true, divider: true },
   ]
@@ -322,6 +326,8 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
           </div>
         ) : locked && !ownPlanGate && activeItem?.feature ? <UpgradeWall feature={[activeItem.feature].flat()[0]} /> : children}
       </ShellFrame>
+
+      <WhatsNew brand={brandName || BRAND_ASSETS.name} canOpen={href => canOpenPath(href, memberPerms, memberRole)} quiet={isBleed} />
 
       <CommandPalette
         open={searchOpen}

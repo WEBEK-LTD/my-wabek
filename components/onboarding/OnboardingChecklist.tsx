@@ -41,7 +41,7 @@ export function OnboardingChecklist({ data, brand, canManage }: { data: Onboardi
             <h2 className="text-lg font-bold">{t('w_title', { done: data.progress.done, total: data.progress.total })}</h2>
             <p className="text-[13px] text-[#04282C]/75">{t('w_sub', { brand })}</p>
             <ProgressBar tone="on-gradient" value={data.progress.done} max={data.progress.total} size="md" className="max-w-[260px]" aria-label={t('w_open')} />
-            <Link href="/dashboard/setup" className="mt-1 inline-flex w-fit items-center gap-1 text-[13px] font-semibold underline-offset-2 hover:underline">
+            <Link href="/dashboard/setup" className="mt-1 inline-flex w-fit items-center gap-1 text-[13px] font-semibold text-inherit underline-offset-2 hover:text-inherit hover:underline">
               {t('w_open')}<ArrowRightIcon className="h-4 w-4 rtl:-scale-x-100" aria-hidden="true" />
             </Link>
           </div>
