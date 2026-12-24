@@ -29,13 +29,19 @@ export function normalizeWhatsAppNumber(v: unknown): string {
   return digits.length >= 8 && digits.length <= 15 ? digits : ''
 }
 
-export async function supportWhatsAppNumber(): Promise<string> {
-  return normalizeWhatsAppNumber(await getSetting(SUPPORT_WHATSAPP_SETTING, ''))
+/** One or more numbers, separated by a comma, a semicolon, a new line or the "+" of the next one. */
+export function normalizeWhatsAppNumbers(v: unknown): string[] {
+  const parts = typeof v === 'string' ? v.split(/[,،;\n]+|\s+(?=\+)/) : [v]
+  return Array.from(new Set(parts.map(normalizeWhatsAppNumber).filter(Boolean))).slice(0, 5)
+}
+
+export async function supportWhatsAppNumbers(): Promise<string[]> {
+  return normalizeWhatsAppNumbers(await getSetting(SUPPORT_WHATSAPP_SETTING, ''))
 }
 
 const MESSAGES = {
-  en: 'Online card payments are paused. To upgrade, contact our support team, use the WABEK app on iPhone or Android, or pay through Wix if you installed WABEK from the Wix App Market.',
-  ar: 'الدفع بالبطاقة عبر الموقع متوقف حاليًا. للترقية تواصل مع فريق الدعم، أو استخدم تطبيق WABEK على iPhone أو Android، أو ادفع عبر Wix إذا ثبّتّ WABEK من متجر تطبيقات Wix.',
+  en: 'Online card payments are paused. To upgrade, contact our support team, use the WABEK app on iPhone, or pay through Wix if you installed WABEK from the Wix App Market.',
+  ar: 'الدفع بالبطاقة عبر الموقع متوقف حاليًا. للترقية تواصل مع فريق الدعم، أو استخدم تطبيق WABEK على iPhone، أو ادفع عبر Wix إذا ثبّتّ WABEK من متجر تطبيقات Wix.',
 } as const
 
 export function webCheckoutDisabledMessage(lang?: string | null): string {
