@@ -1,6 +1,6 @@
 ---
 title: "Billing"
-description: "How to upgrade: through our support team, in the iPhone or Android app, or through Wix; manage app subscriptions and redeem gift codes."
+description: "How to upgrade: through our support team, in the iPhone app, or through Wix; manage app subscriptions and redeem gift codes."
 section: guides
 order: 13
 slug: guides/billing
@@ -8,7 +8,7 @@ slug: guides/billing
 
 # Billing
 
-The **Billing** page shows your current plan, its limits and usage, the renewal or end date, and a comparison of the plans. Online card payments on the website are paused: you upgrade through our support team, in the WABEK mobile app (iPhone or Android), or through Wix if you installed WABEK from the Wix App Market.
+The **Billing** page shows your current plan, its limits and usage, the renewal or end date, and a comparison of the plans. Online card payments on the website are paused: you upgrade through our support team, in the WABEK iPhone app, or through Wix if you installed WABEK from the Wix App Market.
 
 > **Note:** Only the account owner can change the plan. Team members see the plan but not the upgrade options. A sub-account uses the plan set by the account that created it.
 
@@ -19,7 +19,7 @@ The **How to upgrade** panel on **Billing** lists the ways that apply to your ac
 | Way | How you pay | Where the plan is managed |
 |---|---|---|
 | **Contact our team** | Bank transfer, InstaPay, Vodafone Cash, cash or another local method, arranged with support | By our team; you get reminder emails before it ends |
-| **In the WABEK app** | App Store (iPhone, iPad) or Google Play (Android) | In your App Store or Google Play subscription settings |
+| **In the WABEK iPhone app** | App Store (iPhone, iPad) | In your App Store subscription settings |
 | **Wix** | Through Wix, for accounts installed from the Wix App Market | In WABEK's page in your Wix dashboard |
 
 Prices on the website and in the app are not the same: app prices include the store's fee and are a little higher. The **Business** plan is sold monthly only in the app.
@@ -43,21 +43,23 @@ A plan activated by our team runs until its paid-until date. It does not renew b
 - To continue, contact our team again and pay for the next period before the end date.
 - If it is not renewed, the account moves to the Free plan on the end date (see [When a plan ends](#when-a-plan-ends)).
 
-### In the WABEK app (iPhone and Android)
+### In the WABEK iPhone app
 
-1. Install the app from the **App Store** or **Google Play** and sign in with the same account. See [Mobile app](/docs/guides/mobile-app).
+1. Install the app from the **App Store** and sign in with the same account. See [Mobile app](/docs/guides/mobile-app).
 2. Open **Account → Plans**.
 3. Choose **Monthly** or **Yearly** and tap the plan. New subscribers get a **3-day free trial**.
-4. Confirm the purchase with your Apple ID (iPhone) or your Google account (Android).
+4. Confirm the purchase with your Apple ID.
 
 The plan is activated on your WABEK account right away, on the web and in the app.
 
-- **Manage or cancel:** in the App Store (iPhone **Settings → [your name] → Subscriptions**) or in Google Play (**Payments & subscriptions → Subscriptions**). **Manage subscription** in the app opens the right page. Deleting the app or your WABEK account does **not** cancel a store subscription.
-- **Change plan:** tap another plan in **Account → Plans**. On Android, a bigger plan applies now with a prorated charge and a smaller plan starts at your next renewal; on iPhone, the App Store applies the change.
+- **Manage or cancel:** in the App Store (iPhone **Settings → [your name] → Subscriptions**). **Manage subscription** in the app opens the right page. Deleting the app or your WABEK account does **not** cancel a store subscription.
+- **Change plan:** tap another plan in **Account → Plans**. The App Store applies the change.
 - **Restore purchases:** on a new phone, or after reinstalling the app, tap **Restore purchases** in **Account → Plans**.
-- **Refunds:** handled by Apple (`reportaproblem.apple.com`) or Google Play, not by WABEK.
+- **Refunds:** handled by Apple (`reportaproblem.apple.com`), not by WABEK.
 
-> **Note:** The app offers only App Store or Google Play billing. To pay through our team or Wix, use the website.
+> **Note:** The iPhone app offers only App Store billing. To pay through our team or Wix, use the website.
+>
+> The **Android** app does not sell plans yet. Upgrade through our team, and your plan applies in the Android app right away.
 
 ### Wix
 
@@ -67,7 +69,7 @@ Accounts installed from the Wix App Market pay through Wix. Upgrade, change or c
 
 An account has one paid plan at a time. While a plan from one source is active, you can't buy another one somewhere else:
 
-- While a plan bought in the iPhone app, activated by our team, bought through Wix or paid by card on the website is active, the Android app does not let you subscribe, and the other way round.
+- While a plan activated by our team, bought through Wix or paid by card on the website is active, the iPhone app does not let you subscribe, and the other way round.
 - To move from one source to another, cancel the current plan where it is managed and wait until it ends, or contact our team.
 
 ## Card subscriptions from before

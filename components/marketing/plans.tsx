@@ -7,7 +7,7 @@ import { cn } from '@/components/ui/utils'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/plans'
 import { localizePlan } from '@/lib/plan-text'
-import { APP_STORE_URL, PLAY_STORE_URL } from '@/lib/app-stores'
+import { APP_STORE_URL } from '@/lib/app-stores'
 import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 
 /**
@@ -395,11 +395,11 @@ export function PlanComparison({ plans, caption }: { plans: PublicPlan[]; captio
 }
 
 /**
- * "Upgrade by contacting our team or in the WABEK app (iOS / Android)." — shown
+ * "Upgrade by contacting our team or in the WABEK iPhone app." — shown
  * near the plan cards (pricing page, home pricing section). Paid plans are not
  * bought on the website: support activates them, or the customer subscribes in the
- * iOS / Android app (store billing). On white-label domains the WABEK-branded apps
- * are not mentioned.
+ * iPhone app (App Store billing). The Android app does not sell plans until Google
+ * Play billing is configured. On white-label domains the WABEK app is not mentioned.
  */
 export function UpgradeNote({ className, icon = true }: { className?: string; icon?: boolean }) {
   const { t } = useT(messages)
@@ -408,7 +408,6 @@ export function UpgradeNote({ className, icon = true }: { className?: string; ic
   const slots: Record<string, React.ReactNode> = {
     contact: <Link href="/support#contact" className={link}>{t('upgrade_contact')}</Link>,
     ios: <a href={APP_STORE_URL} target="_blank" rel="noopener noreferrer" className={link}>{t('upgrade_ios')}</a>,
-    android: <a href={PLAY_STORE_URL} target="_blank" rel="noopener noreferrer" className={link}>{t('upgrade_android')}</a>,
   }
   const parts = t(brandName ? 'upgrade_note_wl' : 'upgrade_note').split(/(\{\w+\})/)
   return (

@@ -1,6 +1,6 @@
 ---
 title: "Create an account"
-description: "Create a WABEK account with email, Google, Facebook or GitHub, verify your email, subscribe in the iOS or Android app, turn on two-factor authentication, and delete your account."
+description: "Create a WABEK account with email, Google, Facebook or GitHub, verify your email, subscribe in the iPhone app, turn on two-factor authentication, and delete your account."
 seo_description: "Create your WABEK account by email, Google, Facebook or GitHub, verify it, choose a plan, turn on two-factor authentication, or delete the account."
 section: getting-started
 order: 2
@@ -35,16 +35,16 @@ Accounts created this way have no password. To also sign in with email and passw
 
 If a reseller sent you an invite link (it contains `?code=`), the invite code is filled in automatically and the plan or trial attached to the invite is shown. Complete sign-up as usual. A code you type yourself is checked when you sign up: if it is invalid, expired or used up, correct it or clear the field. See [Reseller program](/docs/guides/reseller).
 
-## Subscribe in the iOS or Android app
+## Subscribe in the iPhone app
 
-In the app, paid plans are bought with the store's billing (**Account → Upgrade** or **Manage plan**): Apple In-App Purchase on iPhone and iPad, Google Play Billing on Android.
+On iPhone and iPad, paid plans are bought in the app with Apple In-App Purchase (**Account → Upgrade** or **Manage plan**). The Android app does not sell plans yet: upgrade through our support team, and your plan applies in the app. See [Billing](/docs/guides/billing).
 
-- Payment is charged to your Apple ID or Google Play account when you confirm the purchase (or when the free trial ends).
-- New subscribers may get a **3-day free trial**. On iPhone, any unused part of the trial ends when you buy a subscription.
-- The subscription renews automatically until you cancel it. On iPhone, turn off auto-renew at least 24 hours before the end of the current period; on Android, cancel before the next billing date.
-- Manage or cancel it in the store: on iPhone in **Settings → [your name] → Subscriptions**, on Android in Google Play → **Payments & subscriptions → Subscriptions**. Deleting the app or your WABEK account does **not** cancel a store subscription.
+- Payment is charged to your Apple ID when you confirm the purchase (or when the free trial ends).
+- New subscribers may get a **3-day free trial**. Any unused part of the trial ends when you buy a subscription.
+- The subscription renews automatically until you cancel it. Turn off auto-renew at least 24 hours before the end of the current period.
+- Manage or cancel it on your iPhone in **Settings → [your name] → Subscriptions**. Deleting the app or your WABEK account does **not** cancel an App Store subscription.
 - On a new phone, tap **Restore purchases** in **Account → Plans**.
-- Refunds are handled by Apple at `reportaproblem.apple.com` or by Google Play.
+- Refunds are handled by Apple at `reportaproblem.apple.com`.
 
 On the website, online card payments are paused: to upgrade, contact our team from **Billing** (bank transfer, InstaPay, Vodafone Cash or another local method), or pay through Wix if you installed WABEK from the Wix App Market. Existing card subscriptions keep being managed in **Billing**. An account has one paid plan at a time. See [Billing](/docs/guides/billing) and the [Terms](/legal/terms).
 
@@ -77,7 +77,7 @@ Confirm with your password (accounts that sign in with Google, Facebook or GitHu
 
 1. The account is suspended immediately: you and your team are signed out everywhere, the app's push notifications stop, and nothing more is sent from the account (campaigns, automations, API).
 2. Our team then cancels any website card (Stripe) billing and deletes your data — numbers, contacts, chats and campaigns — normally within 30 days. Records we must keep by law (such as invoices) are kept for the legally required period. See the [Privacy Policy](/legal/privacy).
-3. An App Store or Google Play subscription is **not** cancelled by deleting the account: cancel it yourself in your iPhone's subscription settings or in Google Play.
+3. An App Store subscription is **not** cancelled by deleting the account: cancel it yourself in your iPhone's subscription settings.
 
 Want a copy of your contacts first? Use **Export** on the **Contacts** page before deleting.
 

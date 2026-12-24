@@ -1128,7 +1128,7 @@ const T: EmailTemplateDef[] = [
         body: p(
           'Hi {{name}},',
           'Your **{{plan}}** plan ends in **{{days_left}} days** ({{date}}).',
-          'To renew, reply to this email or open a support request: our team will tell you how to pay (bank transfer, InstaPay, Vodafone Cash or another local method) and extend your plan. You can also subscribe in the WABEK app on iPhone or Android.',
+          'To renew, reply to this email or open a support request: our team will tell you how to pay (bank transfer, InstaPay, Vodafone Cash or another local method) and extend your plan. You can also subscribe in the WABEK app on iPhone.',
           'If the plan ends, your account moves to the Free plan: nothing is deleted.',
         ),
         button_label: 'Renew my plan',
@@ -1139,7 +1139,7 @@ const T: EmailTemplateDef[] = [
         body: p(
           'مرحبًا {{name}}،',
           'تنتهي باقة **{{plan}}** الخاصة بك خلال **{{days_left}} أيام** ({{date}}).',
-          'للتجديد، رُدّ على هذه الرسالة أو افتح طلب دعم: سيخبرك فريقنا بطريقة الدفع (تحويل بنكي أو InstaPay أو فودافون كاش أو وسيلة محلية أخرى) ويمدّد باقتك. ويمكنك أيضًا الاشتراك من تطبيق WABEK على iPhone أو Android.',
+          'للتجديد، رُدّ على هذه الرسالة أو افتح طلب دعم: سيخبرك فريقنا بطريقة الدفع (تحويل بنكي أو InstaPay أو فودافون كاش أو وسيلة محلية أخرى) ويمدّد باقتك. ويمكنك أيضًا الاشتراك من تطبيق WABEK على iPhone.',
           'إذا انتهت الباقة ينتقل حسابك إلى الخطة المجانية، ولا يُحذف أي شيء.',
         ),
         button_label: 'تجديد باقتي',
@@ -1150,7 +1150,7 @@ const T: EmailTemplateDef[] = [
         body: p(
           'Bonjour {{name}},',
           'Votre forfait **{{plan}}** se termine dans **{{days_left}} jours** ({{date}}).',
-          'Pour le renouveler, répondez à cet e-mail ou ouvrez une demande d’assistance : notre équipe vous indiquera comment payer et prolongera votre forfait. Vous pouvez aussi vous abonner dans l’app WABEK sur iPhone ou Android.',
+          'Pour le renouveler, répondez à cet e-mail ou ouvrez une demande d’assistance : notre équipe vous indiquera comment payer et prolongera votre forfait. Vous pouvez aussi vous abonner dans l’app WABEK sur iPhone.',
           'Si le forfait se termine, votre compte passe au forfait Gratuit : rien n’est supprimé.',
         ),
         button_label: 'Renouveler mon forfait',
@@ -1161,7 +1161,7 @@ const T: EmailTemplateDef[] = [
         body: p(
           'Merhaba {{name}},',
           '**{{plan}}** planınız **{{days_left}} gün** içinde ({{date}}) bitiyor.',
-          'Yenilemek için bu e-postayı yanıtlayın veya bir destek talebi açın: ekibimiz nasıl ödeyeceğinizi söyler ve planınızı uzatır. WABEK uygulamasından iPhone veya Android’de de abone olabilirsiniz.',
+          'Yenilemek için bu e-postayı yanıtlayın veya bir destek talebi açın: ekibimiz nasıl ödeyeceğinizi söyler ve planınızı uzatır. iPhone’daki WABEK uygulamasından da abone olabilirsiniz.',
           'Plan biterse hesabınız Ücretsiz plana geçer: hiçbir şey silinmez.',
         ),
         button_label: 'Planımı yenile',

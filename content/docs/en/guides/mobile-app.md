@@ -94,7 +94,7 @@ The app shows only what you can use:
 
 If your plan or role changes while a screen is open, the screen says **Not in your plan** or **No access** instead of showing data. The server checks every action too, so the app never lets you do more than the web would.
 
-**Account → Plans** lets you subscribe in the app: through the App Store on iPhone and through Google Play Billing on Android, with a 3-day free trial for new subscribers. A subscription bought in the app is managed or cancelled in your iPhone's subscription settings or in Google Play (**Payments & subscriptions → Subscriptions**); **Restore purchases** brings it back on a new phone. While a plan from another source is active (the other store, our support team, Wix or a website card subscription), the app does not let you subscribe. See [Billing](/docs/guides/billing).
+On iPhone, **Account → Plans** lets you subscribe in the app through the App Store, with a 3-day free trial for new subscribers. A subscription bought in the app is managed or cancelled in your iPhone's subscription settings; **Restore purchases** brings it back on a new phone. While a plan from another source is active (our support team, Wix or a website card subscription), the app does not let you subscribe. The Android app does not sell plans yet: upgrade through our support team, and your plan applies in the app. See [Billing](/docs/guides/billing).
 
 ## Notifications
 
