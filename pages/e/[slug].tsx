@@ -92,7 +92,7 @@ export default function EventPage() {
               {ev.venue && (
                 <div className="flex items-start gap-3">
                   <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface text-[var(--accent)] shadow-card"><MapPinIcon className="h-5 w-5" aria-hidden="true" /></span>
-                  <div><dt className="text-xs text-muted">{t('ev_where')}</dt><dd className="font-medium text-ink">{ev.venue}</dd></div>
+                  <div><dt className="text-xs text-muted">{t('ev_where')}</dt><dd className="font-medium text-ink"><bdi>{ev.venue}</bdi></dd></div>
                 </div>
               )}
             </dl>

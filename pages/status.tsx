@@ -325,10 +325,10 @@ export default function StatusPage() {
                 return (
                   <li key={inc.id} className="flex items-start justify-between gap-3 px-5 py-4 sm:px-6">
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-ink" dir="auto">{incidentTitle(inc.title)}</p>
+                      <p className="text-sm font-semibold text-ink"><bdi>{incidentTitle(inc.title)}</bdi></p>
                       <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                         <span className="inline-flex items-center gap-1"><CalendarDaysIcon className="h-3.5 w-3.5" aria-hidden="true" />{fmtDate(localDate(inc.incident_date))}</span>
-                        {inc.duration && <span className="inline-flex items-center gap-1"><ClockIcon className="h-3.5 w-3.5" aria-hidden="true" />{inc.duration}</span>}
+                        {inc.duration && <span className="inline-flex items-center gap-1"><ClockIcon className="h-3.5 w-3.5" aria-hidden="true" /><bdi>{inc.duration}</bdi></span>}
                       </p>
                     </div>
                     <Badge tone={ist.tone} className="shrink-0">{T(`inc_${INCIDENT_STATUS[inc.status] ? inc.status : 'resolved'}` as Key)}</Badge>

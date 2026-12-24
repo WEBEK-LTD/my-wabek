@@ -60,7 +60,7 @@ export default function TrackDeliveryPage() {
       <div className="mx-auto flex max-w-md flex-col gap-5">
         <Card padding="none" className="overflow-hidden rounded-hero">
           <div className={cn('px-6 pb-7 pt-6 text-center', st === 'on_the_way' && 'bg-[var(--accent)] text-[var(--on-accent)]')}>
-            <p className={cn('text-[13px] font-medium uppercase tracking-[0.14em]', st === 'on_the_way' ? 'opacity-85' : 'text-muted')} dir="auto">{t('track_order', { ref: data.order_ref || '' })}</p>
+            <p className={cn('text-[13px] font-medium uppercase tracking-[0.14em]', st === 'on_the_way' ? 'opacity-85' : 'text-muted')}>{t('track_order', { ref: data.order_ref ? `\u2068${data.order_ref}\u2069` : '' })}</p>
             <div className="mt-3 flex justify-center">
               {st === 'delivered' ? <CheckCircleIcon className="h-12 w-12 text-success" aria-hidden="true" /> : st === 'failed' || st === 'cancelled' ? <XCircleIcon className="h-12 w-12 text-muted" aria-hidden="true" /> : <TruckIcon className={cn('h-12 w-12', st === 'on_the_way' ? '' : 'text-[var(--accent)]')} aria-hidden="true" />}
             </div>
@@ -74,7 +74,7 @@ export default function TrackDeliveryPage() {
                 {data.courier_position && <p className="mt-1 inline-flex items-center gap-1.5 text-xs opacity-85"><span className="h-2 w-2 animate-pulse rounded-full bg-current" />{t('track_eta_live')}</p>}
               </div>
             )}
-            {data.courier_name && !final && <p className={cn('mt-4 text-sm font-medium', st === 'on_the_way' ? '' : 'text-ink')} dir="auto">{t('track_courier', { name: data.courier_name })}</p>}
+            {data.courier_name && !final && <p className={cn('mt-4 text-sm font-medium', st === 'on_the_way' ? '' : 'text-ink')}>{t('track_courier', { name: `\u2068${data.courier_name}\u2069` })}</p>}
           </div>
           {st !== 'failed' && st !== 'cancelled' && (
             <ol className="grid grid-cols-4 gap-1 border-t border-line-soft px-4 py-4">

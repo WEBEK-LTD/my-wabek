@@ -85,7 +85,7 @@ export default function EventTicketPage() {
               <div className="flex items-center justify-between gap-3"><dt className="text-muted">{t('name')}</dt><dd className="font-semibold text-ink">{ticket.name}</dd></div>
               <div className="flex items-center justify-between gap-3"><dt className="text-muted">{t('t_code')}</dt><dd className="font-mono font-semibold tracking-wider text-ink" dir="ltr">{ticket.code}</dd></div>
               <div className="flex items-start gap-2 text-ink"><CalendarDaysIcon className="h-5 w-5 shrink-0 text-muted" aria-hidden="true" /><dd>{f.full(event.starts_at)}</dd></div>
-              {event.venue && <div className="flex items-start gap-2 text-ink"><MapPinIcon className="h-5 w-5 shrink-0 text-muted" aria-hidden="true" /><dd>{event.venue}</dd></div>}
+              {event.venue && <div className="flex items-start gap-2 text-ink"><MapPinIcon className="h-5 w-5 shrink-0 text-muted" aria-hidden="true" /><dd><bdi>{event.venue}</bdi></dd></div>}
             </dl>
           </div>
         </Card>

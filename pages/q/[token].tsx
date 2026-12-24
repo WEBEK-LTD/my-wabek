@@ -32,7 +32,10 @@ export default function PublicQuotePage() {
   const viewId = useRef<string | null>(null)
   const visibleSeconds = useRef(0)
 
-  const lang: PublicLang = data?.quote.language || 'en'
+  // Until the quote is there: the language of the browser, known only after the first render.
+  const [own, setOwn] = useState<PublicLang>('en')
+  useEffect(() => { setOwn((['ar', 'fr', 'tr'] as const).find(l => navigator.language?.startsWith(l)) || 'en') }, [])
+  const lang: PublicLang = data?.quote.language || own
   const { t, money, date, num } = usePublicT(lang)
   const api = `/api/growth/public/quote/${encodeURIComponent(token)}`
 
@@ -81,7 +84,7 @@ export default function PublicQuotePage() {
 
   if (state !== 'ready' || !data) {
     return (
-      <PublicShell brand={null} lang={(['ar', 'fr', 'tr'].find(l => typeof navigator !== 'undefined' && navigator.language?.startsWith(l)) as PublicLang) || 'en'} title={state === 'missing' ? t('not_found') : t('quote')}>
+      <PublicShell brand={null} lang={lang} title={state === 'missing' ? t('not_found') : t('quote')}>
         {state === 'loading' ? (
           <div className="flex flex-col gap-4"><Skeleton className="h-28 w-full" /><Skeleton className="h-72 w-full" /></div>
         ) : (

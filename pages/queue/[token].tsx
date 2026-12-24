@@ -69,8 +69,8 @@ export default function QueueJoinPage() {
       <div className="mx-auto flex max-w-md flex-col gap-5">
         <div className="text-center">
           <p className="text-[13px] font-medium uppercase tracking-wide text-muted">{t('q_join_title')}</p>
-          <h1 className="mt-1 text-2xl font-bold text-ink sm:text-3xl">{data.line.name}</h1>
-          {data.line.welcome_text && <p className="mt-2 whitespace-pre-line text-[15px] leading-relaxed text-muted">{data.line.welcome_text}</p>}
+          <h1 className="mt-1 text-2xl font-bold text-ink sm:text-3xl"><bdi>{data.line.name}</bdi></h1>
+          {data.line.welcome_text && <p className="mt-2 whitespace-pre-line text-[15px] leading-relaxed text-muted" dir="auto">{data.line.welcome_text}</p>}
         </div>
         <div className="grid grid-cols-2 gap-3">
           <Card padding="md" className="flex flex-col items-center gap-1 text-center">

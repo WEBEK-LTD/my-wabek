@@ -50,7 +50,10 @@ export default function SignPage() {
   const pad = useRef<SignaturePadHandle | null>(null)
   const drawn = useRef<string | null>(null) // kept while the number is confirmed again
 
-  const lang = contract?.language || 'en'
+  // Before the contract is there (or when the link is dead): the reader's own language.
+  const [own, setOwn] = useState<keyof typeof dict>('en')
+  useEffect(() => { setOwn((['ar', 'fr', 'tr'] as const).find(l => navigator.language?.startsWith(l)) || 'en') }, [])
+  const lang = contract?.language || own
   const dir = lang === 'ar' ? 'rtl' : 'ltr'
   const t = (k: keyof typeof dict.en, vars?: Record<string, string>) => translate(dict, lang, k, vars)
 
@@ -171,7 +174,7 @@ export default function SignPage() {
                           {contract.expires_at && <p className="mt-0.5 text-xs text-muted">{t('expires', { date: fmtDate(contract.expires_at) })}</p>}
                         </div>
                       </div>
-                      <div className="max-h-[55vh] overflow-y-auto whitespace-pre-wrap break-words px-5 py-4 text-[15px] leading-8 text-body" tabIndex={0}>{contract.body}</div>
+                      <div className="max-h-[55vh] overflow-y-auto whitespace-pre-wrap break-words px-5 py-4 text-[15px] leading-8 text-body" style={{ unicodeBidi: 'plaintext' }} tabIndex={0}>{contract.body}</div>
                       {contract.body_hash && (
                         <div className="flex items-start gap-2 border-t border-line-soft bg-surface-2 px-5 py-3 text-[11px] text-muted">
                           <FingerPrintIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
