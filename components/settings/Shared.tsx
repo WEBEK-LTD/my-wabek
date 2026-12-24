@@ -1,4 +1,6 @@
 // Shared building blocks for the settings, integrations, numbers and billing pages.
+import { sendErrorText } from '@/lib/send-error-text'
+import sendErrors from '@/locales/dashboard/send-errors'
 import React, { useState } from 'react'
 import toast from 'react-hot-toast'
 import {
@@ -295,6 +297,8 @@ export function apiError(e: unknown, fallback?: string): string {
   // Codes of the settings / billing / team / reseller / white-label / support APIs.
   const coded = apiCodeMessage(data, lang)
   if (coded) return coded
+  // Why a WhatsApp message could not be sent (outside_window, no_instance …).
+  if (raw && Object.prototype.hasOwnProperty.call(sendErrors.en, raw)) return sendErrorText(raw, lang)
   return data?.error || data?.message || fallback || translate(common, lang, 'genericError')
 }
 
