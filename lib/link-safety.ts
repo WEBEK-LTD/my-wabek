@@ -74,10 +74,13 @@ export function isBotClick(method: string | undefined, userAgent: string | undef
 
 // ── Clicks per recipient ──────────────────────────────────────────────────────
 // Every recipient of a campaign gets the account's short links in its text with
-// their own `r` parameter, the contact's id. The short-link page stores that
-// contact's phone with the click. A link without it works as before. The host
-// does not matter: a white-label dashboard shows short links on its own domain.
-const SHORT_LINK = /(?<![\w.-])((?:https?:\/\/)?(?:[\w-]+(?:\.[\w-]+)+|localhost)(?::\d+)?\/l\/([\w-]{1,64}))(\?)?/gi
+// the contact's id as the last part of the path: /l/<code>/<id>. The short-link
+// page stores that contact's phone with the click. A link without it works as
+// before. In the path and not in the query (`?r=`, still read), because Netlify
+// copies a request's query to a redirect that has none: the site behind the link
+// would get the id. The host does not matter: a white-label dashboard shows short
+// links on its own domain.
+const SHORT_LINK = /(?<![\w.-])((?:https?:\/\/)?(?:[\w-]+(?:\.[\w-]+)+|localhost)(?::\d+)?\/l\/([\w-]{1,64}))(?:\/[0-9a-f]{32}(?![\w-]))?/gi
 
 /** The codes of the short links in a text that belong to the account. */
 export async function ownLinkCodes(db: ReturnType<typeof supabaseAdmin>, userId: string, text: string): Promise<Set<string>> {
@@ -90,10 +93,10 @@ export async function ownLinkCodes(db: ReturnType<typeof supabaseAdmin>, userId:
 
 /** A campaign text for one recipient: the short links in `codes` name the contact. */
 export function linksForContact(text: string, contactId: string, codes: ReadonlySet<string>): string {
-  return text.replace(SHORT_LINK, (m, link, code, query) => (codes.has(code) ? `${link}?r=${contactId.replace(/-/g, '')}${query ? '&' : ''}` : m))
+  return text.replace(SHORT_LINK, (m, link, code) => (codes.has(code) ? `${link}/${contactId.replace(/-/g, '')}` : m))
 }
 
-/** The contact id in the `r` parameter of a short link, or null. */
+/** The contact id in a recipient's short link, or null. */
 export function linkContactId(r: unknown): string | null {
   const m = typeof r === 'string' ? r.match(/^([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})/i) : null
   return m ? m.slice(1).join('-') : null

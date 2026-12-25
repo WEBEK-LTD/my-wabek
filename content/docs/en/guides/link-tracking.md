@@ -24,15 +24,28 @@ https://waabek.com/l/Ab3xK9
 
 5. Copy the short link and put it in your message or campaign.
 
+## Send a message with a WhatsApp link
+
+When a short link opens a WhatsApp chat (for example `https://wa.me/447000000000`), your website can add the message to it:
+
+```
+https://waabek.com/l/Ab3xK9?text=I%20want%20to%20order%202%20boxes
+```
+
+The customer lands in WhatsApp with that message already typed and only has to send it.
+
+- Encode the message for a URL (`encodeURIComponent` in JavaScript, `rawurlencode` in PHP), up to 4,096 characters.
+- The message replaces the text saved in the link. Without `?text=`, the saved text is used.
+
 ## Reading results
 
 The page shows the click count for each link. Each click is recorded with its time, the visitor's browser and IP address.
 
-In a campaign, each recipient gets the short link with an addition of their own (`?r=…`), so WABEK knows whose link was opened. The click then shows on the contact's timeline, counts towards the lead score and can decide an [A/B test](/docs/guides/number-health). This works for links in your own text and in the values you fill into a template, not for a link that is part of the template's text. If a customer forwards the message, clicks on it count for that customer.
+In a campaign, each recipient gets the short link with an ending of their own (`/l/Ab3xK9/…`), so WABEK knows whose link was opened. The click then shows on the contact's timeline, counts towards the lead score and can decide an [A/B test](/docs/guides/number-health). This works for links in your own text and in the values you fill into a template, not for a link that is part of the template's text. If a customer forwards the message, clicks on it count for that customer.
 
 ## Rules
 
-- Invalid or deleted links redirect visitors to the home page.
+- An invalid or deleted link shows visitors a page saying that the link is not active.
 - Only `http` and `https` URLs are accepted.
 - How many links you can create depends on your plan.
 

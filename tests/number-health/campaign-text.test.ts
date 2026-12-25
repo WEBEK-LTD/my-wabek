@@ -35,8 +35,12 @@ test('only the short links of the account name the recipient, on any domain', ()
   const id = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', r = id.replace(/-/g, '')
   const text = 'https://waabek.com/l/spring, app.brand.example/l/spring?utm=x. https://waabek.com/l/other https://example.com/l/spring-sale my-l/spring'
   assert.equal(linksForContact(text, id, new Set(['spring'])),
-    `https://waabek.com/l/spring?r=${r}, app.brand.example/l/spring?r=${r}&utm=x. https://waabek.com/l/other https://example.com/l/spring-sale my-l/spring`)
+    `https://waabek.com/l/spring/${r}, app.brand.example/l/spring/${r}?utm=x. https://waabek.com/l/other https://example.com/l/spring-sale my-l/spring`)
   assert.equal(linksForContact(text, id, new Set()), text)
+  // The id is never in the query: the host may copy a query to the site behind the link
+  assert.ok(!linksForContact('waabek.com/l/spring', id, new Set(['spring'])).includes('?'))
+  // A link copied from a message someone received: the new recipient takes the place of the old one
+  assert.equal(linksForContact(`waabek.com/l/spring/${'a'.repeat(32)}.`, id, new Set(['spring'])), `waabek.com/l/spring/${r}.`)
   assert.equal(linkContactId(r), id)
   for (const v of [undefined, '', 'abc', ['a'], id, r.slice(1)]) assert.equal(linkContactId(v), null, String(v))
 })
