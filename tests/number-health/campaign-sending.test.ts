@@ -128,7 +128,7 @@ test('every recipient gets a short link of their own, the stored message keeps t
   tables.tracked_links = [{ id: 'l', user_id: OWNER, short_code: 'spring' }]
   tables.campaigns.push(campaign({ message: 'Hi {{name}}: https://waabek.com/l/spring' }))
   await start()
-  assert.deepEqual(texts, [1, 2, 3].map(n => `Hi C${n}: https://waabek.com/l/spring?r=${contactId(n).replace(/-/g, '')}`))
+  assert.deepEqual(texts, [1, 2, 3].map(n => `Hi C${n}: https://waabek.com/l/spring/${contactId(n).replace(/-/g, '')}`))
   assert.deepEqual(tables.messages.map(m => m.content), [1, 2, 3].map(n => `Hi C${n}: https://waabek.com/l/spring`))
 })
 

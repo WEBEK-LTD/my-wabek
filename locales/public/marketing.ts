@@ -49,6 +49,9 @@ export default defineMessages({
     mk_link_inactive: 'This link is not active',
     mk_link_inactive_shop: '{shop} no longer uses this link. Please contact them another way.',
     mk_link_inactive_note: 'The link was switched off or deleted.',
+    mk_link_inactive_ask: 'This link was deleted or is not correct. Please contact the business that gave it to you.',
+    mk_link_error: 'The link did not open',
+    mk_link_error_note: 'Something went wrong on our side. Please open the link again in a moment.',
     mk_redirect_note: "You are being taken to the link destination.",
     // Footer: more public pages (wave E4)
     footer_migrate: "Migration service",
@@ -102,6 +105,9 @@ export default defineMessages({
     mk_link_inactive: 'هذا الرابط غير مفعّل',
     mk_link_inactive_shop: 'أُوقف هذا الرابط. يُرجى التواصل مع {shop} بطريقة أخرى.',
     mk_link_inactive_note: 'أُوقف هذا الرابط أو حُذف.',
+    mk_link_inactive_ask: 'هذا الرابط محذوف أو غير صحيح. يُرجى التواصل مع الجهة التي أرسلته إليك.',
+    mk_link_error: 'تعذّر فتح الرابط',
+    mk_link_error_note: 'حدث خطأ لدينا. يُرجى فتح الرابط مرة أخرى بعد قليل.',
     mk_redirect_note: "يجري نقلك إلى وجهة الرابط.",
     // Footer: more public pages (wave E4)
     footer_migrate: "خدمة نقل البيانات",
@@ -155,6 +161,9 @@ export default defineMessages({
     mk_link_inactive: 'Ce lien n’est pas actif',
     mk_link_inactive_shop: '{shop} n’utilise plus ce lien. Contactez cette entreprise autrement.',
     mk_link_inactive_note: 'Le lien a été désactivé ou supprimé.',
+    mk_link_inactive_ask: 'Ce lien a été supprimé ou n’est pas correct. Contactez l’entreprise qui vous l’a donné.',
+    mk_link_error: 'Le lien ne s’est pas ouvert',
+    mk_link_error_note: 'Une erreur s’est produite de notre côté. Rouvrez le lien dans un instant.',
     mk_redirect_note: "Vous êtes redirigé vers la destination du lien.",
     // Footer: more public pages (wave E4)
     footer_migrate: "Service de migration",
@@ -208,6 +217,9 @@ export default defineMessages({
     mk_link_inactive: 'Bu bağlantı etkin değil',
     mk_link_inactive_shop: '{shop} artık bu bağlantıyı kullanmıyor. Lütfen başka bir yoldan ulaşın.',
     mk_link_inactive_note: 'Bağlantı kapatılmış veya silinmiş.',
+    mk_link_inactive_ask: 'Bu bağlantı silinmiş veya hatalı. Lütfen bağlantıyı aldığınız işletmeyle iletişime geçin.',
+    mk_link_error: 'Bağlantı açılamadı',
+    mk_link_error_note: 'Bizim tarafımızda bir sorun oluştu. Lütfen bağlantıyı birazdan tekrar açın.',
     mk_redirect_note: "Bağlantının hedefine yönlendiriliyorsunuz.",
     // Footer: more public pages (wave E4)
     footer_migrate: "Taşıma hizmeti",
