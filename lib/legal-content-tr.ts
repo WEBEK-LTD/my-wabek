@@ -62,7 +62,7 @@ export const privacyTr: LegalContent = {
       { p: 'Kişisel verileri yalnızca WABEK’i işletmemize yardımcı olan, kullanımlarını sınırlayan sözleşmelerle bağlı hizmet sağlayıcılarla ve yalnızca gerektiği ölçüde paylaşırız:' },
       { ul: [
         '**Supabase** — veritabanı barındırma ve giriş.',
-        '**Netlify** — web sitesi ve API barındırma; **Railway** — WhatsApp Web numaralarını bağlı tutan hizmet.',
+        '**Netlify** — web sitesi ve API barındırma; WhatsApp Web numaralarını bağlı tutan hizmet kendi sunucumuzda çalışır.',
         '**Meta / WhatsApp** — mesajların WhatsApp Business Platformu (Cloud API) veya WhatsApp bağlı cihazlar üzerinden iletilmesi.',
         '**Stripe** — web sitesi ödemeleri; **Apple** — App Store abonelikleri.',
         '**Google, Meta (Facebook) ve GitHub** — yalnızca bunlarla giriş yapmayı seçerseniz.',

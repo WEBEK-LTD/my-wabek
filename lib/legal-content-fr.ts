@@ -62,7 +62,7 @@ export const privacyFr: LegalContent = {
       { p: 'Nous ne partageons des données personnelles qu’avec des prestataires qui nous aident à faire fonctionner WABEK, liés par des contrats qui encadrent leur utilisation, et seulement dans la mesure nécessaire :' },
       { ul: [
         '**Supabase** — hébergement de la base de données et connexion.',
-        '**Netlify** — hébergement du site et de l’API ; **Railway** — le service qui maintient connectés les numéros WhatsApp Web.',
+        '**Netlify** — hébergement du site et de l’API ; le service qui maintient connectés les numéros WhatsApp Web fonctionne sur notre propre serveur.',
         '**Meta / WhatsApp** — acheminement des messages via la plateforme WhatsApp Business (Cloud API) ou les appareils connectés WhatsApp.',
         '**Stripe** — paiements sur le site ; **Apple** — abonnements App Store.',
         '**Google, Meta (Facebook) et GitHub** — uniquement si vous choisissez de vous connecter avec eux.',

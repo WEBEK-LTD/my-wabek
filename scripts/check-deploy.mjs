@@ -236,7 +236,7 @@ async function main() {
     return [level, label, state, set.length ? '' : note]
   })
   table(envRows, ['level', 'variable', 'state', 'behaviour while missing'])
-  console.log('\nRailway (wabek-baileys) needs SERVER_SECRET (= WA_WEB_SERVER_SECRET), CRON_SECRET (= Netlify), SUPABASE_URL, SUPABASE_SERVICE_KEY, WABEK_EVENTS_URL — check them there.')
+  console.log('\nThe QR server (wabek-baileys) needs SERVER_SECRET (= WA_WEB_SERVER_SECRET), CRON_SECRET (= Netlify), SUPABASE_URL, SUPABASE_SERVICE_KEY, WABEK_EVENTS_URL — check them there.')
 }
 
 main().catch(e => {

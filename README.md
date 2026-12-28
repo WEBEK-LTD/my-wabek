@@ -140,7 +140,7 @@ my-wabek/
 | Method | Best For | Setup |
 |---|---|---|
 | **Meta Cloud API** | Production, high volume | Meta Developer Portal |
-| **Baileys (WA Web)** | Testing, small scale | Deploy `wabek-baileys/` to Railway |
+| **Baileys (WA Web)** | Testing, small scale | Runs on our own server, see `docs/baileys-server.md` |
 
 ---
 
