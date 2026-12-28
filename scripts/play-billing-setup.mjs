@@ -105,7 +105,7 @@ const fmt = m => (m ? `${m.currencyCode} ${m.units || 0}.${String(Math.round(Num
 // US price, and anything that would become more than 15% cheaper, stays an error.
 const amount = m => Number(m?.units || 0) + Number(m?.nanos || 0) / 1e9
 function capPrice(basePlans, message) {
-  const m = /^\W*(\w+): Price for ([A-Z]{2}) must be between ([A-Z]{3}) [\d.,]+ and \3 ([\d.,]+)/.exec(message || '')
+  const m = /^\W*(\w+):\s+Price for ([A-Z]{2}) must be between ([A-Z]{3})\s*[\d.,]+\s+and\s+\3\s*([\d.,]*\d)/.exec(message || '')
   if (!m || m[2] === 'US') return null
   const max = Number(m[4].replace(/,/g, ''))
   const region = basePlans.find(b => b.basePlanId === m[1])?.regionalConfigs?.find(c => c.regionCode === m[2])
@@ -155,7 +155,8 @@ async function subscriptions(sa) {
           prorationMode: 'SUBSCRIPTION_PRORATION_MODE_CHARGE_ON_NEXT_BILLING_DATE',
           legacyCompatible: o.cycle === 'monthly',
         },
-        regionalConfigs: c.regions.map(rp => ({ regionCode: rp.regionCode, newSubscriberAvailability: true, price: rp.price })),
+        // Google's conversion also rounds the US price (358.99 → 359.99): the US pays exactly ours.
+        regionalConfigs: c.regions.map(rp => ({ regionCode: rp.regionCode, newSubscriberAvailability: true, price: rp.regionCode === 'US' ? money(o.usd) : rp.price })),
         otherRegionsConfig: { usdPrice: c.other.usdPrice || money(o.usd), eurPrice: c.other.eurPrice, newSubscriberAvailability: true },
         _usd: money(o.usd),
       }

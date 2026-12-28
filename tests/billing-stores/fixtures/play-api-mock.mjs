@@ -15,7 +15,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (p.endsWith('/pricing:convertRegionPrices')) {
     const usd = body.price
     if (process.env.MOCK_NOBILLING) return J(400, { error: { message: 'This app does not have the BILLING permission. Please upload an APK with it.' } })
-    return J(200, { regionVersion: { version: '2022/02' }, convertedRegionPrices: { US: { regionCode: 'US', price: usd }, EG: { regionCode: 'EG', price: { currencyCode: 'EGP', units: process.env.MOCK_EGP || '999', nanos: 990000000 } } }, convertedOtherRegionsPrice: { usdPrice: usd, eurPrice: { currencyCode: 'EUR', units: '30' } } })
+    return J(200, { regionVersion: { version: '2022/02' }, convertedRegionPrices: { US: { regionCode: 'US', price: { ...usd, units: String(Number(usd.units) + 1) } }, EG: { regionCode: 'EG', price: { currencyCode: 'EGP', units: process.env.MOCK_EGP || '999', nanos: 990000000 } } }, convertedOtherRegionsPrice: { usdPrice: usd, eurPrice: { currencyCode: 'EUR', units: '30' } } })
   }
   let mm
   // Google's per-country maximum, reported one price at a time.
@@ -23,7 +23,7 @@ globalThis.fetch = async (url, init = {}) => {
     const max = Number(process.env.MOCK_MAX_EGP)
     for (const b of body.basePlans) {
       const c = b.regionalConfigs.find(x => x.regionCode === 'EG').price
-      if (Number(c.units) + (c.nanos || 0) / 1e9 > max) return J(400, { error: { message: `${b.basePlanId}: Price for EG must be between EGP 5.00 and EGP ${max.toLocaleString('en-US', { minimumFractionDigits: 2 })}, found EGP ${c.units}.99` } })
+      if (Number(c.units) + (c.nanos || 0) / 1e9 > max) return J(400, { error: { message: `${b.basePlanId}: Price for EG must be between EGP\u00a05.00 and EGP\u00a0${max.toLocaleString('en-US', { minimumFractionDigits: 2 })}, found EGP\u00a0${c.units}.99` } })
     }
   }
   if ((mm = /\/subscriptions\/(wabek_[a-z]+)\/basePlans\/(\w+)\/offers\/([\w-]+):activate$/.exec(p))) { store.offers[mm.slice(1).join('/')].state = 'ACTIVE'; return J(200, {}) }
