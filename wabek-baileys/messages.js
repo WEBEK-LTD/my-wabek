@@ -153,9 +153,10 @@ const phoneOf = (jid) => (String(jid || '').endsWith('@s.whatsapp.net') ? userOf
  */
 function senderOf(key) {
   const jid = String(key.remoteJid || '')
-  if (jid.endsWith('@g.us')) return { from: jid, isGroup: true, participant: key.participant || null, participantPn: key.participantPn || null }
-  const hidden = [jid, key.senderLid].find(j => String(j || '').endsWith('@lid'))
-  const phone = phoneOf(jid) || (jid.endsWith('@lid') ? phoneOf(key.senderPn) : '')
+  // …Alt: the same person's other id (phone number ↔ hidden id), when WhatsApp gives it.
+  if (jid.endsWith('@g.us')) return { from: jid, isGroup: true, participant: key.participant || null, participantPn: phoneOf(key.participantAlt) ? key.participantAlt : null }
+  const hidden = [jid, key.remoteJidAlt].find(j => String(j || '').endsWith('@lid'))
+  const phone = phoneOf(jid) || (jid.endsWith('@lid') ? phoneOf(key.remoteJidAlt) : '')
   if (phone === '0' || (!phone && !jid.endsWith('@lid'))) return null
   const lid = hidden ? `${userOf(hidden)}@lid` : ''
   return { from: phone || lid, ...(lid ? { lid } : {}) }

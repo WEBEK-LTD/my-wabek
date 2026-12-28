@@ -1,18 +1,40 @@
 # WABEK Baileys Server
 
-WhatsApp Web server for WABEK using Baileys. Deployed on Railway.
+WhatsApp Web (QR) server for WABEK using Baileys 7 (Node.js 20 or newer). It runs on our own
+cPanel/WHM server at `https://wa.webek.org`; Railway still works as a fallback.
 
 ## Directory
 
 ```
 wabek-baileys/
-├── server.js       ← Full server code (Railway deploys this)
-├── package.json
+├── server.js       ← HTTP API and WhatsApp connections
+├── messages.js     ← What an incoming message says and who wrote it
+├── package.json, package-lock.json
+├── deploy/remote.sh ← Installs it on our server
 ├── railway.json
 └── sessions/       ← Created at runtime, not committed
 ```
 
-## Railway Setup
+## Our own server
+
+GitHub → Actions → **WhatsApp Web server** (`.github/workflows/wa-web-server.yml`). The secrets it
+needs are listed at the top of that file. A push to `main` that touches `wabek-baileys/` runs
+`install`; it restarts the server only if it was already running.
+
+Moving from Railway (never run both at once: they push each other's numbers offline):
+
+1. Run `install`. The log must say `DNS ok` and `SSL certificate ok`; the server is not started yet.
+2. Railway → wabek-baileys → stop the service (do not delete it yet) and turn off its automatic deploys.
+3. Run `start`. The log prints how many sessions are connected and the answer of `/health`.
+4. Netlify → `WA_WEB_SERVER_URL` = `https://wa.webek.org`, then deploy the site again.
+5. Send and receive a message from a real phone. A number that stays offline is linked again.
+
+Going back: run `stop`, start the service on Railway, set the old `WA_WEB_SERVER_URL`, deploy again.
+
+A failed send is answered with `detail` (WhatsApp's own reason); it is in the site's function log and,
+in full, under `logs` here.
+
+## Railway setup (fallback)
 
 Set **Root Directory** to `/wabek-baileys` in Railway settings.
 
@@ -20,14 +42,14 @@ Set **Root Directory** to `/wabek-baileys` in Railway settings.
 
 | Variable | Description |
 |---|---|
-| `SERVER_SECRET` | **Required.** Long random shared secret (must match `WA_WEB_SERVER_SECRET` in Netlify). The server refuses to start if it is missing or still `change-this-secret`. |
+| `SERVER_SECRET` | **Required.** Long random shared secret (must match `WA_WEB_SERVER_SECRET` in Netlify). If it is missing, short or still `change-this-secret` the server warns at startup and every hour. |
 | `WABEK_EVENTS_URL` | e.g. `https://waabek.com/api/whatsapp/wa-web-events` |
 | `WABEK_EVENTS_SECRET` | Same as `SERVER_SECRET` (default) |
 | `SUPABASE_URL` / `SUPABASE_SERVICE_KEY` | Optional. Session backup (`wa_sessions`) and inbound media upload to the `wa-media` bucket. |
 | `UPLOAD_INBOUND_MEDIA` | Optional. `0` = always send inbound media to WABEK as `data:` URLs instead of uploading. |
 | `CRON_SECRET` | Optional. Sent as `x-cron-secret` to the hourly AI review job; set it to WABEK's `CRON_SECRET` (falls back to `SERVER_SECRET`). |
 | `CORS_ALLOWED_ORIGINS` | Optional, comma-separated. No browser origin is allowed by default (server-to-server API). |
-| `PORT` | Set automatically by Railway |
+| `PORT` | Set automatically by Railway and by `deploy/remote.sh` |
 
 ### Authentication
 
@@ -35,8 +57,7 @@ Every route except `/health` requires the `X-Secret: <SERVER_SECRET>` header
 (compared in constant time). The `?secret=` query parameter is no longer
 accepted — WABEK has always sent the header.
 
-`GET /health` without the header returns only `{ "ok": true }` (Railway
-health check). With the header it also lists sessions.
+`GET /health` without the header returns only `{ "ok": true }`. With the header it also lists sessions.
 
 ### Media URLs
 

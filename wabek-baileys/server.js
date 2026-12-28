@@ -13,14 +13,6 @@
  */
 
 const express = require('express')
-const {
-  default: makeWASocket,
-  DisconnectReason,
-  useMultiFileAuthState,
-  fetchLatestBaileysVersion,
-  downloadMediaMessage,
-} = require('@whiskeysockets/baileys')
-const { Boom } = require('@hapi/boom')
 const QRCode   = require('qrcode')
 const fs       = require('fs')
 const path     = require('path')
@@ -30,6 +22,14 @@ const dns      = require('dns').promises
 const net      = require('net')
 const { createInboundHandler, createNotifier, createSentMessages } = require('./messages')
 const { isPrivateIp } = require('./net-guard')
+
+// Baileys 7 is an ES module: loaded once, before the server starts to listen (end of this file).
+let makeWASocket, DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion, downloadMediaMessage
+async function loadBaileys() {
+  ({ default: makeWASocket, DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion, downloadMediaMessage } = await import('@whiskeysockets/baileys'))
+}
+// One failed background task of one number must not take every number offline.
+process.on('unhandledRejection', (e) => console.error('[server] unhandled rejection:', e?.stack || e))
 
 const PORT                = process.env.PORT              || 3001
 // Behind a reverse proxy on the same machine, set HOST=127.0.0.1 so the port isn't public.
@@ -304,6 +304,13 @@ async function sendMessage(instanceId, sock, jid, content) {
   return result
 }
 
+/** Why a send failed, without phone numbers: "not-acceptable (406)". */
+function failureDetail(e) {
+  const code = e?.output?.statusCode || e?.data
+  const text = String(e?.message || e || 'unknown').replace(/\d{6,}/g, '…').slice(0, 160)
+  return ['string', 'number'].includes(typeof code) && !text.includes(String(code)) ? `${text} (${code})` : text
+}
+
 // ─── JID helper ───────────────────────────────────────────
 function toJid(to) {
   if (!to) return null
@@ -409,7 +416,7 @@ async function dropSession(instanceId, { logout = true } = {}) {
   backupTimers.delete(instanceId)
   if (s?.sock) {
     if (logout) { try { await s.sock.logout() } catch {} }
-    try { s.sock.end() } catch {}
+    try { await s.sock.end() } catch {}
   }
   try { fs.rmSync(path.join(SESSIONS_DIR, instanceId), { recursive: true, force: true }) } catch {}
   if (SUPABASE_URL && SUPABASE_KEY) {
@@ -478,6 +485,7 @@ async function openSession(instanceId, replacing) {
     connectTimeoutMs: 60000,
     keepAliveIntervalMs: 25000,   // more frequent pings = faster reconnect detection
     retryRequestDelayMs: 2000,
+    syncFullHistory: false,
     getMessage: async (key) => sentMessages.get(instanceId, key.id) || readSentText(instanceId, key.id),
   })
 
@@ -521,7 +529,7 @@ async function openSession(instanceId, replacing) {
     }
 
     if (connection === 'close') {
-      const statusCode = (lastDisconnect?.error instanceof Boom) ? lastDisconnect.error.output?.statusCode : 0
+      const statusCode = lastDisconnect?.error?.output?.statusCode || 0
       const loggedOut  = statusCode === DisconnectReason.loggedOut
       session.connected = false
       session.closed = true
@@ -801,7 +809,8 @@ app.post('/instance/:id/send', auth, async (req, res) => {
     res.json({ success: true, messageId: result?.key?.id })
   } catch (e) {
     console.error(`[${id}] send error:`, e.message)
-    res.status(500).json({ error: 'Send failed' })
+    // `detail` ends up in WABEK's log, so the reason can be read there too.
+    res.status(500).json({ error: 'Send failed', detail: failureDetail(e) })
   }
 })
 
@@ -818,7 +827,7 @@ app.post('/instance/:id/send-media', auth, async (req, res) => {
     res.json({ success: true, messageId: result?.key?.id })
   } catch (e) {
     console.error(`[${id}] send-media error:`, e.message)
-    res.status(500).json({ error: 'Media send failed' })
+    res.status(500).json({ error: 'Media send failed', detail: failureDetail(e) })
   }
 })
 
@@ -880,13 +889,13 @@ function connectedSession(req, res) {
   return s
 }
 function mapParticipant(p) {
-  // `jid` is the phone JID when known; `id` may be a LID.
-  const phoneJid = p.jid && p.jid.endsWith('@s.whatsapp.net') ? p.jid : (p.id && p.id.endsWith('@s.whatsapp.net') ? p.id : null)
-  return { id: p.id || null, phoneJid, lid: p.lid || null, admin: p.admin || null }
+  // `id` is the phone's JID or a LID; the other one is in `phoneNumber` or `lid`.
+  const find = (end) => [p.phoneNumber, p.id, p.lid].find(j => String(j || '').endsWith(end)) || null
+  return { id: p.id || null, phoneJid: find('@s.whatsapp.net'), lid: find('@lid'), admin: p.admin || null }
 }
 function amAdmin(sock, meta) {
   const mine = new Set([bareUser(sock.user?.id), bareUser(sock.user?.lid)].filter(Boolean))
-  return (meta.participants || []).some(p => p.admin && [p.id, p.jid, p.lid].some(j => j && mine.has(bareUser(j))))
+  return (meta.participants || []).some(p => p.admin && [p.id, p.phoneNumber, p.lid].some(j => j && mine.has(bareUser(j))))
 }
 function mapGroup(sock, meta) {
   return {
@@ -949,7 +958,7 @@ app.get('/instances', auth, (req, res) => {
   })
 })
 
-app.listen(PORT, HOST, async () => {
+loadBaileys().then(() => app.listen(PORT, HOST, async () => {
   console.log(`WABEK Baileys Server v7 — ${HOST || '*'}:${PORT}`)
   console.log(`Sessions: disk=${SESSIONS_DIR} + Supabase backup=${SUPABASE_URL ? '✅' : '⚠️ not configured'}`)
   if (!WABEK_EVENTS_URL) console.warn('⚠️  WABEK_EVENTS_URL not set')
@@ -994,4 +1003,7 @@ app.listen(PORT, HOST, async () => {
   // Run once on startup after 30s delay, then every hour
   setTimeout(runAIReviews, 30 * 1000)
   setInterval(runAIReviews, 60 * 60 * 1000)
+})).catch((e) => {
+  console.error('🚨 Baileys could not be loaded:', e)
+  process.exit(1)
 })

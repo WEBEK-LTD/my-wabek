@@ -80,7 +80,7 @@ const privacyEn: LegalContent = {
       { p: 'We share personal data only with service providers that help us run WABEK, under contracts that limit their use of it, and only as needed:' },
       { ul: [
         '**Supabase** — database and authentication hosting.',
-        '**Netlify** — website and API hosting; **Railway** — the service that keeps WhatsApp Web numbers connected.',
+        '**Netlify** — website and API hosting; the service that keeps WhatsApp Web numbers connected runs on our own server.',
         '**Meta / WhatsApp** — delivering messages through the WhatsApp Business Platform (Cloud API) or WhatsApp linked devices.',
         '**Stripe** — website payments; **Apple** — App Store subscriptions.',
         '**Google, Meta (Facebook) and GitHub** — only if you choose to sign in with them.',

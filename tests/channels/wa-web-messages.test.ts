@@ -68,7 +68,7 @@ test('contact cards, polls, live locations and carts get a readable text', () =>
 })
 
 test('a message that could not be decrypted at first arrives once, with its text and the known number', async () => {
-  const stub = msg(undefined, { key: { id: 'late1', remoteJid: '123@lid', senderPn: `${PHONE}@s.whatsapp.net` }, rest: { messageStubType: 2, messageStubParameters: ['Bad MAC'] } })
+  const stub = msg(undefined, { key: { id: 'late1', remoteJid: '123@lid', remoteJidAlt: `${PHONE}@s.whatsapp.net` }, rest: { messageStubType: 2, messageStubParameters: ['Bad MAC'] } })
   const events = await received([stub, msg({ conversation: 'Do you have size 42?' }, { key: { id: 'late1', remoteJid: '123@lid' } })])
   assert.equal(events.length, 1)
   assert.equal(events[0].data.messageId, 'late1')
@@ -85,11 +85,13 @@ test('messages that waited while the server was away are delivered with their ti
 })
 
 test('sender: phone number behind a hidden id, hidden id alone, group, and what is nobody', () => {
-  assert.deepEqual(senderOf({ remoteJid: '123@lid', senderPn: `${PHONE}:4@s.whatsapp.net` }), { from: PHONE, lid: '123@lid' })
-  assert.deepEqual(senderOf({ remoteJid: `${PHONE}@s.whatsapp.net`, senderLid: '123:7@lid' }), { from: PHONE, lid: '123@lid' })
+  assert.deepEqual(senderOf({ remoteJid: '123@lid', remoteJidAlt: `${PHONE}:4@s.whatsapp.net` }), { from: PHONE, lid: '123@lid' })
+  assert.deepEqual(senderOf({ remoteJid: `${PHONE}@s.whatsapp.net`, remoteJidAlt: '123:7@lid' }), { from: PHONE, lid: '123@lid' })
   assert.deepEqual(senderOf({ remoteJid: `${PHONE}@s.whatsapp.net` }), { from: PHONE })
   assert.deepEqual(senderOf({ remoteJid: '123@lid' }), { from: '123@lid', lid: '123@lid' })
-  assert.deepEqual(senderOf({ remoteJid: '1203@g.us', participant: '123@lid', participantPn: `${PHONE}@s.whatsapp.net` }), { from: '1203@g.us', isGroup: true, participant: '123@lid', participantPn: `${PHONE}@s.whatsapp.net` })
+  assert.deepEqual(senderOf({ remoteJid: '1203@g.us', participant: '123@lid', participantAlt: `${PHONE}@s.whatsapp.net` }), { from: '1203@g.us', isGroup: true, participant: '123@lid', participantPn: `${PHONE}@s.whatsapp.net` })
+  // A group that shows numbers: the other id is the hidden one, not a number.
+  assert.deepEqual(senderOf({ remoteJid: '1203@g.us', participant: `${PHONE}@s.whatsapp.net`, participantAlt: '123@lid' }), { from: '1203@g.us', isGroup: true, participant: `${PHONE}@s.whatsapp.net`, participantPn: null })
   for (const jid of ['status@broadcast', '55@broadcast', '120@newsletter', '0@s.whatsapp.net', '']) assert.equal(senderOf({ remoteJid: jid }), null, jid)
 })
 
