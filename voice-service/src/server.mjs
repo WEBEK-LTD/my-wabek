@@ -104,8 +104,9 @@ const server = http.createServer(async (req, res) => {
 // ── Phone audio ─────────────────────────────────────────────────────────────
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 })
 server.on('upgrade', (req, socket, head) => {
-  const path = new URL(req.url || '/', 'http://x').pathname
-  if (path !== '/twilio' && path !== '/vonage') return socket.destroy()
+  // LiteSpeed passes the public path on as it is (/voice/twilio), Apache without the prefix.
+  const path = new URL(req.url || '/', 'http://x').pathname.replace(/^\/voice(?=\/)/, '')
+  if (path !== '/twilio' && path !== '/vonage') { log('unknown socket path', path.slice(0, 80)); return socket.destroy() }
   wss.handleUpgrade(req, socket, head, ws => (path === '/twilio' ? twilioSocket(ws) : vonageSocket(ws)))
 })
 
