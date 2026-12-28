@@ -8,7 +8,8 @@
 //   GET  /health
 //
 // Env: APP_URL (e.g. https://waabek.com), VOICE_SERVICE_SECRET (same value as the
-// app's), PORT, RENDER_CONCURRENCY (default 1), FONT_LATIN / FONT_ARABIC (optional).
+// app's), PORT, HOST (default: every interface), RENDER_CONCURRENCY (default 1),
+// FONT_LATIN / FONT_ARABIC / FONT_FALLBACK (optional).
 import http from 'node:http'
 import { existsSync } from 'node:fs'
 import { WebSocketServer } from 'ws'
@@ -19,6 +20,9 @@ import { twilioMedia, twilioMark, twilioClear } from './audio.mjs'
 import { renderOverlay, uploadResult, cleanup } from './render.mjs'
 
 const PORT = Number(process.env.PORT || 8080)
+const HOST = process.env.HOST || undefined
+/** A socket that does not name its call within this time is closed. */
+const START_MS = 15_000
 const APP_URL = String(process.env.APP_URL || '').replace(/\/+$/, '')
 const SECRET = String(process.env.VOICE_SERVICE_SECRET || '')
 const CONCURRENCY = Math.max(1, Number(process.env.RENDER_CONCURRENCY || 1))
@@ -107,6 +111,7 @@ server.on('upgrade', (req, socket, head) => {
 
 function twilioSocket(ws) {
   let streamSid = null
+  const waiting = setTimeout(() => ws.close(), START_MS)
   const session = new CallSession({
     app, kind: 'twilio', log: (...a) => log('[twilio]', ...a),
     adapter: {
@@ -123,12 +128,13 @@ function twilioSocket(ws) {
       streamSid = m.start?.streamSid || m.streamSid
       const callId = String(m.start?.customParameters?.call_id || '')
       if (!/^[0-9a-f-]{36}$/i.test(callId)) return ws.close()
+      clearTimeout(waiting)
       void session.start(callId)
     } else if (m.event === 'media' && m.media?.payload) session.onAudio(Buffer.from(m.media.payload, 'base64'))
     else if (m.event === 'mark') session.onMark(m.mark?.name)
     else if (m.event === 'stop') session.close()
   })
-  ws.on('close', () => session.close())
+  ws.on('close', () => { clearTimeout(waiting); session.close() })
   ws.on('error', () => session.close())
 }
 
@@ -136,6 +142,7 @@ function twilioSocket(ws) {
 // audio is binary 16-bit PCM; {"action":"clear"} stops buffered playback.
 function vonageSocket(ws) {
   let started = false
+  const waiting = setTimeout(() => ws.close(), START_MS)
   const session = new CallSession({
     app, kind: 'vonage', log: (...a) => log('[vonage]', ...a),
     adapter: {
@@ -153,10 +160,11 @@ function vonageSocket(ws) {
     const callId = String(m.call_id || m.headers?.call_id || '')
     if (!/^[0-9a-f-]{36}$/i.test(callId)) return ws.close()
     started = true
+    clearTimeout(waiting)
     void session.start(callId)
   })
-  ws.on('close', () => session.close())
+  ws.on('close', () => { clearTimeout(waiting); session.close() })
   ws.on('error', () => session.close())
 }
 
-server.listen(PORT, () => log(`voice-service listening on :${PORT}`))
+server.listen(PORT, HOST, () => log(`voice-service listening on ${HOST || ''}:${PORT}`))

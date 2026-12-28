@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { signBody, verifyBody, signedHeaders } from '../src/sign.mjs'
 import { frames, deepgramUrl, FORMATS, twilioMedia } from '../src/audio.mjs'
-import { overlayFilter, wrapText, fontSizes, targetBitrate, renderOverlay, fontFor, bidiText, arabicPunctuation, cleanup } from '../src/render.mjs'
+import { FONTS, overlayFilter, wrapText, fontSizes, targetBitrate, renderOverlay, fontFor, bidiText, arabicPunctuation, cleanup } from '../src/render.mjs'
 import { CallSession } from '../src/call.mjs'
 
 test('signature matches the app scheme and rejects tampering / stale timestamps', () => {
@@ -160,4 +160,4 @@ test('noise without words: the bot still asks "are you there?"', async () => {
   c.close()
 })
 
-function hasFfmpeg() { try { execFileSync('ffmpeg', ['-version']); return existsSync('/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf') } catch { return false } }
+function hasFfmpeg() { try { execFileSync('ffmpeg', ['-version']); return existsSync(FONTS.arabic) } catch { return false } }

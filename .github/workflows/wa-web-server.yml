@@ -1,4 +1,5 @@
-# WhatsApp Web (QR) server on WEBEK's own WHM/cPanel server instead of Railway.
+# WEBEK's own WHM/cPanel server: the WhatsApp Web (QR) server (wabek-baileys/) and
+# the voice & video service (voice-service/, under https://<domain>/voice).
 # GitHub → Actions → "WhatsApp Web server" → Run workflow.
 #
 # Secrets (Settings → Secrets and variables → Actions):
@@ -6,11 +7,13 @@
 #   WA_HOST_ADDR         the server, e.g. host.webek.org
 #   WA_HOST_SSH_PORT     optional, default 22
 #   WA_HOST_KNOWN_HOSTS  optional, the server's host key line (printed by the first run) — recommended
-#   WA_WEB_ENV           the server settings: Railway → wabek-baileys → Variables → Raw Editor → copy all
+#   WA_WEB_ENV           only to replace the QR server's settings (KEY=value lines); without it
+#                        the ones already on the server (/etc/wabek-baileys.env) are kept
 #
 # Actions: install (code + service + https://<domain>; restarts it only if already running)
 #          start · restart · stop · status · logs
-# Pushes to main that touch wabek-baileys/ run "install" automatically.
+#          share-secret (voice only): its secret, encrypted for the public key in seal_key
+# Pushes to main that touch wabek-baileys/ or voice-service/ run "install" for that one.
 name: WhatsApp Web server
 
 on:
@@ -19,15 +22,23 @@ on:
       action:
         description: Action
         type: choice
-        options: [install, start, restart, status, logs, stop]
+        options: [install, start, restart, status, logs, stop, share-secret]
         default: install
+      service:
+        description: Service
+        type: choice
+        options: [whatsapp, voice]
+        default: whatsapp
       domain:
         description: Server address (subdomain on the cPanel server)
         type: string
         default: wa.webek.org
+      seal_key:
+        description: "share-secret only: RSA public key (PEM, base64)"
+        type: string
   push:
     branches: [main]
-    paths: ['wabek-baileys/**']
+    paths: ['wabek-baileys/**', 'voice-service/**']
 
 permissions:
   contents: read
@@ -47,6 +58,9 @@ jobs:
       SSH_HOST: ${{ secrets.WA_HOST_ADDR }}
       SSH_PORT: ${{ secrets.WA_HOST_SSH_PORT }}
       KNOWN_HOSTS: ${{ secrets.WA_HOST_KNOWN_HOSTS }}
+      SERVICE: ${{ inputs.service }}
+      SEAL_KEY: ${{ inputs.seal_key }}
+      BEFORE: ${{ github.event.before }}
     steps:
       - uses: actions/checkout@v5
 
@@ -61,6 +75,16 @@ jobs:
             echo "::error::Add the WA_HOST_SSH_KEY and WA_HOST_ADDR secrets first."; exit 1
           fi
           case "$DOMAIN" in *[!a-z0-9.-]*|*..*|.*|*.) echo "::error::Invalid domain $DOMAIN"; exit 1 ;; esac
+          case "$SEAL_KEY" in *[!A-Za-z0-9+/=]*) echo "::error::Invalid seal_key"; exit 1 ;; esac
+          if [ "$ACTION" = share-secret ] && [ "$SERVICE" != voice ]; then echo "::error::share-secret is for the voice service."; exit 1; fi
+          if [ -z "$SERVICE" ]; then
+            # A push: whatever it changed.
+            git fetch -q --depth=1 origin "$BEFORE" || true
+            CHANGED=$(git diff --name-only "$BEFORE" HEAD 2>/dev/null || echo wabek-baileys/)
+            case "$CHANGED" in *wabek-baileys/*) SERVICE="whatsapp" ;; esac
+            case "$CHANGED" in *voice-service/*) SERVICE="$SERVICE voice" ;; esac
+          fi
+          echo "services=$SERVICE" >> "$GITHUB_OUTPUT"
 
       - name: SSH setup
         if: steps.check.outputs.skip != '1'
@@ -89,23 +113,29 @@ jobs:
           EOF
           ssh wabek-host 'echo "Connected to $(hostname) — $(. /etc/os-release && echo $PRETTY_NAME) — cPanel $(cat /usr/local/cpanel/version 2>/dev/null || echo ?)"'
 
-      - name: Upload
+      - name: ${{ env.ACTION }} ${{ steps.check.outputs.services }}
         if: steps.check.outputs.skip != '1'
         env:
+          SERVICES: ${{ steps.check.outputs.services }}
           WA_WEB_ENV: ${{ secrets.WA_WEB_ENV }}
         run: |
           set -euo pipefail
-          ssh wabek-host 'umask 077 && rm -rf /root/.wabek-deploy && mkdir -p /root/.wabek-deploy'
-          ssh wabek-host 'cat > /root/.wabek-deploy/remote.sh' < wabek-baileys/deploy/remote.sh
-          if [ "$ACTION" = install ]; then
-            tar -czf /tmp/code.tgz -C wabek-baileys --exclude=deploy --exclude=node_modules --exclude=sessions .
-            ssh wabek-host 'cat > /root/.wabek-deploy/code.tgz' < /tmp/code.tgz
-            if [ -n "$WA_WEB_ENV" ]; then printf '%s\n' "$WA_WEB_ENV" | ssh wabek-host 'cat > /root/.wabek-deploy/env'; fi
-          fi
-
-      - name: ${{ env.ACTION }}
-        if: steps.check.outputs.skip != '1'
-        run: ssh wabek-host "bash /root/.wabek-deploy/remote.sh '$ACTION' '$DOMAIN' < /dev/null"
+          for S in $SERVICES; do
+            case "$S" in whatsapp) DIR=wabek-baileys ;; voice) DIR=voice-service ;; *) echo "::error::Unknown service $S"; exit 1 ;; esac
+            echo "──── $S: $ACTION"
+            ssh wabek-host 'umask 077 && rm -rf /root/.wabek-deploy && mkdir -p /root/.wabek-deploy'
+            ssh wabek-host 'cat > /root/.wabek-deploy/remote.sh' < "$DIR/deploy/remote.sh"
+            if [ "$ACTION" = install ]; then
+              if [ "$S" = voice ]; then
+                # Its Arabic font is its own: the one for PDFs has no positions for hamza and vowel marks.
+                cp public/fonts/DejaVuSans-Bold.ttf public/fonts/pdf/NotoSans-Bold.ttf voice-service/fonts/
+              fi
+              tar -czf /tmp/code.tgz -C "$DIR" --exclude=./deploy --exclude=node_modules --exclude=sessions .
+              ssh wabek-host 'cat > /root/.wabek-deploy/code.tgz' < /tmp/code.tgz
+              if [ "$S" = whatsapp ] && [ -n "$WA_WEB_ENV" ]; then printf '%s\n' "$WA_WEB_ENV" | ssh wabek-host 'cat > /root/.wabek-deploy/env'; fi
+            fi
+            ssh wabek-host "SEAL_KEY='$SEAL_KEY' bash /root/.wabek-deploy/remote.sh '$ACTION' '$DOMAIN' < /dev/null"
+          done
 
       - name: Clean up
         if: always() && steps.check.outputs.skip != '1'

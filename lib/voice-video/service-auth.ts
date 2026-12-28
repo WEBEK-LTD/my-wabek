@@ -34,7 +34,7 @@ export function voiceServiceConfigFrom(rawUrl: string, rawSecret: string): { url
 }
 
 /**
- * The separate service (voice-service/, not deployed by this repo): platform
+ * The separate service (voice-service/, on our own server): platform
  * keys VOICE_SERVICE_URL / VOICE_SERVICE_SECRET (/admin/platform-keys, else env).
  * Loaded lazily so this module stays pure for tests.
  */
