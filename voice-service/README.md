@@ -1,9 +1,9 @@
 # WABEK voice & video service
 
 A small Node service that runs **next to** the Next.js app (which is on Netlify
-functions and can neither hold WebSockets nor run ffmpeg). It is **not deployed
-by this repository** — deploy it yourself (Railway notes below). Without it the
-app still works:
+functions and can neither hold WebSockets nor run ffmpeg). It runs on WEBEK's own
+WHM/cPanel server, next to the WhatsApp Web server, under
+`https://wa.webek.org/voice` (see "Our own server"). Without it the app still works:
 
 | Feature | Without this service | With it |
 |---|---|---|
@@ -44,8 +44,9 @@ Render jobs are kept in memory (6 h). After a restart the app's next poll gets
 | `APP_URL` | yes | e.g. `https://waabek.com` (render callbacks must be on this origin) |
 | `VOICE_SERVICE_SECRET` | yes | long random value (`openssl rand -hex 32`), **same value** in the app |
 | `PORT` | no | default 8080 (Railway sets it) |
+| `HOST` | no | address to listen on, default every interface (`127.0.0.1` behind a web server) |
 | `RENDER_CONCURRENCY` | no | ffmpeg jobs at once, default 1 (raise with CPU) |
-| `FONT_LATIN`, `FONT_ARABIC` | no | override the overlay fonts |
+| `FONT_LATIN`, `FONT_ARABIC`, `FONT_FALLBACK` | no | override the overlay fonts |
 
 In the **app**: `VOICE_SERVICE_URL=https://<service host>` and the same
 `VOICE_SERVICE_SECRET` — either in **Admin → Settings → Platform keys** (stored
@@ -57,7 +58,26 @@ are **the accounts' own**, saved in the dashboard; the service gets the
 Deepgram / ElevenLabs keys per call from the signed session response and never
 stores them.
 
-## Deploy on Railway (not done by CI)
+## Our own server
+
+GitHub → Actions → **WhatsApp Web server** → Run workflow → service `voice`
+(`deploy/remote.sh`; a merge to main that changes this folder runs `install` by itself).
+
+- `install` puts the code in `/opt/wabek-voice`, a fixed ffmpeg build in
+  `/opt/wabek-ffmpeg` and the settings in `/etc/wabek-voice.env` (made once, with a new
+  secret), starts the systemd service `wabek-voice` on 127.0.0.1:3102 and adds
+  `/voice/…` to the web server of `wa.webek.org`. The WhatsApp Web server must be
+  installed first (Node.js, address, certificate).
+- It ends with `src/selfcheck.mjs`: health, signatures, both live-audio sockets through
+  the public address, and a rendered video.
+- `share-secret` prints `VOICE_SERVICE_SECRET` encrypted for the public key given in
+  `seal_key`, to set the same value in the app without showing it.
+- In the app: `VOICE_SERVICE_URL=https://wa.webek.org/voice`.
+
+`fonts/NotoSansArabic-Bold.ttf` (SIL Open Font License) is the full font: the copy in
+`public/fonts/pdf` lacks the mark positions, so hamza and vowel signs would touch the letters.
+
+## Deploy on Railway (alternative, not done by CI)
 
 1. New service → "Deploy from GitHub repo" → this repository, **Root directory
    `voice-service`** (it has its own `Dockerfile` and `railway.json`).

@@ -6,14 +6,14 @@ import { mkdtemp, writeFile, readFile, rm, stat } from 'node:fs/promises'
 import { createWriteStream } from 'node:fs'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { tmpdir } from 'node:os'
+import { tmpdir, setPriority } from 'node:os'
 import { join } from 'node:path'
 
 export const FONTS = {
   // Ubuntu packages fonts-noto-core / fonts-dejavu-core (see the Dockerfile). Overridable with env.
   latin: process.env.FONT_LATIN || '/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf',
   arabic: process.env.FONT_ARABIC || '/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf',
-  fallback: '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+  fallback: process.env.FONT_FALLBACK || '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
 }
 
 const RTL_RE = /[֐-ࣿיִ-﷿ﹰ-﻿]/
@@ -96,6 +96,8 @@ export const fontFor = (text, exists = () => true) => {
 function run(cmd, args, timeoutMs) {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    // Calls on the same machine come first: their audio must not wait for a video.
+    try { if (p.pid) setPriority(p.pid, 10) } catch { /* not allowed here */ }
     let out = '', err = ''
     p.stdout.on('data', d => { out += d })
     p.stderr.on('data', d => { err = (err + d).slice(-4000) })
@@ -118,8 +120,12 @@ export function targetBitrate(durationSec) {
 }
 
 /** Downloads the source, renders the overlay, returns the output file path (caller removes `dir`). */
-export async function renderOverlay(job, { fetchImpl = fetch, fontExists } = {}) {
+export async function renderOverlay(job, options = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'vv-'))
+  try { return await renderIn(dir, job, options) } catch (e) { await cleanup(dir); throw e }
+}
+
+async function renderIn(dir, job, { fetchImpl = fetch, fontExists } = {}) {
   const src = join(dir, 'in.mp4'), out = join(dir, 'out.mp4')
   const r = await fetchImpl(job.sourceUrl, { signal: AbortSignal.timeout(120000) })
   if (!r.ok || !r.body) throw new Error(`source download ${r.status}`)
