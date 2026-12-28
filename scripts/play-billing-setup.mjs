@@ -99,6 +99,34 @@ const money = (usd, currency = 'USD') => { const cents = Math.round(usd * 100); 
 const sameMoney = (a, b) => !!a && !!b && a.currencyCode === b.currencyCode && String(a.units || '0') === String(b.units || '0') && Number(a.nanos || 0) === Number(b.nanos || 0)
 const fmt = m => (m ? `${m.currencyCode} ${m.units || 0}.${String(Math.round(Number(m.nanos || 0) / 1e7)).padStart(2, '0')}` : '—')
 
+// Google converts the US price (and adds local tax), then refuses the result where it
+// is above that country's own maximum: "yearly: Price for AE must be between AED 0.30
+// and AED 3,700.00, found AED 3,799.99". Such a price goes down to the maximum; the
+// US price, and anything that would become more than 15% cheaper, stays an error.
+const amount = m => Number(m?.units || 0) + Number(m?.nanos || 0) / 1e9
+function capPrice(basePlans, message) {
+  const m = /^\W*(\w+): Price for ([A-Z]{2}) must be between ([A-Z]{3}) [\d.,]+ and \3 ([\d.,]+)/.exec(message || '')
+  if (!m || m[2] === 'US') return null
+  const max = Number(m[4].replace(/,/g, ''))
+  const region = basePlans.find(b => b.basePlanId === m[1])?.regionalConfigs?.find(c => c.regionCode === m[2])
+  const was = region?.price
+  if (!was || was.currencyCode !== m[3] || !(max > 0) || amount(was) <= max || max < amount(was) * 0.85) return null
+  // Keep the .99 ending where the currency has decimals.
+  const cents = Number(was.nanos || 0) && Number.isInteger(max) ? max * 100 - 1 : Math.floor(max * 100 + 1e-6)
+  region.price = { currencyCode: m[3], units: String(Math.floor(cents / 100)), nanos: (cents % 100) * 10_000_000 }
+  return { item: `${m[1]}/${m[2]}`, note: `${fmt(was)} → ${fmt(region.price)} (the highest price Google allows there)` }
+}
+async function writeSubscription(sa, method, url, body) {
+  const sent = structuredClone(body)
+  const caps = []
+  for (;;) {
+    const r = await call(sa, SCOPE_PLAY, method, url, sent)
+    const cap = r.status === 400 && caps.length < 100 ? capPrice(sent.basePlans, r.message) : null
+    if (!cap) return { r, caps }
+    caps.push(cap)
+  }
+}
+
 // ── 1. Subscriptions ─────────────────────────────────────────────────────────
 async function subscriptions(sa) {
   console.log(`\n== Google Play subscriptions for ${PKG} ${DRY ? '(dry run: nothing is changed)' : ''}`)
@@ -143,11 +171,12 @@ async function subscriptions(sa) {
     if (!current) {
       if (DRY) { row('subscription', productId, 'would create', offers.map(o => `${o.cycle} ${fmt(money(o.usd))}`).join(', ')) }
       else {
-        const r = await call(sa, SCOPE_PLAY, 'POST', `${base}/subscriptions?productId=${productId}&${rv}`,
+        const { r, caps } = await writeSubscription(sa, 'POST', `${base}/subscriptions?productId=${productId}&${rv}`,
           { packageName: PKG, productId, listings, basePlans: desiredBase.map(strip) })
         if (!r.ok) throw explainPlay(r, `creating ${productId}`)
         current = r.json
         row('subscription', productId, 'created', offers.map(o => `${o.cycle} ${fmt(money(o.usd))}`).join(', '))
+        for (const c of caps) row('price', `${productId}/${c.item}`, 'capped', c.note)
       }
     } else {
       // Compare: listing title, base plans present, period, US price.
@@ -170,11 +199,12 @@ async function subscriptions(sa) {
       if (!diffs.length) row('subscription', productId, 'unchanged')
       else if (DRY) row('subscription', productId, 'would update', diffs.join('; '))
       else {
-        const r = await call(sa, SCOPE_PLAY, 'PATCH', `${base}/subscriptions/${productId}?updateMask=listings,basePlans&${rv}`,
+        const { r, caps } = await writeSubscription(sa, 'PATCH', `${base}/subscriptions/${productId}?updateMask=listings,basePlans&${rv}`,
           { packageName: PKG, productId, listings: current.listings?.length ? current.listings.map(l => (l.languageCode === 'en-US' ? { ...l, title: listings[0].title } : l)) : listings, basePlans: merged })
         if (!r.ok) throw explainPlay(r, `updating ${productId}`)
         current = r.json
         row('subscription', productId, 'updated', diffs.join('; ') + ' (existing subscribers keep their price until you migrate them in Play Console)')
+        for (const c of caps) row('price', `${productId}/${c.item}`, 'capped', c.note)
       }
     }
 

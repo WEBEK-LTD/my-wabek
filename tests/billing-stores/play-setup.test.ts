@@ -48,6 +48,24 @@ test('dry run changes nothing; apply creates everything; a second apply is all "
   assert.match(again.out, /projects\/wabek-play\/topics\/play-rtdn/)
 })
 
+test("a converted price above a country's maximum goes down to that maximum, nothing else changes", () => {
+  const state = join(mkdtempSync(join(tmpdir(), 'play-')), 'state.json')
+  const r = run({ DRY_RUN: 'false', MOCK_STATE: state, MOCK_EGP: '3799', MOCK_MAX_EGP: '3700' })
+  assert.equal(r.code, 0, r.out)
+  assert.equal(count(r.out, 'capped'), 5, r.out)
+  assert.match(r.out, /wabek_pro\/yearly\/EG — EGP 3799\.99 → EGP 3699\.99/)
+  const s = JSON.parse(readFileSync(state, 'utf8'))
+  const yearly = s.subs.wabek_pro.basePlans.find((b: { basePlanId: string }) => b.basePlanId === 'yearly').regionalConfigs as { regionCode: string; price: unknown }[]
+  assert.deepEqual(yearly.find(c => c.regionCode === 'EG')!.price, { currencyCode: 'EGP', units: '3699', nanos: 990000000 })
+  assert.deepEqual(yearly.find(c => c.regionCode === 'US')!.price, { currencyCode: 'USD', units: '985', nanos: 990000000 })
+})
+
+test('a maximum far below the converted price is an error, not a big discount', () => {
+  const r = run({ DRY_RUN: 'false', MOCK_EGP: '3799', MOCK_MAX_EGP: '1000' })
+  assert.equal(r.code, 1, r.out)
+  assert.match(r.out, /Price for EG must be between/)
+})
+
 test('no BILLING permission yet → fails with the "release 1.2.0 to internal testing first" message', () => {
   const r = run({ DRY_RUN: 'true', MOCK_NOBILLING: '1' })
   assert.equal(r.code, 1)
