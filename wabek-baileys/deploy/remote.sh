@@ -59,6 +59,9 @@ health() {
   fi
 }
 
+# A certificate browsers and WABEK accept (cPanel first puts up a self-signed one).
+trusted_cert() { curl -s -o /dev/null -m 10 "https://$DOMAIN/health"; }
+
 install_node() {
   if [ -x "$NODE_DIR/bin/node" ] && [ "$("$NODE_DIR/bin/node" -v)" = "$NODE_VERSION" ]; then return; fi
   log "Installing Node.js $NODE_VERSION"
@@ -166,13 +169,15 @@ install_proxy() {
   fi
   echo "cPanel account: $owner"
 
+  # Only the service's own addresses, never "/" with an exception for /.well-known: on our
+  # LiteSpeed host AutoSSL's check still got a 503 from the proxy, so no certificate came.
   local conf="<IfModule mod_proxy.c>
   ProxyPreserveHost On
   ProxyRequests Off
   ProxyTimeout 120
-  ProxyPass /.well-known !
-  ProxyPass / http://127.0.0.1:$PORT/ retry=0
-  ProxyPassReverse / http://127.0.0.1:$PORT/
+  ProxyPass /health http://127.0.0.1:$PORT/health retry=0
+  ProxyPass /instances http://127.0.0.1:$PORT/instances retry=0
+  ProxyPass /instance/ http://127.0.0.1:$PORT/instance/ retry=0
 </IfModule>"
   local base=/etc/apache2/conf.d/userdata kind
   for kind in std ssl; do
@@ -196,12 +201,12 @@ install_proxy() {
   if [ -z "$dns" ]; then warn "$DOMAIN has no DNS record yet. Add an A record: $DOMAIN → $ip"
   elif [ "$dns" != "$ip" ]; then warn "$DOMAIN points to $dns, this server is $ip."
   else echo "DNS ok: $DOMAIN → $ip"; fi
-  if ! echo | openssl s_client -connect 127.0.0.1:443 -servername "$DOMAIN" 2>/dev/null | openssl x509 -noout -subject -ext subjectAltName 2>/dev/null | grep -q "DNS:$DOMAIN"; then
-    echo "Requesting an AutoSSL certificate for $owner (takes a few minutes)…"
-    /usr/local/cpanel/bin/autossl_check --user="$owner" >/dev/null 2>&1 &
-  else
-    echo "SSL certificate ok."
-  fi
+  if trusted_cert; then echo "SSL certificate ok."; return; fi
+  echo "Requesting an AutoSSL certificate for $owner (can take a few minutes)…"
+  timeout 420 /usr/local/cpanel/bin/autossl_check --user="$owner" 2>&1 | grep -F "$DOMAIN" | tail -15 || true
+  for _ in $(seq 1 12); do trusted_cert && break; sleep 5; done
+  if trusted_cert; then echo "SSL certificate ok."
+  else warn "$DOMAIN has no trusted certificate yet: do not point WABEK to it. Check: /usr/local/cpanel/bin/autossl_check --user=$owner"; fi
 }
 
 case "$ACTION" in
