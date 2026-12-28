@@ -18,6 +18,10 @@ on:
         description: Dry run (only show what would change)
         type: boolean
         default: true
+      max_price_cut:
+        description: Where a country's maximum is below our price, lower it there by at most this %
+        type: string
+        default: '5'
 
 permissions:
   contents: read
@@ -39,4 +43,5 @@ jobs:
         env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           DRY_RUN: ${{ inputs.dry_run }}
+          MAX_PRICE_CUT: ${{ inputs.max_price_cut }}
         run: node --experimental-strip-types --no-warnings scripts/play-billing-setup.mjs

@@ -60,10 +60,21 @@ test("a converted price above a country's maximum goes down to that maximum, not
   assert.deepEqual(yearly.find(c => c.regionCode === 'US')!.price, { currencyCode: 'USD', units: '985', nanos: 990000000 })
 })
 
-test('a maximum far below the converted price is an error, not a big discount', () => {
-  const r = run({ DRY_RUN: 'false', MOCK_EGP: '3799', MOCK_MAX_EGP: '1000' })
+test('a much lower maximum: the new yearly plan is left out and reported, the rest is created; a second run may cut more', () => {
+  const state = join(mkdtempSync(join(tmpdir(), 'play-')), 'state.json')
+  const env = { DRY_RUN: 'false', MOCK_STATE: state, MOCK_EGP: '1099', MOCK_MAX_EGP: '940', MOCK_ONLY: 'yearly', MOCK_SYMBOL: '€' }
+  const r = run(env)
   assert.equal(r.code, 1, r.out)
-  assert.match(r.out, /Price for EG must be between/)
+  assert.equal(count(r.out, 'NOT CREATED'), 2, r.out)
+  const plans = () => Object.fromEntries(Object.entries(JSON.parse(readFileSync(state, 'utf8')).subs as Record<string, { basePlans: { basePlanId: string; state: string }[] }>).map(([k, v]) => [k, v.basePlans.map(b => `${b.basePlanId}:${b.state}`).sort().join()]))
+  assert.deepEqual(plans(), { wabek_starter: 'monthly:ACTIVE', wabek_pro: 'monthly:ACTIVE', wabek_business: 'monthly:ACTIVE' })
+  assert.equal(Object.keys(JSON.parse(readFileSync(state, 'utf8')).offers).length, 3)
+
+  const again = run({ ...env, MAX_PRICE_CUT: '20' })
+  assert.equal(again.code, 0, again.out)
+  assert.match(again.out, /wabek_pro\/yearly\/EG — EGP 1099\.99 → EGP 939\.99 \(-14\.5%/)
+  assert.deepEqual(plans(), { wabek_starter: 'monthly:ACTIVE,yearly:ACTIVE', wabek_pro: 'monthly:ACTIVE,yearly:ACTIVE', wabek_business: 'monthly:ACTIVE' })
+  assert.equal(Object.keys(JSON.parse(readFileSync(state, 'utf8')).offers).length, 5)
 })
 
 test('no BILLING permission yet → fails with the "release 1.2.0 to internal testing first" message', () => {

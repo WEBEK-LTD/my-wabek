@@ -21,9 +21,11 @@ globalThis.fetch = async (url, init = {}) => {
   // Google's per-country maximum, reported one price at a time.
   if (process.env.MOCK_MAX_EGP && (m === 'POST' || m === 'PATCH') && body?.basePlans && !p.includes('/basePlans/')) {
     const max = Number(process.env.MOCK_MAX_EGP)
+    const cur = process.env.MOCK_SYMBOL || 'EGP\u00a0'
     for (const b of body.basePlans) {
+      if (process.env.MOCK_ONLY && b.basePlanId !== process.env.MOCK_ONLY) continue
       const c = b.regionalConfigs.find(x => x.regionCode === 'EG').price
-      if (Number(c.units) + (c.nanos || 0) / 1e9 > max) return J(400, { error: { message: `${b.basePlanId}: Price for EG must be between EGP\u00a05.00 and EGP\u00a0${max.toLocaleString('en-US', { minimumFractionDigits: 2 })}, found EGP\u00a0${c.units}.99` } })
+      if (Number(c.units) + (c.nanos || 0) / 1e9 > max) return J(400, { error: { message: `${b.basePlanId}: Price for EG must be between ${cur}5.00 and ${cur}${max.toLocaleString('en-US', { minimumFractionDigits: 2 })}, found ${cur}${Number(c.units).toLocaleString('en-US')}.99` } })
     }
   }
   if ((mm = /\/subscriptions\/(wabek_[a-z]+)\/basePlans\/(\w+)\/offers\/([\w-]+):activate$/.exec(p))) { store.offers[mm.slice(1).join('/')].state = 'ACTIVE'; return J(200, {}) }

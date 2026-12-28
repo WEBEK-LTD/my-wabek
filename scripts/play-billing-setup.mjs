@@ -100,32 +100,45 @@ const sameMoney = (a, b) => !!a && !!b && a.currencyCode === b.currencyCode && S
 const fmt = m => (m ? `${m.currencyCode} ${m.units || 0}.${String(Math.round(Number(m.nanos || 0) / 1e7)).padStart(2, '0')}` : '—')
 
 // Google converts the US price (and adds local tax), then refuses the result where it
-// is above that country's own maximum: "yearly: Price for AE must be between AED 0.30
-// and AED 3,700.00, found AED 3,799.99". Such a price goes down to the maximum; the
-// US price, and anything that would become more than 15% cheaper, stays an error.
+// is above that country's own maximum, one price at a time: "yearly: Price for AE must
+// be between AED 0.30 and AED 3,700.00, found AED 3,799.99" (or "€0.05 and €940.00").
+// Such a price goes down to the maximum when that is at most MAX_PRICE_CUT % less;
+// otherwise a new base plan is left out and reported, and the rest goes on.
+const MAX_CUT = Math.min(50, Math.max(0, Number(process.env.MAX_PRICE_CUT ?? 5) || 0)) / 100
 const amount = m => Number(m?.units || 0) + Number(m?.nanos || 0) / 1e9
-function capPrice(basePlans, message) {
-  const m = /^\W*(\w+):\s+Price for ([A-Z]{2}) must be between ([A-Z]{3})\s*[\d.,]+\s+and\s+\3\s*([\d.,]*\d)/.exec(message || '')
-  if (!m || m[2] === 'US') return null
-  const max = Number(m[4].replace(/,/g, ''))
+function overMaximum(basePlans, message) {
+  const m = /^\W*(\w+):\s+Price for ([A-Z]{2}) must be between \D*[\d.,]+\s+and\s+\D*?([\d.,]*\d), found \D*?([\d.,]*\d)/.exec(message || '')
+  if (!m) return null
+  const number = v => Number(v.replace(/,/g, ''))
+  const [max, found] = [number(m[3]), number(m[4])]
   const region = basePlans.find(b => b.basePlanId === m[1])?.regionalConfigs?.find(c => c.regionCode === m[2])
-  const was = region?.price
-  if (!was || was.currencyCode !== m[3] || !(max > 0) || amount(was) <= max || max < amount(was) * 0.85) return null
-  // Keep the .99 ending where the currency has decimals.
-  const cents = Number(was.nanos || 0) && Number.isInteger(max) ? max * 100 - 1 : Math.floor(max * 100 + 1e-6)
-  region.price = { currencyCode: m[3], units: String(Math.floor(cents / 100)), nanos: (cents % 100) * 10_000_000 }
-  return { item: `${m[1]}/${m[2]}`, note: `${fmt(was)} → ${fmt(region.price)} (the highest price Google allows there)` }
+  // "found" must be the price that was sent: then the numbers were read correctly.
+  if (!region || !(max > 0) || max >= found || Math.abs(amount(region.price) - found) > 0.01) return null
+  return { plan: m[1], country: m[2], region, max, found }
 }
-async function writeSubscription(sa, method, url, body) {
+async function writeSubscription(sa, method, url, body, canSkip = () => false) {
   const sent = structuredClone(body)
-  const caps = []
-  for (;;) {
+  const notes = [] // [item, result, note]
+  for (let i = 0; ; i++) {
     const r = await call(sa, SCOPE_PLAY, method, url, sent)
-    const cap = r.status === 400 && caps.length < 100 ? capPrice(sent.basePlans, r.message) : null
-    if (!cap) return { r, caps }
-    caps.push(cap)
+    const over = r.status === 400 && i < 300 ? overMaximum(sent.basePlans, r.message) : null
+    if (!over) return { r, notes }
+    const { plan, country, region, max, found } = over
+    const was = region.price
+    if (country !== 'US' && 1 - max / found <= MAX_CUT) {
+      // Keep the .99 ending where the currency has decimals.
+      const cents = Number(was.nanos || 0) && Number.isInteger(max) ? max * 100 - 1 : Math.floor(max * 100 + 1e-6)
+      region.price = { currencyCode: was.currencyCode, units: String(Math.floor(cents / 100)), nanos: (cents % 100) * 10_000_000 }
+      notes.push([`${plan}/${country}`, 'capped', `${fmt(was)} → ${fmt(region.price)} (-${((1 - max / found) * 100).toFixed(1)}%, the highest price Google allows there)`])
+    } else if (canSkip(plan) && sent.basePlans.length > 1) {
+      console.log(`  converted ${plan} prices: ${sent.basePlans.find(b => b.basePlanId === plan).regionalConfigs.map(c => `${c.regionCode} ${fmt(c.price)}`).join(', ')}`)
+      sent.basePlans = sent.basePlans.filter(b => b.basePlanId !== plan)
+      notes.push([plan, 'NOT CREATED', `${country}: Google allows at most ${was.currencyCode} ${max}, the converted price is ${found} (-${((1 - max / found) * 100).toFixed(1)}%). Allow a bigger cut (max_price_cut) or lower the price`])
+      skipped = true
+    } else return { r, notes }
   }
 }
+let skipped = false
 
 // ── 1. Subscriptions ─────────────────────────────────────────────────────────
 async function subscriptions(sa) {
@@ -172,17 +185,18 @@ async function subscriptions(sa) {
     if (!current) {
       if (DRY) { row('subscription', productId, 'would create', offers.map(o => `${o.cycle} ${fmt(money(o.usd))}`).join(', ')) }
       else {
-        const { r, caps } = await writeSubscription(sa, 'POST', `${base}/subscriptions?productId=${productId}&${rv}`,
-          { packageName: PKG, productId, listings, basePlans: desiredBase.map(strip) })
+        const { r, notes } = await writeSubscription(sa, 'POST', `${base}/subscriptions?productId=${productId}&${rv}`,
+          { packageName: PKG, productId, listings, basePlans: desiredBase.map(strip) }, () => true)
         if (!r.ok) throw explainPlay(r, `creating ${productId}`)
         current = r.json
         row('subscription', productId, 'created', offers.map(o => `${o.cycle} ${fmt(money(o.usd))}`).join(', '))
-        for (const c of caps) row('price', `${productId}/${c.item}`, 'capped', c.note)
+        for (const [item, result, note] of notes) row('price', `${productId}/${item}`, result, note)
       }
     } else {
       // Compare: listing title, base plans present, period, US price.
       const diffs = []
       if (!(current.listings || []).some(l => l.title === listings[0].title)) diffs.push('title')
+      const before = current
       const merged = [...(current.basePlans || [])]
       for (const want of desiredBase) {
         const have = merged.find(b => b.basePlanId === want.basePlanId)
@@ -200,12 +214,12 @@ async function subscriptions(sa) {
       if (!diffs.length) row('subscription', productId, 'unchanged')
       else if (DRY) row('subscription', productId, 'would update', diffs.join('; '))
       else {
-        const { r, caps } = await writeSubscription(sa, 'PATCH', `${base}/subscriptions/${productId}?updateMask=listings,basePlans&${rv}`,
-          { packageName: PKG, productId, listings: current.listings?.length ? current.listings.map(l => (l.languageCode === 'en-US' ? { ...l, title: listings[0].title } : l)) : listings, basePlans: merged })
+        const { r, notes } = await writeSubscription(sa, 'PATCH', `${base}/subscriptions/${productId}?updateMask=listings,basePlans&${rv}`,
+          { packageName: PKG, productId, listings: current.listings?.length ? current.listings.map(l => (l.languageCode === 'en-US' ? { ...l, title: listings[0].title } : l)) : listings, basePlans: merged }, bp => !(before.basePlans || []).some(b => b.basePlanId === bp))
         if (!r.ok) throw explainPlay(r, `updating ${productId}`)
         current = r.json
         row('subscription', productId, 'updated', diffs.join('; ') + ' (existing subscribers keep their price until you migrate them in Play Console)')
-        for (const c of caps) row('price', `${productId}/${c.item}`, 'capped', c.note)
+        for (const [item, result, note] of notes) row('price', `${productId}/${item}`, result, note)
       }
     }
 
@@ -213,7 +227,7 @@ async function subscriptions(sa) {
     for (const want of desiredBase) {
       const bp = want.basePlanId
       const have = (current?.basePlans || []).find(b => b.basePlanId === bp)
-      if (!have) { if (DRY) row('base plan', `${productId}/${bp}`, 'would activate'); }
+      if (!have) { if (DRY) row('base plan', `${productId}/${bp}`, 'would activate'); else continue }
       else if (have.state === 'ACTIVE') row('base plan', `${productId}/${bp}`, 'unchanged', 'active')
       else if (DRY) row('base plan', `${productId}/${bp}`, 'would activate', String(have.state || 'DRAFT'))
       else {
@@ -382,4 +396,4 @@ if (sa) {
 const text = summary(sa)
 console.log('\n' + text)
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text + '\n')
-process.exit(failed ? 1 : 0)
+process.exit(failed || skipped ? 1 : 0)
