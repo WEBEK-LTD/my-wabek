@@ -15,19 +15,9 @@ globalThis.fetch = async (url, init = {}) => {
   if (p.endsWith('/pricing:convertRegionPrices')) {
     const usd = body.price
     if (process.env.MOCK_NOBILLING) return J(400, { error: { message: 'This app does not have the BILLING permission. Please upload an APK with it.' } })
-    return J(200, { regionVersion: { version: '2022/02' }, convertedRegionPrices: { US: { regionCode: 'US', price: { ...usd, units: String(Number(usd.units) + 1) } }, EG: { regionCode: 'EG', price: { currencyCode: 'EGP', units: process.env.MOCK_EGP || '999', nanos: 990000000 } } }, convertedOtherRegionsPrice: { usdPrice: usd, eurPrice: { currencyCode: 'EUR', units: '30' } } })
+    return J(200, { regionVersion: { version: '2022/02' }, convertedRegionPrices: { US: { regionCode: 'US', price: { ...usd, units: String(Number(usd.units) + 1) } }, EG: { regionCode: 'EG', price: { currencyCode: 'EGP', units: '999' } } }, convertedOtherRegionsPrice: { usdPrice: usd, eurPrice: { currencyCode: 'EUR', units: '30' } } })
   }
   let mm
-  // Google's per-country maximum, reported one price at a time.
-  if (process.env.MOCK_MAX_EGP && (m === 'POST' || m === 'PATCH') && body?.basePlans && !p.includes('/basePlans/')) {
-    const max = Number(process.env.MOCK_MAX_EGP)
-    const cur = process.env.MOCK_SYMBOL || 'EGP\u00a0'
-    for (const b of body.basePlans) {
-      if (process.env.MOCK_ONLY && b.basePlanId !== process.env.MOCK_ONLY) continue
-      const c = b.regionalConfigs.find(x => x.regionCode === 'EG').price
-      if (Number(c.units) + (c.nanos || 0) / 1e9 > max) return J(400, { error: { message: `${b.basePlanId}: Price for EG must be between ${cur}5.00 and ${cur}${max.toLocaleString('en-US', { minimumFractionDigits: 2 })}, found ${cur}${Number(c.units).toLocaleString('en-US')}.99` } })
-    }
-  }
   if ((mm = /\/subscriptions\/(wabek_[a-z]+)\/basePlans\/(\w+)\/offers\/([\w-]+):activate$/.exec(p))) { store.offers[mm.slice(1).join('/')].state = 'ACTIVE'; return J(200, {}) }
   if ((mm = /\/subscriptions\/(wabek_[a-z]+)\/basePlans\/(\w+)\/offers\/([\w-]+)$/.exec(p))) { const o = store.offers[mm.slice(1).join('/')]; return o ? J(200, o) : J(404, {}) }
   if ((mm = /\/subscriptions\/(wabek_[a-z]+)\/basePlans\/(\w+)\/offers$/.exec(p)) && m === 'POST') { store.offers[`${mm[1]}/${mm[2]}/${u.searchParams.get('offerId')}`] = { ...body, state: 'INACTIVE' }; return J(200, body) }

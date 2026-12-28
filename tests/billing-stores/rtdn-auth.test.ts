@@ -83,5 +83,6 @@ test('store prices come from one table (website list price + 30%)', () => {
   assert.deepEqual(storePrices().map(p => `${p.plan}.${p.cycle}=${p.usd.toFixed(2)}`), [
     'starter.monthly=37.99', 'starter.yearly=358.99', 'pro.monthly=102.99', 'pro.yearly=985.99', 'business.monthly=258.99',
   ])
+  assert.deepEqual(storePrices('android').map(p => `${p.plan}.${p.cycle}`), ['starter.monthly', 'starter.yearly', 'pro.monthly', 'business.monthly'])
   assert.equal(WEB_LIST_PRICES_USD.business.yearly, 1908)
 })

@@ -35,7 +35,7 @@ test('Google Play products: one subscription per plan with monthly / yearly base
   assert.deepEqual(googleProductIds(), ['wabek_starter', 'wabek_pro', 'wabek_business'])
   assert.deepEqual(googleProducts(), [
     { productId: 'wabek_starter', plan: 'starter', basePlans: ['monthly', 'yearly'] },
-    { productId: 'wabek_pro', plan: 'pro', basePlans: ['monthly', 'yearly'] },
+    { productId: 'wabek_pro', plan: 'pro', basePlans: ['monthly'] },
     { productId: 'wabek_business', plan: 'business', basePlans: ['monthly'] },
   ])
   // Play product ids: lowercase letters, digits, underscores, dots; must start with a letter/digit.
@@ -43,7 +43,9 @@ test('Google Play products: one subscription per plan with monthly / yearly base
 })
 
 test('Google product parsing needs a known base plan', () => {
-  assert.deepEqual(parseGoogleProduct('wabek_pro', 'yearly'), { plan: 'pro', cycle: 'yearly' })
+  assert.deepEqual(parseGoogleProduct('wabek_starter', 'yearly'), { plan: 'starter', cycle: 'yearly' })
+  assert.deepEqual(parseGoogleProduct('wabek_pro', 'monthly'), { plan: 'pro', cycle: 'monthly' })
+  assert.equal(parseGoogleProduct('wabek_pro', 'yearly'), null)
   assert.deepEqual(parseGoogleProduct('wabek_starter', 'monthly'), { plan: 'starter', cycle: 'monthly' })
   assert.equal(parseGoogleProduct('wabek_business', 'yearly'), null, 'Business yearly is not sold in the stores')
   assert.equal(parseGoogleProduct('wabek_pro', null), null)

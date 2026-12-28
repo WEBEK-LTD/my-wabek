@@ -10,7 +10,7 @@ export const NUMBER_SETTINGS = {
 } as const satisfies Record<string, NumberLimit>
 export type NumberSetting = keyof typeof NUMBER_SETTINGS
 
-const BOOLEAN_SETTINGS = ['maintenance_mode', 'allow_registration', 'require_strong_password', 'web_checkout_enabled', 'impersonation_notify_user']
+const BOOLEAN_SETTINGS = ['maintenance_mode', 'allow_registration', 'require_strong_password', 'web_checkout_enabled', 'android_billing_live', 'impersonation_notify_user']
 /** A Meta template name; empty = the built-in one. */
 const TEMPLATE_NAME = /^[a-z0-9_]{0,512}$/
 

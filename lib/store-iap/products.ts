@@ -14,6 +14,9 @@
 // Business yearly is not sold in either store: +30% of the website's yearly
 // Business price (1,908 → 2,480) is above both stores' standard maximum
 // subscription price (US$999.99 for Apple, US$999.99 for Google Play).
+// Pro yearly is not sold on Google Play either: Google adds each country's tax and
+// then applies that country's own maximum (€940 in the euro area, our price there
+// would be €1,099.99 or more).
 
 export const STORE_PLANS = ['starter', 'pro', 'business'] as const
 export type StorePlan = (typeof STORE_PLANS)[number]
@@ -31,6 +34,9 @@ export const STORE_OFFERS: readonly { plan: StorePlan; cycle: StoreCycle }[] = [
   { plan: 'pro', cycle: 'monthly' }, { plan: 'pro', cycle: 'yearly' },
   { plan: 'business', cycle: 'monthly' },
 ]
+
+/** What Google Play sells: the store offers without Pro yearly (see the top of this file). */
+export const GOOGLE_OFFERS = STORE_OFFERS.filter(o => !(o.plan === 'pro' && o.cycle === 'yearly'))
 
 /** Store price in USD for a website price: +30%, rounded up to the next .99. */
 export function storePriceUsd(webPrice: number): number {
@@ -51,9 +57,9 @@ export const WEB_LIST_PRICES_USD: Record<StorePlan, Record<StoreCycle, number>> 
   business: { monthly: 199, yearly: 1908 },
 }
 
-/** The store price (USD) of every plan + cycle sold in the stores. */
-export function storePrices(): { plan: StorePlan; cycle: StoreCycle; usd: number }[] {
-  return STORE_OFFERS.map(o => ({ ...o, usd: storePriceUsd(WEB_LIST_PRICES_USD[o.plan][o.cycle]) }))
+/** The store price (USD) of every plan + cycle sold in the App Store, or in Google Play. */
+export function storePrices(platform: StorePlatform = 'ios'): { plan: StorePlan; cycle: StoreCycle; usd: number }[] {
+  return (platform === 'android' ? GOOGLE_OFFERS : STORE_OFFERS).map(o => ({ ...o, usd: storePriceUsd(WEB_LIST_PRICES_USD[o.plan][o.cycle]) }))
 }
 
 /** Product titles shown by the stores. */
@@ -83,7 +89,7 @@ export function googleProducts(): { productId: string; plan: StorePlan; basePlan
   return STORE_PLANS.map(plan => ({
     productId: googleProductId(plan),
     plan,
-    basePlans: STORE_OFFERS.filter(o => o.plan === plan).map(o => o.cycle),
+    basePlans: GOOGLE_OFFERS.filter(o => o.plan === plan).map(o => o.cycle),
   }))
 }
 export function googleProductIds(): string[] {
@@ -98,7 +104,7 @@ export function parseGoogleProduct(productId: string, basePlanId: string | null 
   if (!m || !isPlan(m[1])) return null
   const plan = m[1]
   if (!isCycle(basePlanId)) return null
-  return STORE_OFFERS.some(o => o.plan === plan && o.cycle === basePlanId) ? { plan, cycle: basePlanId } : null
+  return GOOGLE_OFFERS.some(o => o.plan === plan && o.cycle === basePlanId) ? { plan, cycle: basePlanId } : null
 }
 
 /** Google Play's subscription center, optionally for one product. */

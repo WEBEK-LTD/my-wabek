@@ -11,6 +11,7 @@
 import { getSetting } from '../settings'
 
 export const WEB_CHECKOUT_SETTING = 'web_checkout_enabled'
+export const ANDROID_BILLING_SETTING = 'android_billing_live'
 export const SUPPORT_WHATSAPP_SETTING = 'support_whatsapp_number'
 
 /** Truthy only for an explicit true / "true" / 1 (a missing row = OFF). */
@@ -21,6 +22,15 @@ export function settingEnabled(v: unknown): boolean {
 /** Read with lib/settings.ts' 60-second cache. */
 export async function isWebCheckoutEnabled(): Promise<boolean> {
   return settingEnabled(await getSetting(WEB_CHECKOUT_SETTING, false))
+}
+
+/**
+ * Whether customers are told they can subscribe in the Android app. The Google Play
+ * key alone is not enough: it is set for testing, before the app version with
+ * billing is public (Admin → Settings → Billing, default OFF).
+ */
+export async function isAndroidBillingLive(): Promise<boolean> {
+  return settingEnabled(await getSetting(ANDROID_BILLING_SETTING, false))
 }
 
 /** Digits of the platform support WhatsApp number ('' when not set or not plausible). */

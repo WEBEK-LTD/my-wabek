@@ -20,6 +20,7 @@ export function PaymentsSection({ settings, set }: Bound) {
         <CardHeader icon={ShoppingCartIcon} title={t('billingTitle')} subtitle={t('billingSubtitle')} />
         <ToggleRow settings={settings} set={set} k="web_checkout_enabled" label={t('webCheckout')} desc={t('webCheckoutDesc')} />
         {!on(settings.web_checkout_enabled) && <Notice tone="info">{t('webCheckoutOff')}</Notice>}
+        <ToggleRow settings={settings} set={set} k="android_billing_live" label={t('androidBilling')} desc={t('androidBillingDesc')} />
         <TextRow settings={settings} set={set} k="support_whatsapp_number" label={t('supportWhatsApp')} desc={t('supportWhatsAppDesc')} placeholder="+201001234567" ltr />
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line-soft bg-surface-2 p-4">
           <div className="min-w-0 flex-1">
