@@ -15,7 +15,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (p.endsWith('/pricing:convertRegionPrices')) {
     const usd = body.price
     if (process.env.MOCK_NOBILLING) return J(400, { error: { message: 'This app does not have the BILLING permission. Please upload an APK with it.' } })
-    return J(200, { regionVersion: { version: '2022/02' }, convertedRegionPrices: { US: { regionCode: 'US', price: usd }, EG: { regionCode: 'EG', price: { currencyCode: 'EGP', units: '999' } } }, convertedOtherRegionsPrice: { usdPrice: usd, eurPrice: { currencyCode: 'EUR', units: '30' } } })
+    return J(200, { regionVersion: { version: '2022/02' }, convertedRegionPrices: { US: { regionCode: 'US', price: { ...usd, units: String(Number(usd.units) + 1) } }, EG: { regionCode: 'EG', price: { currencyCode: 'EGP', units: '999' } } }, convertedOtherRegionsPrice: { usdPrice: usd, eurPrice: { currencyCode: 'EUR', units: '30' } } })
   }
   let mm
   if ((mm = /\/subscriptions\/(wabek_[a-z]+)\/basePlans\/(\w+)\/offers\/([\w-]+):activate$/.exec(p))) { store.offers[mm.slice(1).join('/')].state = 'ACTIVE'; return J(200, {}) }

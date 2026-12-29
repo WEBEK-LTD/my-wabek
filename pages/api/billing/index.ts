@@ -9,7 +9,7 @@ import {
 } from '@/lib/stripe'
 import { isOwnKeysSubscriptionId } from '@/lib/reseller-stripe'
 import { googlePlayConfigured } from '@/lib/store-iap/google-play-api'
-import { checkoutGate, isWebCheckoutEnabled, requestLang, supportWhatsAppNumbers } from '@/lib/billing/web-checkout'
+import { checkoutGate, isAndroidBillingLive, isWebCheckoutEnabled, requestLang, supportWhatsAppNumbers } from '@/lib/billing/web-checkout'
 import { APP_STORE_URL, PLAY_STORE_URL } from '@/lib/app-stores'
 
 /**
@@ -142,7 +142,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // A reseller's customer sees the name their provider gave the plan.
     const sold = shown?.plans && rb?.plans.find(p => p.custom_name && p.base_plan_id === (shown!.plans.id || shown!.plan_id))
     if (shown && sold) shown = { ...shown, plans: { ...shown.plans, name: sold.custom_name } }
-    const [supportNumbers, androidBilling] = await Promise.all([supportWhatsAppNumbers(), googlePlayConfigured()])
+    const [supportNumbers, androidBilling] = await Promise.all([supportWhatsAppNumbers(), isAndroidBillingLive().then(live => live && googlePlayConfigured())])
     return res.status(200).json({
       plans: plans.map(resolvePlanLimits),
       subscription: shown?.plans ? { ...shown, plans: resolvePlanLimits(shown.plans) } : shown,
@@ -153,7 +153,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       upgrade_channels: {
         support_whatsapp: supportNumbers[0] || null,
         support_whatsapp_numbers: supportNumbers,
-        // Plans can be bought in the Android app only once Google Play billing is set up.
+        // Plans can be bought in the Android app only once Google Play billing is set up and that app version is public.
         android_billing: androidBilling,
         app_store_url: APP_STORE_URL,
         play_store_url: PLAY_STORE_URL,

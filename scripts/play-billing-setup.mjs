@@ -5,7 +5,7 @@
 //
 // 1. Subscriptions (Android Publisher v3 monetization API), idempotent:
 //    wabek_starter / wabek_pro / wabek_business, base plans monthly / yearly
-//    (auto-renewing; Business monthly only), free-trial offer trial-3d for new
+//    (auto-renewing; Pro and Business monthly only), free-trial offer trial-3d for new
 //    customers. USD prices come from lib/store-iap/products.ts (the one source of
 //    truth shared with the server and the app); every other region is filled with
 //    Google's own conversion (monetization.convertRegionPrices). Base plans and
@@ -105,7 +105,7 @@ async function subscriptions(sa) {
   const base = `${API}/${encodeURIComponent(PKG)}`
   const conv = {}
   let regionsVersion = null
-  for (const p of storePrices()) {
+  for (const p of storePrices('android')) {
     if (conv[p.usd]) continue
     const r = await call(sa, SCOPE_PLAY, 'POST', `${base}/pricing:convertRegionPrices`, { price: money(p.usd) })
     if (!r.ok) throw explainPlay(r, 'the price conversion')
@@ -116,7 +116,7 @@ async function subscriptions(sa) {
 
   for (const plan of STORE_PLANS) {
     const productId = googleProductId(plan)
-    const offers = storePrices().filter(o => o.plan === plan)
+    const offers = storePrices('android').filter(o => o.plan === plan)
     const desiredBase = offers.map(o => {
       const c = conv[o.usd]
       return {
@@ -127,7 +127,8 @@ async function subscriptions(sa) {
           prorationMode: 'SUBSCRIPTION_PRORATION_MODE_CHARGE_ON_NEXT_BILLING_DATE',
           legacyCompatible: o.cycle === 'monthly',
         },
-        regionalConfigs: c.regions.map(rp => ({ regionCode: rp.regionCode, newSubscriberAvailability: true, price: rp.price })),
+        // Google's conversion also rounds the US price (358.99 → 359.99): the US pays exactly ours.
+        regionalConfigs: c.regions.map(rp => ({ regionCode: rp.regionCode, newSubscriberAvailability: true, price: rp.regionCode === 'US' ? money(o.usd) : rp.price })),
         otherRegionsConfig: { usdPrice: c.other.usdPrice || money(o.usd), eurPrice: c.other.eurPrice, newSubscriberAvailability: true },
         _usd: money(o.usd),
       }
@@ -338,7 +339,7 @@ let failed = false
 try {
   sa = serviceAccount()
   console.log(`Service account: ${sa.email} · project: ${sa.project || '—'} · package: ${PKG} · ${DRY ? 'DRY RUN' : 'APPLY'}`)
-  console.log('Prices (USD, from lib/store-iap/products.ts): ' + storePrices().map(p => `${p.plan}.${p.cycle} ${p.usd.toFixed(2)}`).join(', '))
+  console.log('Prices (USD, from lib/store-iap/products.ts): ' + storePrices('android').map(p => `${p.plan}.${p.cycle} ${p.usd.toFixed(2)}`).join(', '))
   await subscriptions(sa)
 } catch (e) {
   failed = true

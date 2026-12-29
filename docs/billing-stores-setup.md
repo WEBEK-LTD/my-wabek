@@ -15,10 +15,12 @@ Legacy Stripe subscribers keep renewing and can still open the Stripe portal / c
 | Plan | Website monthly | Website yearly | Store monthly | Store yearly |
 |---|---|---|---|---|
 | Starter | $29 | $276 | **$37.99** | **$358.99** |
-| Pro | $79 | $758 | **$102.99** | **$985.99** |
+| Pro | $79 | $758 | **$102.99** | **$985.99** (App Store only) |
 | Business | $199 | $1,908 | **$258.99** | not sold |
 
 Business yearly is not sold in either store: +30% would be about $2,480, above the standard maximum subscription price of **US$999.99** in Google Play (and the App Store).
+
+Pro yearly is not sold in Google Play: Google adds each country's tax and then applies that country's maximum (€940 in the euro area, where our price would be €1,099.99 or more).
 
 ---
 
@@ -60,7 +62,7 @@ GitHub → **Actions** → **Google Play billing — setup** → **Run workflow*
 
 - First with **dry_run on** (default): it only reads and prints what it would do.
 - Then with **dry_run off**. It:
-  - creates or updates, then activates, `wabek_starter`, `wabek_pro`, `wabek_business`, each with auto-renewing base plans `monthly` (P1M) and `yearly` (P1Y) — Business monthly only — and the offer `trial-3d` (3-day free trial, new customers: never had a subscription of this app);
+  - creates or updates, then activates, `wabek_starter`, `wabek_pro`, `wabek_business`, each with auto-renewing base plans `monthly` (P1M) and `yearly` (P1Y) — Pro and Business monthly only — and the offer `trial-3d` (3-day free trial, new customers: never had a subscription of this app);
   - fills **every region**: the USD price from `lib/store-iap/products.ts`, converted by Google (`monetization.convertRegionPrices`);
   - sets up real-time developer notifications in the key's Google Cloud project (`project_id`): enables the Pub/Sub API, creates topic **`play-rtdn`**, grants **Pub/Sub Publisher** to `google-play-developer-notifications@system.gserviceaccount.com`, creates push subscription **`play-rtdn-push`** → `https://waabek.com/api/billing/google-notifications` with **OIDC authentication** as the service account itself (audience = the endpoint URL).
 - It ends with a table (**created / updated / unchanged / activated**) in the run's summary. Running it again is safe: everything shows **unchanged**.
@@ -89,6 +91,8 @@ If nothing arrives: Pub/Sub → Subscriptions → `play-rtdn-push` → check the
 ### 7. Promote to production
 
 Play Console → Internal testing → **Promote release** → Production (and submit iOS 1.2.0 to App Review as usual).
+
+When it is public: **Admin → Settings → Billing & payments** → turn on **Show Google Play subscriptions to customers**. Until then the website's billing page offers in-app plans on iPhone only.
 
 ---
 
