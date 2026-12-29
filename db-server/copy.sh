@@ -12,6 +12,8 @@ read -r SU SP < <(printf '%s' "$PAYLOAD" | base64 -d | openssl pkeyutl -decrypt 
 printf 'PGPASSWORD=%s\nPGSSLMODE=require\nPGCONNECT_TIMEOUT=20\n' "$SP" > $B/src.env; trap 'rm -f $B/src.env' EXIT
 SRC="-h aws-1-eu-west-2.pooler.supabase.com -p 5432 -U $SU.$REF -d postgres"
 IMG=docker.io/supabase/postgres:17.6.1.104; F=copy-$(date -u +%Y%m%d-%H%M%S).dump
+# The pooler can need a moment before it knows the new password.
+for i in 1 2 3 4 5 6; do podman run --rm --network=host --env-file $B/src.env --entrypoint psql $IMG $SRC -qAtXc 'select 1' >/dev/null 2>$B/login.err </dev/null && break; echo "login attempt $i: $(tail -1 $B/login.err | cut -c1-160)"; [ $i -lt 6 ] || die login; sleep 12; done; rm -f $B/login.err
 podman run --rm --network=host --user 0 --env-file $B/src.env -v $B:/b --entrypoint pg_dump $IMG $SRC --role=supabase_read_only_user \
   -Fc -Z 6 --no-publications --no-subscriptions -n public -n backup_before_576 -n auth -n storage -f /b/$F || die "dump"
 echo "dump: $(du -h $B/$F | cut -f1) in $((SECONDS-T0))s"
