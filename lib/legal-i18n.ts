@@ -2,7 +2,7 @@
 // are not in lib/legal-content.ts (license, accessibility, /legal index).
 
 /** One date for every legal document and the /legal index. Change it whenever a document changes. */
-export const LEGAL_UPDATED = '2026-12-09'
+export const LEGAL_UPDATED = '2026-12-29'
 
 const UPDATED_LABEL: Record<string, string> = { en: 'Last updated', ar: 'آخر تحديث', fr: 'Dernière mise à jour', tr: 'Son güncelleme' }
 const DATE_LOCALE: Record<string, string> = { en: 'en-GB', ar: 'ar', fr: 'fr-FR', tr: 'tr-TR' }

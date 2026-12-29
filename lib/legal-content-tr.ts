@@ -37,9 +37,14 @@ export const privacyTr: LegalContent = {
       { ul: [
         '**Web sitesi:** ödemeler Stripe tarafından işlenir. Stripe müşteri kimliğinizi, kart markasını, son 4 hanesini ve son kullanma tarihini (yalnızca gösterim için) ve faturalarınızı saklarız. Tam kart numaralarını asla görmeyiz ve saklamayız.',
         '**iOS uygulaması:** abonelikler Apple’ın App Store’u üzerinden satın alınır. Ödemeyi Apple işler; planınızı etkinleştirmek için Apple’ın bize gönderdiği imzalı işlem bilgilerini (ürün, işlem kimlikleri, satın alma, yenileme ve bitiş tarihleri, deneme durumu) alır ve saklarız. Ödeme bilgilerinizi almayız.',
+        '**Android uygulaması:** abonelikler Google Play üzerinden satın alınır. Ödemeyi Google işler; planınızı etkinleştirmek için Google’ın bize gönderdiği satın alma bilgilerini (ürün, satın alma token’ı, sipariş numarası, satın alma, yenileme ve bitiş tarihleri, deneme durumu) alır ve saklarız. Ödeme bilgilerinizi almayız.',
       ] },
       { h3: 'Mobil uygulama' },
       { p: 'Bildirimlere izin verirseniz, yeni mesajlar ve numara durumu hakkında sizi bilgilendirmek için cihazınızın bildirim token’ını (iOS’ta Apple Push Notification service, Android’de Firebase Cloud Messaging), platformunu ve bildirim tercihlerinizi saklarız.' },
+      { ul: [
+        '**Konum (saha ziyaretleri):** ekibiniz saha ziyaretlerini kullanıyorsa ve konum erişimine izin verirseniz, uygulama hassas konumunuzu giriş yaptığınızda bir kez ve çıkış yaptığınızda bir kez okur. Konum WABEK’e şifreli bağlantıyla gönderilir ve ziyaretle birlikte saklanır; müşterinin kayıtlı konumu yoksa müşteri konumu olarak da kaydedilebilir. WABEK hesabınızın yöneticileri konumu görebilir. Konumunuzu arka planda takip etmeyiz, reklam için kullanmayız, satmayız ve başka şirketlerle paylaşmayız. Konum erişimini reddedip yine de giriş yapabilirsiniz; ziyaret bu durumda konumsuz kaydedilir.',
+        '**Kamera, fotoğraflar ve dosyalar:** yalnızca çektiğiniz fotoğraflar ve seçtiğiniz fotoğraf, video ve dosyalar yüklenir; örneğin bir sohbette göndermek veya bir ziyarete eklemek için.',
+      ] },
       { h3: 'Destek' },
       { p: 'Destek ekibimize gönderdiğiniz mesajlar ve ekler.' },
     ] },
@@ -64,7 +69,7 @@ export const privacyTr: LegalContent = {
         '**Supabase** — veritabanı barındırma ve giriş.',
         '**Netlify** — web sitesi ve API barındırma; WhatsApp Web numaralarını bağlı tutan hizmet kendi sunucumuzda çalışır.',
         '**Meta / WhatsApp** — mesajların WhatsApp Business Platformu (Cloud API) veya WhatsApp bağlı cihazlar üzerinden iletilmesi.',
-        '**Stripe** — web sitesi ödemeleri; **Apple** — App Store abonelikleri.',
+        '**Stripe** — web sitesi ödemeleri; **Apple** — App Store abonelikleri; **Google** — Google Play abonelikleri.',
         '**Google, Meta (Facebook) ve GitHub** — yalnızca bunlarla giriş yapmayı seçerseniz.',
         '**Apple Push Notification service ve Google Firebase Cloud Messaging** — uygulama bildirimleri.',
         '**E-posta gönderim sağlayıcımız (SMTP)** — doğrulama kodları, şifre sıfırlama ve hizmet e-postaları.',

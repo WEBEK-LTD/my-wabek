@@ -55,9 +55,14 @@ const privacyEn: LegalContent = {
       { ul: [
         '**Website:** payments are processed by Stripe. We store your Stripe customer ID, the card brand, last 4 digits and expiry date (for display) and your invoices. We never see or store full card numbers.',
         '**iOS app:** subscriptions are bought through Apple’s App Store. Apple processes the payment; we receive and store the signed transaction details Apple provides (product, transaction IDs, purchase, renewal and expiry dates, trial status) to activate your plan. We do not receive your payment details.',
+        '**Android app:** subscriptions are bought through Google Play. Google processes the payment; we receive and store the purchase details Google provides (product, purchase token, order ID, purchase, renewal and expiry dates, trial status) to activate your plan. We do not receive your payment details.',
       ] },
       { h3: 'Mobile app' },
       { p: 'If you allow notifications, we store your device’s push token (Apple Push Notification service on iOS, Firebase Cloud Messaging on Android), the platform and your notification preferences, so we can alert you about new messages and number status.' },
+      { ul: [
+        '**Location (field visits):** if your team uses field visits and you allow location access, the app reads your precise location once when you tap Check in and once when you tap Check out. It is sent to WABEK over an encrypted connection and saved with the visit, and it can also be saved as the customer’s location when none is on file. The managers of your WABEK account can see it. We do not track your location in the background, use it for advertising, sell it or share it with other companies. You can refuse location access and still check in; the visit is then saved without a location.',
+        '**Camera, photos and files:** only the photos you take and the photos, videos and files you choose are uploaded, for example to send them in a chat or attach them to a visit.',
+      ] },
       { h3: 'Support' },
       { p: 'Messages and attachments you send to our support team.' },
     ] },
@@ -82,7 +87,7 @@ const privacyEn: LegalContent = {
         '**Supabase** — database and authentication hosting.',
         '**Netlify** — website and API hosting; the service that keeps WhatsApp Web numbers connected runs on our own server.',
         '**Meta / WhatsApp** — delivering messages through the WhatsApp Business Platform (Cloud API) or WhatsApp linked devices.',
-        '**Stripe** — website payments; **Apple** — App Store subscriptions.',
+        '**Stripe** — website payments; **Apple** — App Store subscriptions; **Google** — Google Play subscriptions.',
         '**Google, Meta (Facebook) and GitHub** — only if you choose to sign in with them.',
         '**Apple Push Notification service and Google Firebase Cloud Messaging** — app notifications.',
         '**Our email delivery provider (SMTP)** — verification codes, password resets and service emails.',
