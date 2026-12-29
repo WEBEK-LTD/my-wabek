@@ -7,6 +7,7 @@ import { googleAccountHash } from '@/lib/store-iap/google-state'
 import { googlePlayConfigured } from '@/lib/store-iap/google-play-api'
 import { planCodeOf } from '@/lib/plan-codes'
 import { billedByWix } from '@/lib/wix-plan'
+import { isAndroidBillingLive } from '@/lib/billing/web-checkout'
 import { resolvePlanLimits } from '@/lib/plan-limits'
 
 /**
@@ -71,7 +72,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     expires_at: account?.plan_expires_at || (held ? sub!.current_period_end : null),
     plan: current ? { id: current.id, name: current.name, code: planCodeOf(current) || null } : null,
     android: {
-      configured: await googlePlayConfigured(),
+      // false = the app says that subscriptions are not available yet. Closed until the admin opens Google Play plans
+      // for customers (Admin → Settings → Billing); an account that already pays through Play can always manage it.
+      configured: await googlePlayConfigured() && (billingSource === 'google' || await isAndroidBillingLive()),
       package: APP_PACKAGE,
       products: googleProducts(),
       // obfuscatedAccountIdAndroid: one-way hash of the user id, checked on verify.
