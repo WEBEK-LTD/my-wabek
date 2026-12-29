@@ -3,6 +3,11 @@
 . /etc/wabek-db/keys.env; export PODMAN_IGNORE_CGROUPSV1_WARNING=1
 sql() { podman exec -i -e PGPASSWORD=$PG_PASSWORD wabek-db-pg psql -h 127.0.0.1 -p 54322 -U supabase_admin -d postgres -qAtX -c "$1"; }
 date -u +%T
+echo "cron marks: $(sql "select string_agg(key||' '||to_char(updated_at,'HH24:MI:SS'),', ') from (select key,updated_at from system_settings order by updated_at desc limit 8) x")"
+H=(-H "apikey: $SERVICE_KEY" -H "Authorization: Bearer $SERVICE_KEY"); U=https://db.webek.org/storage/v1/object
+echo "file: up $(curl -s -m 20 -o /dev/null -w '%{http_code}' -X POST "${H[@]}" -H 'content-type: text/plain' -d hello $U/wa-media/check/a.txt) open $(curl -s -m 20 $U/public/wa-media/check/a.txt) delete $(curl -s -m 20 -o /dev/null -w '%{http_code}' -X DELETE "${H[@]}" $U/wa-media/check/a.txt)"
+T=$(tail -n 4000 /etc/apache2/logs/domlogs/db.webek.org-ssl_log); echo "answers: $(awk '{print $9}' <<<"$T" | sort | uniq -c | sort -rn | head -8 | paste -sd' ')"
+grep -E '" (4[0-9][0-9]|5[0-9][0-9]) ' <<<"$T" | grep -E 'supabase|postgrest' | sed -E 's/[0-9a-f-]{36}/<id>/g' | awk '{print $6,$7,$9}' | cut -c1-150 | sort | uniq -c | sort -rn | head -8
 echo "tables written since the copy:"; echo "select c.relname from pg_class c" >/dev/null
 sql "select relname||' +'||n_tup_ins||' ~'||n_tup_upd||' -'||n_tup_del from pg_stat_user_tables where schemaname='public' and (last_autoanalyze is not null or n_tup_upd+n_tup_del>0) order by n_tup_upd+n_tup_del desc limit 16"
 echo "newest messages: $(sql "select string_agg(direction||' '||status||' '||to_char(created_at,'HH24:MI:SS'),', ') from (select * from messages order by created_at desc limit 4) x")"
