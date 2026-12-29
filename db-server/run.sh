@@ -1,20 +1,10 @@
 #!/usr/bin/env bash
-# After the switch (read only): is the new database being written, by the site and by the QR server?
-. /etc/wabek-db/keys.env; export PODMAN_IGNORE_CGROUPSV1_WARNING=1
-sql() { podman exec -i -e PGPASSWORD=$PG_PASSWORD wabek-db-pg psql -h 127.0.0.1 -p 54322 -U supabase_admin -d postgres -qAtX -c "$1"; }
-date -u +%T
-echo "cron marks: $(sql "select string_agg(key||' '||to_char(updated_at,'HH24:MI:SS'),', ') from (select key,updated_at from system_settings order by updated_at desc limit 8) x")"
-H=(-H "apikey: $SERVICE_KEY" -H "Authorization: Bearer $SERVICE_KEY"); U=https://db.webek.org/storage/v1/object
-echo "file: up $(curl -s -m 20 -o /dev/null -w '%{http_code}' -X POST "${H[@]}" -H 'content-type: text/plain' -d hello $U/wa-media/check/a.txt) open $(curl -s -m 20 $U/public/wa-media/check/a.txt) delete $(curl -s -m 20 -o /dev/null -w '%{http_code}' -X DELETE "${H[@]}" $U/wa-media/check/a.txt)"
-T=$(tail -n 4000 /etc/apache2/logs/domlogs/db.webek.org-ssl_log); echo "answers: $(awk '{print $9}' <<<"$T" | sort | uniq -c | sort -rn | head -8 | paste -sd' ')"
-grep -E '" (4[0-9][0-9]|5[0-9][0-9]) ' <<<"$T" | grep -E 'supabase|postgrest' | sed -E 's/[0-9a-f-]{36}/<id>/g' | awk '{print $6,$7,$9}' | cut -c1-150 | sort | uniq -c | sort -rn | head -8
-echo "tables written since the copy:"; echo "select c.relname from pg_class c" >/dev/null
-sql "select relname||' +'||n_tup_ins||' ~'||n_tup_upd||' -'||n_tup_del from pg_stat_user_tables where schemaname='public' and (last_autoanalyze is not null or n_tup_upd+n_tup_del>0) order by n_tup_upd+n_tup_del desc limit 16"
-echo "newest messages: $(sql "select string_agg(direction||' '||status||' '||to_char(created_at,'HH24:MI:SS'),', ') from (select * from messages order by created_at desc limit 4) x")"
-echo "numbers: $(sql "select string_agg(instance_type||'='||status||' x'||n, ', ') from (select instance_type,status,count(*) n from whatsapp_instances group by 1,2) x")"
-echo "newest cron/system rows: $(sql "select string_agg(action||' '||to_char(created_at,'HH24:MI:SS'),', ') from (select * from system_logs order by created_at desc limit 4) x")"
-echo "sessions saved: $(sql "select string_agg(to_char(updated_at,'HH24:MI:SS'),', ') from wa_sessions")"
-f=/etc/apache2/logs/domlogs/db.webek.org-ssl_log
-journalctl -u wabek-db-rest -u wabek-db-gw -u wabek-db-storage -u wabek-db-long --since -15min --no-pager -o cat | grep -iE '"level":"?(error|50)|error|refused' | cut -c1-220 | sort | uniq -c | sort -rn | head -6
-journalctl -u wabek-db-pg --since -15min --no-pager -o cat | grep -E "ERROR|FATAL" | sed -E 's/^.*(ERROR|FATAL)/\1/' | cut -c1-200 | sort | uniq -c | sort -rn | head -8
-journalctl -u wabek-baileys --since -10min --no-pager -o cat | grep -iE "connected|backup|fail|error|event" | sed -E 's/[0-9]{8,}/<n>/g' | cut -c1-170 | sort | uniq -c | sort -rn | head -12
+# Read only: which off-server places for backups exist already (names and kinds, never keys).
+echo "WHM destinations:"; whmapi1 backup_destination_list --output=json 2>/dev/null | /opt/wabek-node/bin/node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{for(const d of JSON.parse(s).data.destination_list||[])console.log("  ",d.type,"|",d.name,"| disabled",d.disabled,"|",d.host||d.bucket||d.folder||"")}catch(e){console.log("  none readable")}})'
+whmapi1 backup_config_get --output=json 2>/dev/null | /opt/wabek-node/bin/node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const c=JSON.parse(s).data.backup_config;console.log("WHM backup on:",c.backupenable,"type",c.backuptype,"daily",c.backup_daily_enable,"dir",c.backupdir,"keep local",c.keeplocal)}catch{}})'
+echo "tools: $(for t in restic rclone borg aws s3cmd duplicity jetbackup5; do command -v $t >/dev/null && printf '%s ' $t; done) $(restic version 2>/dev/null | cut -d' ' -f1-2)"
+echo "timers and cron that look like backups:"; systemctl list-timers --all --no-pager 2>/dev/null | grep -iE "backup|restic|borg|rclone" | awk '{print "  ",$(NF-1),$NF}'; grep -rhoiE "[^ ]*(restic|rclone|borg|backup)[^ ]*" /etc/cron.d /etc/cron.daily /var/spool/cron 2>/dev/null | sort -u | head -12 | sed 's/^/   /'
+echo "rclone places: $(rclone listremotes 2>/dev/null | paste -sd' ')"
+echo "disks:"; lsblk -dno NAME,SIZE,TYPE,ROTA,MODEL; cat /proc/mdstat 2>/dev/null | grep -E "^md" ; df -h /var/lib/wabek-db | tail -1
+echo "our backups:"; du -sh /var/lib/wabek-db/backup /var/lib/wabek-db/storage; ls -lh /var/lib/wabek-db/backup/db | tail -5; sed -n 1,60p /usr/local/sbin/wabek-db-backup
+. /etc/wabek-db/keys.env; grep -c . /etc/wabek-db/keys.env >/dev/null
