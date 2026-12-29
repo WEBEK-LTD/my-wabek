@@ -18,13 +18,16 @@
 // No dependencies beyond Node 18+ (global fetch). Exit code 0 always; this
 // is a report, not a gate.
 
+// Our own database server, when both of its settings are there (lib/db-server.ts).
+const OWN_DB = !!(process.env.WABEK_DB_URL && process.env.WABEK_DB_KEY)
 const SUPABASE_URL = (
+  (OWN_DB && process.env.WABEK_DB_URL.trim().replace(/\/+$/, '')) ||
   process.env.NEXT_PUBLIC_SUPABASE_URL ||
   process.env.NEXT_PUBLIC_SUPABASE_DATABASE_URL ||
   process.env.SUPABASE_DATABASE_URL ||
   ''
 ).replace(/\/+$/, '')
-const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY || ''
+const SERVICE_KEY = (OWN_DB && process.env.WABEK_DB_KEY.trim()) || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY || ''
 
 // ── Objects created or changed by migrations 026–032 ────────────────────────
 // kind: 'table' | 'column' | 'rpc' | 'bucket' | 'sql' (cannot be checked over

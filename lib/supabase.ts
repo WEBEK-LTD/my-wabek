@@ -1,13 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
+import { dbServer, ownDbFetch } from './db-server'
 import { wellFormedFetch } from './well-formed'
-
-// Support all Supabase variable name variants (Netlify integration adds its own names)
-const supabaseUrl = (
-  process.env.NEXT_PUBLIC_SUPABASE_URL ||
-  process.env.NEXT_PUBLIC_SUPABASE_DATABASE_URL ||
-  process.env.SUPABASE_DATABASE_URL ||
-  ''
-)
 
 // NOTE: there is deliberately no browser (anon-key) client any more. All data
 // access goes through API routes using the service-role client below; RLS is
@@ -19,16 +12,13 @@ export const supabaseAdmin = () => {
   if (typeof window !== 'undefined') {
     throw new Error('supabaseAdmin() must only be used server-side')
   }
-  const serviceRoleKey = (
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    ''
-  )
-  return createClient(supabaseUrl, serviceRoleKey, {
+  const db = dbServer()
+  return createClient(db.url, db.key, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
     },
-    global: { fetch: wellFormedFetch },
+    global: { fetch: db.own ? ownDbFetch : wellFormedFetch },
   })
 }
 

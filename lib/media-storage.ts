@@ -13,6 +13,7 @@
 // working; moving to signed URLs is a separate migration.
 
 import { randomUUID } from 'crypto'
+import { dbServer } from './db-server'
 import { supabaseAdmin } from './supabase'
 import { assertPublicUrl } from './security'
 import { ALLOWED_MIME, MAX_DOCUMENT_BYTES, MAX_MEDIA_BYTES, baseMime, isAllowedMime, maxBytesForMime } from './media-types'
@@ -75,8 +76,7 @@ export function sanitizeDisplayFilename(name: string | null | undefined, fallbac
 
 function storageHost(): string | null {
   try {
-    const u = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_DATABASE_URL ||
-      process.env.SUPABASE_DATABASE_URL || process.env.SUPABASE_URL || ''
+    const u = dbServer().url || process.env.SUPABASE_URL || ''
     return u ? new URL(u).hostname : null
   } catch { return null }
 }
