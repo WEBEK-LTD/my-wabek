@@ -3,7 +3,7 @@
  *
  * Session strategy:
  * - Primary:  useMultiFileAuthState on disk (/app/sessions/) — same as v3
- * - Backup:   After every creds.update, mirror to Supabase wa_sessions table
+ * - Backup:   Mirror to Supabase wa_sessions table (how often: session-backup.js)
  * - Restore:  On startup, if disk file missing but Supabase has creds, restore from Supabase first
  *
  * This means:
@@ -22,6 +22,7 @@ const dns      = require('dns').promises
 const net      = require('net')
 const { createInboundHandler, createNotifier, createSentMessages } = require('./messages')
 const { isPrivateIp } = require('./net-guard')
+const { createBackupSchedule } = require('./session-backup')
 
 // Baileys 7 is an ES module: loaded once, before the server starts to listen (end of this file).
 let makeWASocket, DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion, downloadMediaMessage
@@ -192,18 +193,13 @@ const notifyWabek = createNotifier({ url: WABEK_EVENTS_URL, secret: WABEK_EVENTS
 
 // ─── Supabase session backup ──────────────────────────────
 // Mirrors the whole auth folder (creds.json + every key file) to wa_sessions.
-// Triggered on creds.update AND on every signal-key write (keys.set), debounced
-// so bursts of key updates produce one upload. Failures are logged — the old
-// version ignored the response, which is how backups silently never happened.
-const backupTimers = new Map()
+// Asked for on creds.update AND on every signal-key write (keys.set); how often
+// it is really sent: session-backup.js. Failures are logged — the old version
+// ignored the response, which is how backups silently never happened.
 let lastBackupError = ''
-function scheduleBackup(instanceId, delayMs = 2000) {
-  if (!SUPABASE_URL || !SUPABASE_KEY) return
-  clearTimeout(backupTimers.get(instanceId))
-  backupTimers.set(instanceId, setTimeout(() => {
-    backupTimers.delete(instanceId)
-    backupToSupabase(instanceId)
-  }, delayMs))
+const backups = createBackupSchedule({ copy: backupToSupabase, persistent: SESSIONS_PERSISTENT })
+function scheduleBackup(instanceId, options) {
+  if (SUPABASE_URL && SUPABASE_KEY) backups.changed(instanceId, options)
 }
 
 async function backupToSupabase(instanceId) {
@@ -233,6 +229,7 @@ async function backupToSupabase(instanceId) {
         keys: {},
         updated_at: new Date().toISOString(),
       }),
+      signal: AbortSignal.timeout(60000),
     })
     if (!r.ok) {
       const detail = (await r.text().catch(() => '')).slice(0, 200)
@@ -412,8 +409,7 @@ async function dropSession(instanceId, { logout = true } = {}) {
   reconnectAttempts.delete(instanceId)
   linkRequests.delete(instanceId)
   clearOffline(instanceId)
-  clearTimeout(backupTimers.get(instanceId))
-  backupTimers.delete(instanceId)
+  backups.forget(instanceId)
   if (s?.sock) {
     if (logout) { try { await s.sock.logout() } catch {} }
     try { await s.sock.end() } catch {}
@@ -521,10 +517,10 @@ async function openSession(instanceId, replacing) {
       const displayName = sock.user?.name || sock.user?.notify || undefined
       session.connected = true; session.phoneNumber = phoneNumber; session.qr = null
       reconnectAttempts.delete(instanceId)
-      linkRequests.delete(instanceId)
+      const linked = linkRequests.delete(instanceId)
       clearOffline(instanceId)
       console.log(`[${instanceId}] ✅ Connected! Phone: ${phoneNumber} Name: ${displayName || '(none yet)'}`)
-      scheduleBackup(instanceId, 500)
+      scheduleBackup(instanceId, { delayMs: 500, linked })
       await notifyWabek('connected', instanceId, { phoneNumber, ...(displayName ? { displayName } : {}) })
     }
 
