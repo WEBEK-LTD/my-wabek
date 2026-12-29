@@ -18,7 +18,7 @@ echo "dump: $(du -h $B/$F | cut -f1) in $((SECONDS-T0))s"
 
 A="-h 127.0.0.1 -p 54322 -U supabase_admin -d postgres"
 sql() { podman exec -i -e PGPASSWORD=$PG_PASSWORD wabek-db-pg psql $A -v ON_ERROR_STOP=1 -qAtX "$@"; }
-pgr() { podman run --rm -i --network=host --user 0 -e PGPASSWORD=$PG_PASSWORD -e PGOPTIONS='-c statement_timeout=0 -c session_replication_role=replica' -v $B:/b --entrypoint pg_restore $IMG "$@"; }
+pgr() { podman run --rm --network=host --user 0 -e PGPASSWORD=$PG_PASSWORD -e PGOPTIONS='-c statement_timeout=0 -c session_replication_role=replica' -v $B:/b --entrypoint pg_restore $IMG "$@"; }
 T1=$SECONDS
 systemctl stop wabek-db-rest
 sql <<'X'
