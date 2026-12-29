@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Rehearsal on the trial database: writing through the API is stopped and allowed again, reading goes on.
+# Rehearsal on the trial database: every write through the API is answered with 503 and allowed again, reading goes on.
 set -uo pipefail
 [ ! -e /etc/wabek-db/live ] || { echo "live: not tested here"; exit 1; }
 . /etc/wabek-db/keys.env; export PODMAN_IGNORE_CGROUPSV1_WARNING=1
-sql() { podman exec -i -e PGPASSWORD=$PG_PASSWORD wabek-db-pg psql -h 127.0.0.1 -p 54322 -U supabase_admin -d postgres -qAtX -c "$1"; }
+sql() { podman exec -i -e PGPASSWORD=$PG_PASSWORD wabek-db-pg psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -qAtX -c "$1"; }
 H=(-H "apikey: $SERVICE_KEY" -H "Authorization: Bearer $SERVICE_KEY" -H 'content-type: application/json'); G=http://127.0.0.1:54321/rest/v1
-try() { echo "$1: read $(curl -s -m 20 -o /dev/null -w '%{http_code}' "${H[@]}" "$G/users?select=id&limit=1") write $(curl -s -m 20 -w ' %{http_code}' "${H[@]}" -X PATCH -d '{"name":"x"}' "$G/contacts?id=eq.00000000-0000-4000-8000-000000000000" | cut -c1-140)"; }
-end() { sql "select count(pg_terminate_backend(pid)) from pg_stat_activity where usename='authenticator'" >/dev/null; sleep 4; }
+U=f5d4cb65-8fa9-4484-8c6b-425ca2d7f6e2; c() { curl -s -m 20 -o /dev/null -w '%{http_code}' "${H[@]}" "$@"; }
+n() { sql "select count(*) from contacts where phone='000000000003'"; }
+try() { echo "$1: read $(c "$G/users?select=id&limit=1") add $(c -X POST -d "{\"user_id\":\"$U\",\"phone\":\"000000000003\",\"name\":\"t\"}" $G/contacts) (rows $(n)) change $(c -X PATCH -d '{"name":"x"}' "$G/contacts?phone=eq.000000000003") delete $(c -X DELETE "$G/contacts?phone=eq.000000000003") (rows $(n))"; }
 try before
-sql "alter role authenticator set default_transaction_read_only = on"; end; try stopped
-sql "alter role authenticator reset default_transaction_read_only"; end; try "allowed again"
+sql "create function public.wabek_hold_writes() returns void language plpgsql set search_path='' as \$\$ begin if coalesce(current_setting('request.method', true),'GET') not in ('GET','HEAD') then raise sqlstate 'PT503' using message='Moving to the new server, try again in a few minutes'; end if; end \$\$; revoke all on function public.wabek_hold_writes() from public, anon, authenticated; grant execute on function public.wabek_hold_writes() to service_role"
+S0=$(date +%s%N); sql "alter role authenticator set pgrst.db_pre_request='public.wabek_hold_writes'" 2>&1 | head -3 || true
+sql "notify pgrst, 'reload config'"; sleep 3; try held; curl -s -m 9 "${H[@]}" -X POST -d '{}' $G/contacts; echo
+sql "alter role authenticator reset pgrst.db_pre_request" 2>&1 | head -3; sql "notify pgrst, 'reload config'"; sleep 3; sql "drop function public.wabek_hold_writes()"; try released
 echo "role settings: $(sql "select rolconfig from pg_roles where rolname='authenticator'")"
-echo "services that name Supabase: $(grep -lE 'supabase\.co' /etc/wabek-*.env /etc/systemd/system/wabek-*.service 2>/dev/null | xargs -n1 basename 2>/dev/null | paste -sd' ')"
-grep -hoE '^[A-Z_]*SUPABASE[A-Z_]*' /etc/wabek-*.env | sort | uniq -c
-for n in pg rest auth storage gw long; do printf '%s ' "$n=$(systemctl is-active wabek-db-$n)"; done; echo; systemctl list-timers wabek-db-backup.timer --no-pager | sed -n 2p; ls -t /var/lib/wabek-db/backup/db 2>/dev/null | head -3
