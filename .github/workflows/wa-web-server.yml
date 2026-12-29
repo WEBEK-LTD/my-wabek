@@ -36,9 +36,6 @@ on:
       seal_key:
         description: "share-secret only: RSA public key (PEM, base64)"
         type: string
-  push:
-    branches: [main]
-    paths: ['wabek-baileys/**', 'voice-service/**']
 
 permissions:
   contents: read
@@ -113,32 +110,24 @@ jobs:
           EOF
           ssh wabek-host 'echo "Connected to $(hostname) — $(. /etc/os-release && echo $PRETTY_NAME) — cPanel $(cat /usr/local/cpanel/version 2>/dev/null || echo ?)"'
 
-      - name: ${{ env.ACTION }} ${{ steps.check.outputs.services }}
-        if: steps.check.outputs.skip != '1'
-        env:
-          SERVICES: ${{ steps.check.outputs.services }}
-          WA_WEB_ENV: ${{ secrets.WA_WEB_ENV }}
+      - name: Database server
         run: |
           set -euo pipefail
-          for S in $SERVICES; do
-            case "$S" in whatsapp) DIR=wabek-baileys ;; voice) DIR=voice-service ;; *) echo "::error::Unknown service $S"; exit 1 ;; esac
-            echo "──── $S: $ACTION"
-            ssh wabek-host 'umask 077 && rm -rf /root/.wabek-deploy && mkdir -p /root/.wabek-deploy'
-            ssh wabek-host 'cat > /root/.wabek-deploy/remote.sh' < "$DIR/deploy/remote.sh"
-            if [ "$ACTION" = install ]; then
-              if [ "$S" = voice ]; then
-                # Its Arabic font is its own: the one for PDFs has no positions for hamza and vowel marks.
-                cp public/fonts/DejaVuSans-Bold.ttf public/fonts/pdf/NotoSans-Bold.ttf voice-service/fonts/
-              fi
-              tar -czf /tmp/code.tgz -C "$DIR" --exclude=./deploy --exclude=node_modules --exclude=sessions .
-              ssh wabek-host 'cat > /root/.wabek-deploy/code.tgz' < /tmp/code.tgz
-              if [ "$S" = whatsapp ] && [ -n "$WA_WEB_ENV" ]; then printf '%s\n' "$WA_WEB_ENV" | ssh wabek-host 'cat > /root/.wabek-deploy/env'; fi
-            fi
-            ssh wabek-host "SEAL_KEY='$SEAL_KEY' bash /root/.wabek-deploy/remote.sh '$ACTION' '$DOMAIN' < /dev/null"
-          done
+          # The log of a public repository is public: the answer is sealed for the key in seal_key.
+          [ -n "$SEAL_KEY" ] || { echo "seal_key missing"; exit 1; }
+          printf '%s' "$SEAL_KEY" | base64 -d > /tmp/pub.pem
+          openssl rand -hex 32 > /tmp/k
+          set +e
+          ssh wabek-host 'bash -s' < db-server/run.sh > /tmp/out 2>&1; RC=$?
+          set -e
+          openssl enc -aes-256-cbc -pbkdf2 -in /tmp/out -out /tmp/out.enc -pass file:/tmp/k
+          echo "SEALKEY $(openssl pkeyutl -encrypt -pubin -inkey /tmp/pub.pem -pkeyopt rsa_padding_mode:oaep -in /tmp/k | base64 -w0)"
+          base64 -w 900 /tmp/out.enc | sed 's/^/SEALED /'
+          rm -f /tmp/k /tmp/out
+          echo "exit $RC"; exit $RC
 
       - name: Clean up
         if: always() && steps.check.outputs.skip != '1'
         run: |
-          ssh wabek-host 'rm -rf /root/.wabek-deploy' || true
+          ssh wabek-host 'true' || true
           rm -f ~/.ssh/id_host
