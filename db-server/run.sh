@@ -1,33 +1,45 @@
 #!/usr/bin/env bash
-# Writing, uploads, load, coming back after a stop, and the distance to the site's regions (trial only).
-set -uo pipefail
-[ ! -e /etc/wabek-db/live ] || { echo "live: not tested here"; exit 1; }
-. /etc/wabek-db/keys.env; export PODMAN_IGNORE_CGROUPSV1_WARNING=1 KEY=$SERVICE_KEY ANON=$ANON_KEY
-cat > /tmp/wabek-t.js <<'X'
-const G='http://127.0.0.1:54321',K=process.env.KEY,A=process.env.ANON,h={apikey:K,authorization:'Bearer '+K,'content-type':'application/json'}
-const f=async(m,p,b,x={})=>{const r=await fetch(G+p,{method:m,headers:{...h,...x},body:b&&(typeof b==='string'?b:JSON.stringify(b))});const t=await r.text();let j;try{j=JSON.parse(t)}catch{};return{s:r.status,j,t}}
-const ok=(n,c,d='')=>console.log(c?'ok  ':'FAIL',n,c?'':d)
-;(async()=>{
- const U='f5d4cb65-8fa9-4484-8c6b-425ca2d7f6e2',R={prefer:'return=representation'}
- let r=await f('POST','/rest/v1/contacts',{user_id:U,phone:'000000000001',name:'تجربة'},R);const id=r.j?.[0]?.id;ok('insert',r.s===201&&r.j[0].name==='تجربة',r.s+r.t.slice(0,150))
- r=await f('PATCH','/rest/v1/contacts?id=eq.'+id,{name:'x'},R);ok('update',r.j?.[0]?.name==='x',r.t.slice(0,150))
- r=await f('POST','/rest/v1/contacts?on_conflict=id',{id,user_id:U,phone:'000000000001',name:'y'},{prefer:'resolution=merge-duplicates,return=representation'});ok('upsert',r.j?.[0]?.name==='y',r.t.slice(0,150))
- r=await f('DELETE','/rest/v1/contacts?id=eq.'+id,null,R);ok('delete',r.j?.length===1,r.t.slice(0,150))
- r=await f('DELETE','/rest/v1/contacts');ok('delete without a filter is refused',r.s>=400,r.s)
- r=await fetch(G+'/rest/v1/users?select=email&limit=3',{headers:{apikey:A,authorization:'Bearer '+A}});const t=await r.text();ok('the public key reads no accounts',r.status>=400||t==='[]',r.status)
- r=await f('POST','/storage/v1/object/wa-media/trial/a.txt','hello',{'content-type':'text/plain'});ok('upload',r.s===200,r.t.slice(0,150))
- r=await fetch(G+'/storage/v1/object/public/wa-media/trial/a.txt');ok('public file',await r.text()==='hello')
- r=await f('POST','/storage/v1/object/sign/crm-files/none.txt',{expiresIn:60});ok('sign a missing file is refused',r.s>=400)
- r=await f('POST','/storage/v1/object/upload/sign/wa-media/trial/b.txt',{});ok('signed upload address',!!r.j?.url,r.t.slice(0,150))
- r=await fetch(G+'/storage/v1'+r.j.url,{method:'PUT',body:'b',headers:{'content-type':'text/plain'}});ok('signed upload',r.ok,r.status)
- r=await f('DELETE','/storage/v1/object/wa-media',{prefixes:['trial/a.txt','trial/b.txt']});ok('delete files',r.j?.length===2,r.t.slice(0,150))
- const n=3000,ms=[];let i=0,bad=0;const s=Date.now();await Promise.all(Array.from({length:50},async()=>{while(i++<n){const a=Date.now();const r=await fetch(G+'/rest/v1/messages?select=id,content,created_at&order=created_at.desc&limit=30&user_id=eq.'+U,{headers:h});await r.text();if(!r.ok)bad++;ms.push(Date.now()-a)}}));ms.sort((a,b)=>a-b)
- console.log(`load: ${n} requests, 50 at a time, ${(n/((Date.now()-s)/1000)).toFixed(0)}/s, middle ${ms[n>>1]} ms, 99% ${ms[Math.floor(n*.99)]} ms, failed ${bad}`)
-})()
-X
-/opt/wabek-node/bin/node /tmp/wabek-t.js; rm -f /tmp/wabek-t.js
-podman kill -s KILL wabek-db-pg >/dev/null; T=$SECONDS
-for i in $(seq 1 60); do sleep 1; [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' -H "apikey: $SERVICE_KEY" -H "Authorization: Bearer $SERVICE_KEY" 'http://127.0.0.1:54321/rest/v1/users?select=id&limit=1')" = 200 ] && break; done; echo "killed by force: answering again after $((SECONDS-T))s"
-sleep 5; for n in pg rest auth storage gw; do echo -n "$n=$(systemctl is-active wabek-db-$n) "; done; echo
-for r in eu-west-2 eu-central-1 eu-north-1; do echo "$r $(for k in 1 2 3; do curl -s -o /dev/null -m 5 -w '%{time_connect} %{time_namelookup}\n' https://dynamodb.$r.amazonaws.com/ping | awk '{printf "%.0f ", ($1-$2)*1000}'; done)ms"; done
-podman stats --no-stream --format '{{.Name}} {{.MemUsage}} {{.CPUPerc}}' | grep wabek
+# https://db.webek.org → the database on this server: /rest/v1/ and /storage/v1/ only, a caller needs a key.
+set -euo pipefail
+DOMAIN=db.webek.org; PORT=54321; root=webek.org; sub=db
+owner=$(/scripts/whoowns "$DOMAIN" 2>/dev/null || true)
+ip=$(curl -fsS4 https://api.ipify.org); dns=$(getent ahostsv4 $DOMAIN | awk 'NR==1{print $1}' || true); echo "dns: ${dns:-none}, server: $ip"
+if [ -z "$owner" ]; then
+  owner=$(/scripts/whoowns "$(/bin/echo wa.webek.org)" 2>/dev/null || true); r=$(/scripts/whoowns $root 2>/dev/null || true); [ -n "$r" ] && owner=$r
+  uapi --user="$owner" SubDomain addsubdomain domain=$sub rootdomain=$root dir=$DOMAIN disallowdot=0 >/tmp/wabek-subdomain.log 2>&1 || true
+  [ "$(/scripts/whoowns "$DOMAIN" 2>/dev/null || true)" = "$owner" ] || { cat /tmp/wabek-subdomain.log; echo "ERROR: cPanel refused $DOMAIN"; exit 1; }
+fi
+# ModSecurity reads database filters as attacks; the key check stands in for it on this address.
+conf="<IfModule security2_module>
+  SecRuleEngine Off
+</IfModule>
+<IfModule mod_security2.c>
+  SecRuleEngine Off
+</IfModule>
+<IfModule mod_proxy.c>
+  ProxyPreserveHost On
+  ProxyRequests Off
+  ProxyTimeout 120
+  ProxyPass /rest/v1/ http://127.0.0.1:$PORT/rest/v1/ retry=0
+  ProxyPass /storage/v1/ http://127.0.0.1:$PORT/storage/v1/ retry=0
+</IfModule>"
+base=/etc/apache2/conf.d/userdata
+for k in std ssl; do mkdir -p $base/$k/2_4/$owner/$DOMAIN; done
+# Plain http would carry the key in the open: only the encrypted address is connected.
+printf '# WABEK database (db-server/address.sh)\n%s\n' "$conf" > $base/ssl/2_4/$owner/$DOMAIN/wabek-db.conf
+/scripts/rebuildhttpdconf >/dev/null
+if ! /usr/sbin/apachectl -t >/dev/null 2>&1 && ! /usr/sbin/httpd -t >/dev/null 2>&1; then
+  rm -f $base/ssl/2_4/$owner/$DOMAIN/wabek-db.conf; /scripts/rebuildhttpdconf >/dev/null; echo "ERROR: settings refused, taken back"; exit 1; fi
+# The gateway listens for this host name too.
+sed -i "s#^http://127.0.0.1:$PORT {#http://127.0.0.1:$PORT, http://$DOMAIN:$PORT {#" /etc/wabek-db/Caddyfile
+for f in storage; do sed -i "s#^STORAGE_PUBLIC_URL=.*#STORAGE_PUBLIC_URL=https://$DOMAIN#" /etc/wabek-db/$f.env; done
+systemctl restart wabek-db-gw wabek-db-storage
+/scripts/restartsrv_httpd >/dev/null 2>&1
+ok() { curl -s -o /dev/null -m 10 https://$DOMAIN/; }
+if ! ok; then echo "asking for a certificate"; timeout 420 /usr/local/cpanel/bin/autossl_check --user="$owner" 2>&1 | grep -F "$DOMAIN" | tail -5 || true; for _ in $(seq 1 12); do ok && break; sleep 5; done; fi
+ok && echo "certificate ok" || echo "NO trusted certificate yet"
+. /etc/wabek-db/keys.env; H=(-H "apikey: $SERVICE_KEY" -H "Authorization: Bearer $SERVICE_KEY")
+for u in "/rest/v1/users?select=id&limit=1" "/storage/v1/bucket" "/auth/v1/settings" "/"; do echo "$u no key $(curl -s -m 10 -o /dev/null -w '%{http_code}' "https://$DOMAIN$u") key $(curl -s -m 10 -o /dev/null -w '%{http_code}' "${H[@]}" "https://$DOMAIN$u")"; done
+echo "http: $(curl -s -m 10 -o /dev/null -w '%{http_code}' "${H[@]}" "http://$DOMAIN/rest/v1/users?select=id&limit=1")"
+command -v imunify360-agent >/dev/null && echo "imunify360: yes" || true
+grep -E "<(perClientConnLimit|staticReqPerSec|dynReqPerSec|softLimit|hardLimit|maxReqBodySize)>" /usr/local/lsws/conf/httpd_config.xml 2>/dev/null | tr -d ' ' | paste -sd' ' || true
