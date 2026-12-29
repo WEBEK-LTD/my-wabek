@@ -37,9 +37,14 @@ export const privacyFr: LegalContent = {
       { ul: [
         '**Site web :** les paiements sont traités par Stripe. Nous conservons votre identifiant client Stripe, la marque de la carte, ses 4 derniers chiffres et sa date d’expiration (pour l’affichage uniquement) et vos factures. Nous ne voyons ni ne conservons jamais le numéro complet de la carte.',
         '**Application iOS :** les abonnements sont achetés via l’App Store d’Apple. Apple traite le paiement ; nous recevons et conservons les informations de transaction signées qu’Apple nous envoie (produit, identifiants de transaction, dates d’achat, de renouvellement et d’expiration, statut de l’essai) afin d’activer votre formule. Nous ne recevons pas vos informations de paiement.',
+        '**Application Android :** les abonnements sont achetés via Google Play. Google traite le paiement ; nous recevons et conservons les informations d’achat que Google nous envoie (produit, jeton d’achat, numéro de commande, dates d’achat, de renouvellement et d’expiration, statut de l’essai) afin d’activer votre formule. Nous ne recevons pas vos informations de paiement.',
       ] },
       { h3: 'Application mobile' },
       { p: 'Si vous autorisez les notifications, nous conservons le jeton de notification de votre appareil (Apple Push Notification service sur iOS, Firebase Cloud Messaging sur Android), sa plateforme et vos préférences de notification, afin de vous prévenir des nouveaux messages et de l’état de vos numéros.' },
+      { ul: [
+        '**Position (visites sur le terrain) :** si votre équipe utilise les visites sur le terrain et que vous autorisez l’accès à la position, l’application lit votre position précise une fois lorsque vous enregistrez votre arrivée et une fois lorsque vous enregistrez votre départ. Elle est envoyée à WABEK par une connexion chiffrée et enregistrée avec la visite ; elle peut aussi être enregistrée comme position du client si aucune n’est connue. Les responsables de votre compte WABEK peuvent la voir. Nous ne suivons pas votre position en arrière-plan, ne l’utilisons pas pour la publicité, ne la vendons pas et ne la partageons pas avec d’autres entreprises. Vous pouvez refuser l’accès à la position et enregistrer quand même votre arrivée ; la visite est alors enregistrée sans position.',
+        '**Appareil photo, photos et fichiers :** seules les photos que vous prenez et les photos, vidéos et fichiers que vous choisissez sont envoyés, par exemple dans une conversation ou avec une visite.',
+      ] },
       { h3: 'Support' },
       { p: 'Les messages et pièces jointes que vous envoyez à notre équipe de support.' },
     ] },
@@ -64,7 +69,7 @@ export const privacyFr: LegalContent = {
         '**Supabase** — hébergement de la base de données et connexion.',
         '**Netlify** — hébergement du site et de l’API ; le service qui maintient connectés les numéros WhatsApp Web fonctionne sur notre propre serveur.',
         '**Meta / WhatsApp** — acheminement des messages via la plateforme WhatsApp Business (Cloud API) ou les appareils connectés WhatsApp.',
-        '**Stripe** — paiements sur le site ; **Apple** — abonnements App Store.',
+        '**Stripe** — paiements sur le site ; **Apple** — abonnements App Store ; **Google** — abonnements Google Play.',
         '**Google, Meta (Facebook) et GitHub** — uniquement si vous choisissez de vous connecter avec eux.',
         '**Apple Push Notification service et Firebase Cloud Messaging de Google** — notifications de l’application.',
         '**Notre fournisseur d’envoi d’e-mails (SMTP)** — codes de vérification, réinitialisations de mot de passe et messages de service.',

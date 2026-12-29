@@ -77,9 +77,10 @@ tick *upload*. Android goes to Play internal testing, iOS to TestFlight; the
 
 Store checklist: app name **WABEK** (no "WhatsApp" in the
 name or icon), privacy policy `https://waabek.com/privacy`, a demo account for
-the reviewers, Data safety / Privacy labels (email, name, phone, messages,
-device id for push), in-app account deletion (Account → Delete account).
-No purchases happen in the app: plans are managed on the website.
+the reviewers, Data safety / Privacy labels (name, email, user id, phone, messages,
+emails, photos, videos, files, purchase history, other user content, device id for push,
+**precise and approximate location** for field-visit check-ins), in-app account deletion (Account → Delete account).
+Plans are bought in the app (App Store / Google Play).
 
 ## Server side
 
