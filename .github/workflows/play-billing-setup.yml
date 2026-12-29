@@ -39,4 +39,6 @@ jobs:
         env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           DRY_RUN: ${{ inputs.dry_run }}
-        run: node --experimental-strip-types --no-warnings scripts/play-billing-setup.mjs
+          ACTION: ${{ inputs.dry_run && 'show' || 'promote' }}
+          VERSION: '1.2.0'
+        run: node scripts/play-release.mjs
