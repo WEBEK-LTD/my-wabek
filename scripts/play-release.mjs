@@ -5,7 +5,8 @@ import { createSign } from 'node:crypto'
 const PKG = 'com.webek.wabek', API = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${PKG}`
 const sa = JSON.parse(process.env.PLAY_SERVICE_ACCOUNT_JSON || '{}'), ACTION = process.env.ACTION || 'show', VERSION = process.env.VERSION || ''
 const NOTES = [
-  { language: 'en-US', text: 'What is new in 1.2:\n• Clearer plans screen and subscriptions through Google Play\n• Email campaigns, posts, logs and more tools from your phone\n• Faster and more stable inbox' },
+  { language: 'en-US', text: "WABEK 1.2.0:\n• Subscribe to a plan with Google Play\n• Message logs: see what was sent and why a message failed\n• Start new chats with templates, including files\n• More reliable inbox: full history and drafts for each chat\n• Better field visits, with or without signal\n• Clearer alerts for your numbers\n• Many fixes and improvements\nFeatures appear based on your plan and team permissions." },
+  { language: 'ar', text: "WABEK 1.2.0:\n• اشترك في الباقة عن طريق Google Play\n• سجل الرسائل: اعرف إيه اللي اتبعت وليه رسالة فشلت\n• ابدأ محادثات جديدة بالقوالب، ومعاها ملفات\n• صندوق وارد أثبت: المحادثة كاملة ومسودة لكل محادثة\n• زيارات ميدانية أفضل، بإنترنت أو من غيره\n• تنبيهات أوضح لأرقامك\n• إصلاحات وتحسينات كتير\nتظهر الميزات حسب باقتك وصلاحيات فريقك." },
 ]
 const b64 = v => Buffer.from(JSON.stringify(v)).toString('base64url'), now = Math.floor(Date.now() / 1000)
 const head = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/androidpublisher', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 })}`
@@ -24,8 +25,7 @@ const { listings = [] } = await call('GET', `/edits/${id}/listings`); console.lo
 if (ACTION !== 'promote') { await call('DELETE', `/edits/${id}`); process.exit(0) }
 const src = (tracks.find(x => x.track === 'internal')?.releases || []).find(r => r.status === 'completed' && r.versionCodes?.length)
 if (!src || (VERSION && !String(src.name).includes(VERSION))) throw new Error(`The internal track holds ${src?.name || 'nothing'}, not ${VERSION}`)
-const languages = new Set(listings.map(l => l.language))
-await call('PUT', `/edits/${id}/tracks/production`, { track: 'production', releases: [{ name: src.name, versionCodes: src.versionCodes, status: 'completed', releaseNotes: NOTES.filter(n => languages.has(n.language)) }] })
+await call('PUT', `/edits/${id}/tracks/production`, { track: 'production', releases: [{ name: src.name, versionCodes: src.versionCodes, status: 'completed', releaseNotes: NOTES }] })
 await call('POST', `/edits/${id}:validate`)
 await call('POST', `/edits/${id}:commit`)
 console.log(`Sent to Google: ${src.name} (${src.versionCodes.join(',')}) → production`)
