@@ -8,7 +8,7 @@ ETC=/etc/wabek-db; DATA=/var/lib/wabek-db; B=$DATA/backup; NODE=/opt/wabek-node/
 die() { echo "ERROR: $*"; exit 1; }
 [ ! -e $ETC/live ] || die "this database is live: it is never overwritten"
 . $ETC/keys.env; T0=$SECONDS
-read -r SU SP < <(printf '%s' "$PAYLOAD" | base64 -d | openssl pkeyutl -decrypt -inkey $ETC/seal.pem -pkeyopt rsa_padding_mode:oaep)
+read -r SU SP < <(printf '%s' "$PAYLOAD" | base64 -d | openssl pkeyutl -decrypt -inkey $ETC/seal.pem -pkeyopt rsa_padding_mode:oaep; echo)
 printf 'PGPASSWORD=%s\nPGSSLMODE=require\nPGCONNECT_TIMEOUT=20\n' "$SP" > $B/src.env; trap 'rm -f $B/src.env' EXIT
 SRC="-h aws-1-eu-west-2.pooler.supabase.com -p 5432 -U $SU.$REF -d postgres"
 IMG=docker.io/supabase/postgres:17.6.1.104; F=copy-$(date -u +%Y%m%d-%H%M%S).dump
