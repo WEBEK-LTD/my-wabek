@@ -38,6 +38,10 @@ the settings in it. Its password is in `/etc/wabek-db/offsite.password` and **no
 the owner keeps a copy outside the server, because without it the outside copy cannot be opened.
 It stops with an error above 900 MB. Look at the last run with `journalctl -u wabek-db-offsite`.
 
+After each good run the server writes `job_ok_db-backup` or `job_ok_db-backup-offsite` to
+`system_settings`. The hourly governance job tells the admins (dashboard, app and email) when a
+note is older than 13 or 30 hours (`lib/job-watch.ts`). It cannot tell when the whole server is down.
+
 ### If the server is lost
 
 1. On the new server install podman, restic and Node, and put the password in a file `pw`.
