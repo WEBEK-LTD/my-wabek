@@ -1,22 +1,23 @@
 #!/usr/bin/env bash
-# The off-site copy, used as if this server's own backups were gone: download, decrypt, restore, compare. The live database is only read.
-set -euo pipefail; umask 077; export PODMAN_IGNORE_CGROUPSV1_WARNING=1 RESTIC_CACHE_DIR=/tmp/wabek-offsite-test/cache
-W=/tmp/wabek-offsite-test; [ ! -e $W ] || { echo "$W exists"; exit 1; }; mkdir $W; trap 'rm -rf /tmp/wabek-offsite-test' EXIT
-set -a; . /etc/wabek-db/offsite.env; set +a; . /etc/wabek-db/keys.env; export REPO=$W/none
-echo "without a key: $(curl -s -m 15 -o /dev/null -w '%{http_code}' $OFF_URL/storage/v1/object/public/$OFF_BUCKET/config) $(curl -s -m 15 -o /dev/null -w '%{http_code}' $OFF_URL/storage/v1/object/$OFF_BUCKET/config)"
-/opt/wabek-node/bin/node /opt/wabek-db/mirror.js pull $W/repo
-r() { restic -q -r $W/repo --password-file /etc/wabek-db/offsite.password "$@"; }
-echo wrong > $W/bad; restic -q -r $W/repo --password-file $W/bad snapshots >/dev/null 2>&1 && echo "OPENS WITH A WRONG PASSWORD" || echo "wrong password: refused"
-r check --read-data && echo "every byte checked"
-r dump --tag db latest /wabek.dump > $W/db.dump; r restore latest --tag files --target $W/out
-echo "files: $(find $W/out/var/lib/wabek-db/storage -type f | wc -l) restored, $(find /var/lib/wabek-db/storage -type f | wc -l) here, different: $(diff -rq $W/out/var/lib/wabek-db/storage /var/lib/wabek-db/storage | wc -l)"; echo "settings: $(ls $W/out/etc/wabek-db | wc -l) files, password inside: $(ls $W/out/etc/wabek-db | grep -c offsite.password || true)"
-sql() { podman exec -i -e PGPASSWORD=$PG_PASSWORD wabek-db-pg psql -h 127.0.0.1 -p 54322 -U supabase_admin -v ON_ERROR_STOP=1 -qAtX "$@"; }
-sql -d postgres -c "set client_min_messages=error" -c "drop database if exists restore_check with (force)" -c "create database restore_check template template0"
-sql -d restore_check -c "create schema extensions; create schema backup_before_576; create extension btree_gist schema extensions; create extension pgcrypto schema extensions; create extension \"uuid-ossp\" schema extensions; drop schema public cascade; create schema public authorization pg_database_owner"
-podman exec -i -e PGPASSWORD=$PG_PASSWORD wabek-db-pg pg_restore -h 127.0.0.1 -p 54322 -U supabase_admin -d restore_check -n public -n backup_before_576 --no-acl < $W/db.dump > $W/log 2>&1 || true
-grep "^pg_restore: error" $W/log | cut -c1-200 | sort | uniq -c | head -5 || true
-C="select count(*)||' tables, '||coalesce(sum((xpath('/row/c/text()', query_to_xml(format('select count(*) c from %I.%I', schemaname, tablename), false, true, '')))[1]::text::bigint),0)||' rows' from pg_tables where schemaname='public'"
-echo "restored: $(sql -d restore_check -c "$C")"; echo "database: $(sql -d postgres -c "$C")"; sql -d postgres -c "drop database restore_check with (force)"
-systemctl start wabek-db-offsite; echo "second day: $(journalctl -u wabek-db-offsite --since -2min --no-pager -o cat | grep off-site: | tail -1)"
-echo "messages since the switch: $(sql -d postgres -c "select count(*) from messages where created_at > '2026-12-29 22:59:51+00'")"
-for n in pg rest auth storage gw long; do printf '%s ' "$n=$(systemctl is-active wabek-db-$n)"; done; echo
+# After the switch (read only): is the new database being written, by the site and by the QR server?
+. /etc/wabek-db/keys.env; export PODMAN_IGNORE_CGROUPSV1_WARNING=1
+sql() { podman exec -i -e PGPASSWORD=$PG_PASSWORD wabek-db-pg psql -h 127.0.0.1 -p 54322 -U supabase_admin -d postgres -qAtX -c "$1"; }
+date -u +%T
+echo "cron marks: $(sql "select string_agg(key||' '||to_char(updated_at,'HH24:MI:SS'),', ') from (select key,updated_at from system_settings order by updated_at desc limit 8) x")"
+H=(-H "apikey: $SERVICE_KEY" -H "Authorization: Bearer $SERVICE_KEY"); U=https://db.webek.org/storage/v1/object
+echo "file: up $(curl -s -m 20 -o /dev/null -w '%{http_code}' -X POST "${H[@]}" -H 'content-type: text/plain' -d hello $U/wa-media/check/a.txt) open $(curl -s -m 20 $U/public/wa-media/check/a.txt) delete $(curl -s -m 20 -o /dev/null -w '%{http_code}' -X DELETE "${H[@]}" $U/wa-media/check/a.txt)"
+T=$(tail -n 4000 /etc/apache2/logs/domlogs/db.webek.org-ssl_log); echo "answers: $(awk '{print $9}' <<<"$T" | sort | uniq -c | sort -rn | head -8 | paste -sd' ')"
+grep -E '" (4[0-9][0-9]|5[0-9][0-9]) ' <<<"$T" | grep -E 'supabase|postgrest' | sed -E 's/[0-9a-f-]{36}/<id>/g' | awk '{print $6,$7,$9}' | cut -c1-150 | sort | uniq -c | sort -rn | head -8
+echo "tables written since the copy:"; echo "select c.relname from pg_class c" >/dev/null
+sql "select relname||' +'||n_tup_ins||' ~'||n_tup_upd||' -'||n_tup_del from pg_stat_user_tables where schemaname='public' and (last_autoanalyze is not null or n_tup_upd+n_tup_del>0) order by n_tup_upd+n_tup_del desc limit 16"
+W="created_at > '2026-12-29 22:59:51+00'"
+echo "messages since the switch: $(sql "select string_agg(d||' '||status||' '||type||' x'||n||' last '||t, ', ') from (select direction d,status,type,count(*) n,to_char(max(created_at),'HH24:MI:SS') t from messages where $W group by 1,2,3) x")"
+echo "sign-ins and events since: $(sql "select string_agg(action||' x'||n||' last '||t, ', ') from (select action,count(*) n,to_char(max(created_at),'HH24:MI:SS') t from system_logs where $W group by 1) x")"
+echo "newest messages: $(sql "select string_agg(direction||' '||status||' '||to_char(created_at,'HH24:MI:SS'),', ') from (select * from messages order by created_at desc limit 4) x")"
+echo "numbers: $(sql "select string_agg(instance_type||'='||status||' x'||n, ', ') from (select instance_type,status,count(*) n from whatsapp_instances group by 1,2) x")"
+echo "newest cron/system rows: $(sql "select string_agg(action||' '||to_char(created_at,'HH24:MI:SS'),', ') from (select * from system_logs order by created_at desc limit 4) x")"
+echo "sessions saved: $(sql "select string_agg(to_char(updated_at,'HH24:MI:SS'),', ') from wa_sessions")"
+f=/etc/apache2/logs/domlogs/db.webek.org-ssl_log
+journalctl -u wabek-db-rest -u wabek-db-gw -u wabek-db-storage -u wabek-db-long --since -15min --no-pager -o cat | grep -iE '"level":"?(error|50)|error|refused' | cut -c1-220 | sort | uniq -c | sort -rn | head -6
+journalctl -u wabek-db-pg --since -15min --no-pager -o cat | grep -E "ERROR|FATAL" | sed -E 's/^.*(ERROR|FATAL)/\1/' | cut -c1-200 | sort | uniq -c | sort -rn | head -8
+journalctl -u wabek-baileys --since -10min --no-pager -o cat | grep -iE "connected|backup|fail|error|event" | sed -E 's/[0-9]{8,}/<n>/g' | cut -c1-170 | sort | uniq -c | sort -rn | head -12

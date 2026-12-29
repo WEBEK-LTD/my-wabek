@@ -10,6 +10,9 @@ T=$(tail -n 4000 /etc/apache2/logs/domlogs/db.webek.org-ssl_log); echo "answers:
 grep -E '" (4[0-9][0-9]|5[0-9][0-9]) ' <<<"$T" | grep -E 'supabase|postgrest' | sed -E 's/[0-9a-f-]{36}/<id>/g' | awk '{print $6,$7,$9}' | cut -c1-150 | sort | uniq -c | sort -rn | head -8
 echo "tables written since the copy:"; echo "select c.relname from pg_class c" >/dev/null
 sql "select relname||' +'||n_tup_ins||' ~'||n_tup_upd||' -'||n_tup_del from pg_stat_user_tables where schemaname='public' and (last_autoanalyze is not null or n_tup_upd+n_tup_del>0) order by n_tup_upd+n_tup_del desc limit 16"
+W="created_at > '2026-12-29 22:59:51+00'"
+echo "messages since the switch: $(sql "select string_agg(d||' '||status||' '||type||' x'||n||' last '||t, ', ') from (select direction d,status,type,count(*) n,to_char(max(created_at),'HH24:MI:SS') t from messages where $W group by 1,2,3) x")"
+echo "sign-ins and events since: $(sql "select string_agg(action||' x'||n||' last '||t, ', ') from (select action,count(*) n,to_char(max(created_at),'HH24:MI:SS') t from system_logs where $W group by 1) x")"
 echo "newest messages: $(sql "select string_agg(direction||' '||status||' '||to_char(created_at,'HH24:MI:SS'),', ') from (select * from messages order by created_at desc limit 4) x")"
 echo "numbers: $(sql "select string_agg(instance_type||'='||status||' x'||n, ', ') from (select instance_type,status,count(*) n from whatsapp_instances group by 1,2) x")"
 echo "newest cron/system rows: $(sql "select string_agg(action||' '||to_char(created_at,'HH24:MI:SS'),', ') from (select * from system_logs order by created_at desc limit 4) x")"
