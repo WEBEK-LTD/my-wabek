@@ -11,7 +11,7 @@ P_GW=54321 P_PG=54322 P_REST=54323 P_AUTH=54324 P_STO=54325 P_RADM=54326 P_SADM=
 die() { echo "ERROR: $*"; exit 1; }
 [ "$(id -u)" = 0 ] || die root; command -v podman >/dev/null || die podman; [ -x $NODE ] || die node
 if [ ! -d $DATA/pg/base ]; then for p in $P_GW $P_PG $P_REST $P_AUTH $P_STO $P_RADM $P_SADM; do ss -Hltn "sport = :$p" | grep -q . && die "port $p is taken"; done; fi
-umask 077; mkdir -p $ETC $DATA/pg $DATA/pgconf $DATA/storage $DATA/backup $Q; chmod 700 $ETC $DATA
+export PODMAN_IGNORE_CGROUPSV1_WARNING=1; umask 077; mkdir -p $ETC $DATA/pg $DATA/pgconf $DATA/storage $DATA/backup $Q; chmod 700 $ETC $DATA
 if [ ! -s $ETC/keys.env ]; then
   $NODE -e '
     const c=require("crypto"),b=x=>Buffer.from(JSON.stringify(x)).toString("base64url"),s=c.randomBytes(48).toString("hex"),iat=Math.floor(Date.now()/1000)
@@ -98,28 +98,29 @@ cat > $ETC/Caddyfile <<X
 }
 http://127.0.0.1:$P_GW {
 	bind 127.0.0.1
-	@open path /storage/v1/* /auth/v1/authorize /auth/v1/callback /auth/v1/verify /auth/v1/health
-	@nokey {
-		not path /storage/v1/* /auth/v1/authorize /auth/v1/callback /auth/v1/verify /auth/v1/health
-		not header apikey "$ANON_KEY"
-		not header apikey "$SERVICE_KEY"
-	}
-	respond @nokey "{\"message\":\"No API key found in request\"}" 401
-	handle_path /rest/v1/* {
-		reverse_proxy 127.0.0.1:$P_REST
-	}
-	handle_path /auth/v1/* {
-		reverse_proxy 127.0.0.1:$P_AUTH
-	}
-	handle_path /storage/v1/* {
-		reverse_proxy 127.0.0.1:$P_STO {
-			header_up X-Forwarded-Path {http.request.orig_uri.path}
+	# "route" keeps this order; without it Caddy would forward first and refuse never.
+	route {
+		@nokey {
+			not path /storage/v1/* /auth/v1/authorize /auth/v1/callback /auth/v1/verify /auth/v1/health
+			not header apikey "$ANON_KEY"
+			not header apikey "$SERVICE_KEY"
 		}
+		respond @nokey "{\"message\":\"No API key found in request\"}" 401
+		handle_path /rest/v1/* {
+			reverse_proxy 127.0.0.1:$P_REST
+		}
+		handle_path /auth/v1/* {
+			reverse_proxy 127.0.0.1:$P_AUTH
+		}
+		handle_path /storage/v1/* {
+			reverse_proxy 127.0.0.1:$P_STO {
+				header_up X-Forwarded-Path {http.request.orig_uri.path}
+			}
+		}
+		respond "{\"message\":\"no Route matched\"}" 404
 	}
-	respond "{\"message\":\"no Route matched\"}" 404
 }
 X
-sed -i '/@open/d' $ETC/Caddyfile
 chmod 644 $ETC/roles.sql $ETC/Caddyfile
 
 unit() { # name image after memory extra-lines…
@@ -143,8 +144,8 @@ for n in pg rest auth storage gw; do systemctl restart wabek-db-$n.service || { 
 sleep 12
 for n in pg rest auth storage gw; do echo "wabek-db-$n: $(systemctl is-active wabek-db-$n) restarts=$(systemctl show -p NRestarts --value wabek-db-$n)"; done
 G=http://127.0.0.1:$P_GW
-for u in "/rest/v1/" "/auth/v1/health" "/storage/v1/bucket"; do echo "$u no key $(curl -s -m 10 -o /dev/null -w '%{http_code}' $G$u) · service key $(curl -s -m 10 -o /dev/null -w '%{http_code}' -H "apikey: $SERVICE_KEY" -H "Authorization: Bearer $SERVICE_KEY" $G$u)"; done
+for u in "/rest/v1/" "/auth/v1/settings" "/auth/v1/health" "/storage/v1/bucket"; do echo "$u no key $(curl -s -m 10 -o /dev/null -w '%{http_code}' $G$u) · service key $(curl -s -m 10 -o /dev/null -w '%{http_code}' -H "apikey: $SERVICE_KEY" -H "Authorization: Bearer $SERVICE_KEY" $G$u)"; done
 echo "outside address: $(ss -Hltn | awk '{print $4}' | grep -E ':5432[1-7]$' | paste -sd' ')"
 free -m | sed -n 2p
-for n in pg rest auth storage gw; do journalctl -u wabek-db-$n --since -3min --no-pager -o cat | grep -iE 'error|fatal|panic' | head -5 | sed "s/^/[$n] /"; done
+for n in pg rest auth storage gw; do journalctl -u wabek-db-$n --since -3min --no-pager -o cat | { grep -E '(ERROR|FATAL|PANIC):|"level":"(error|fatal)"' || true; } | tail -4 | cut -c1-300 | sed "s/^/[$n] /"; done
 echo "PUB $(openssl pkey -in $ETC/seal.pem -pubout | base64 -w0)"
