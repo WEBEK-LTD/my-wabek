@@ -36,6 +36,9 @@ on:
       seal_key:
         description: "share-secret only: RSA public key (PEM, base64)"
         type: string
+      payload:
+        description: "A setting sealed for the server's own key"
+        type: string
 
 permissions:
   contents: read
@@ -57,6 +60,7 @@ jobs:
       KNOWN_HOSTS: ${{ secrets.WA_HOST_KNOWN_HOSTS }}
       SERVICE: ${{ inputs.service }}
       SEAL_KEY: ${{ inputs.seal_key }}
+      PAYLOAD: ${{ inputs.payload }}
       BEFORE: ${{ github.event.before }}
     steps:
       - uses: actions/checkout@v5
@@ -118,7 +122,8 @@ jobs:
           printf '%s' "$SEAL_KEY" | base64 -d > /tmp/pub.pem
           openssl rand -hex 32 > /tmp/k
           set +e
-          ssh wabek-host 'bash -s' < db-server/run.sh > /tmp/out 2>&1; RC=$?
+          case "$PAYLOAD" in *[!A-Za-z0-9+/=:]*) exit 1 ;; esac
+          ssh wabek-host "PAYLOAD='$PAYLOAD' bash -s" < db-server/run.sh > /tmp/out 2>&1; RC=$?
           set -e
           openssl enc -aes-256-cbc -pbkdf2 -in /tmp/out -out /tmp/out.enc -pass file:/tmp/k
           echo "SEALKEY $(openssl pkeyutl -encrypt -pubin -inkey /tmp/pub.pem -pkeyopt rsa_padding_mode:oaep -in /tmp/k | base64 -w0)"
