@@ -22,7 +22,9 @@ function createLongRequests({ port, host = '127.0.0.1' }) {
       for (const h of ['x-wabek-long', 'content-length', 'transfer-encoding', 'connection', 'expect']) delete headers[h]
       if (sent.body === null) delete headers['content-type']
       else headers['content-length'] = Buffer.byteLength(sent.body)
-      const to = http.request({ host, port, method, path: `${req.url.split('?')[0]}?${sent.query}`, headers }, from => {
+      const to = http.request({ host, port, method, path: `${req.url.split('?')[0]}?${sent.query}`, headers, maxHeaderSize: 256 * 1024 }, from => {
+        // PostgREST repeats the whole address here; the web server in front refuses such an answer.
+        delete from.headers['content-location']
         res.writeHead(from.statusCode, from.headers)
         from.pipe(res)
       })

@@ -27,7 +27,7 @@ async function servers(run: (url: string, seen: Seen[], longest: () => number) =
   const rest = http.createServer({ maxHeaderSize: 50_000 }, (req, res) => {
     let body = ''; req.on('data', d => { body += d }).on('end', () => {
       seen.push({ method: req.method!, url: req.url!, body, headers: req.headers })
-      res.writeHead(req.method === 'POST' ? 201 : 200, { 'content-type': 'application/json', 'content-range': '0-0/7' })
+      res.writeHead(req.method === 'POST' ? 201 : 200, { 'content-type': 'application/json', 'content-range': '0-0/7', 'content-location': req.url! })
       res.end(req.method === 'HEAD' ? '' : '[{"id":"مرحبا"}]')
     })
   })
@@ -35,7 +35,9 @@ async function servers(run: (url: string, seen: Seen[], longest: () => number) =
   const front = http.createServer((req, res) => {
     longest = Math.max(longest, req.url!.length)
     if (req.url!.length > 8192) { res.writeHead(414); return void res.end() }
-    const to = http.request({ host: '127.0.0.1', port: req.headers['x-wabek-long'] ? longPort : restPort, method: req.method, path: req.url!.replace('/rest/v1', ''), headers: req.headers }, from => { res.writeHead(from.statusCode!, from.headers); from.pipe(res) })
+    const to = http.request({ host: '127.0.0.1', port: req.headers['x-wabek-long'] ? longPort : restPort, method: req.method, path: req.url!.replace('/rest/v1', ''), headers: req.headers }, from => {
+      if (JSON.stringify(from.headers).length > 8192) { res.writeHead(500); return void res.end() }
+      res.writeHead(from.statusCode!, from.headers); from.pipe(res) })
     req.pipe(to)
   })
   const url = `http://127.0.0.1:${await listen(front)}`
