@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
 # on-runner
-# Requests that must ask the database every time, through the unpublished version.
+# Do requests from the site ever hang on the way to the new database? And what the firewall says.
 set -uo pipefail
 P=https://6b3437bffa1b38d55a749a46--wabek.netlify.app
-q() { ssh wabek-host '. /etc/wabek-db/keys.env; PODMAN_IGNORE_CGROUPSV1_WARNING=1 podman exec -i -e PGPASSWORD=$PG_PASSWORD wabek-db-pg psql -h 127.0.0.1 -p 54322 -U supabase_admin -d postgres -qAtX' 2>/dev/null; }
-n() { echo "select xact_commit from pg_stat_database where datname='postgres'" | q; }
-run() { local b=$1; seq 1 $2 | xargs -P $3 -I{} curl -s -m 30 -o /tmp/body{} -w '%{http_code} %{exitcode} %{time_total}\n' -H "X-API-Key: wbk_not_a_real_key_$RANDOM{}" "$b/api/v1/contacts?x={}" > /tmp/r; echo "$(awk '{print $1,$2}' /tmp/r | sort | uniq -c | paste -sd';') middle $(sort -k3 -n /tmp/r | awk '{a[NR]=$3} END {print a[int((NR+1)/2)]" max "a[NR]}')"; }
-curl -sv -m 30 -H "X-API-Key: wbk_not_a_real_key" "$P/api/v1/contacts" 2>&1 | grep -iE "^< (HTTP|cache|x-nf)|^\{" | head
-a=$(n); sleep 3; b=$(n); echo "idle: $((b-a))"
-a=$(n); echo "new, 1 at a time: $(run $P 15 1)"; b=$(n); echo "database transactions: $((b-a))"
-a=$(n); echo "new, 20 at a time: $(run $P 150 20)"; sleep 1; b=$(n); echo "database transactions: $((b-a))"
-echo "live, 1 at a time: $(run https://waabek.com 15 1)"; echo "live, 20 at a time: $(run https://waabek.com 150 20)"
+run() { local b=$1; seq 1 $2 | xargs -P $3 -I{} curl -s -m 40 -o /dev/null -w '%{http_code} %{exitcode} %{time_total}\n' -H "X-API-Key: wbk_not_a_real_key_$RANDOM{}" "$b/api/v1/contacts?x={}" > $4; echo "$(awk '{print $1,$2}' $4 | sort | uniq -c | paste -sd';') middle/95%/max $(sort -k3 -n $4 | awk '{a[NR]=$3} END {print a[int((NR+1)/2)]"/"a[int(NR*.95)]"/"a[NR]}') over 5s: $(awk '$3>5' $4 | wc -l)"; }
+ssh wabek-host 'date -u +%T; command -v csf >/dev/null && { csf -v | head -1; grep -E "^(TESTING|CT_LIMIT|CONNLIMIT|PORTFLOOD|SYNFLOOD|SYNFLOOD_RATE|SYNFLOOD_BURST|LF_DISTATTACK|CT_PORTS|PT_LIMIT) " /etc/csf/csf.conf; }; nstat -az TcpExtListenOverflows TcpExtListenDrops TcpExtTCPReqQFullDoCookies TcpExtTCPReqQFullDrop 2>/dev/null | tail -4; sysctl net.core.somaxconn net.ipv4.tcp_max_syn_backlog net.ipv4.tcp_syncookies net.ipv4.tcp_tw_reuse; (timeout 75 tcpdump -nn -q -i any "tcp port 443 and tcp[tcpflags] & (tcp-syn) != 0" 2>/dev/null > /tmp/wabek-syn &) ' 2>/dev/null
+( run $P 500 40 /tmp/r1 | sed 's/^/new:  /' ) & ( run https://waabek.com 500 40 /tmp/r2 | sed 's/^/live: /' ) & wait
+( run $P 200 60 /tmp/r3 | sed 's/^/new, more at once: /' )
+ssh wabek-host 'sleep 3; pkill -f "tcpdump -nn -q -i any tcp port 443" ; awk "{for(i=1;i<=NF;i++) if(\$i==\">\"){split(\$(i-1),a,\".\"); print a[1]\".\"a[2]\".\"a[3]\".\"a[4], a[5]}}" /tmp/wabek-syn | grep -v ^95.217 | sort | uniq -c | awk "{n++; ip[\$2]++; if(\$1>1){r++; rip[\$2]++}} END {print \"connections:\", n, \"repeated knocks (dropped at first):\", r+0; for(i in rip) print \"  \", i, \"tried again\", rip[i], \"of\", ip[i]}" | sort -k5 -rn | head -14; rm -f /tmp/wabek-syn; nstat -az TcpExtListenOverflows TcpExtListenDrops 2>/dev/null | tail -2; dmesg -T 2>/dev/null | grep -iE "Firewall.*DPT=443|connlimit" | tail -3 | cut -c1-200' 2>/dev/null
