@@ -96,6 +96,8 @@ export interface SubscriptionLineItemV2 {
   offerDetails?: { basePlanId?: string; offerId?: string; offerTags?: string[] } | null
   /** Newer API versions: the phase the line item is in (freeTrial, introductoryPrice, basePrice…). */
   offerPhase?: { freeTrial?: unknown; introductoryPrice?: unknown; basePrice?: unknown; prorationPeriod?: unknown } | null
+  /** On the current item after a plan change that starts at the next renewal: the product that replaces it. */
+  deferredItemReplacement?: { productId?: string } | null
 }
 
 export interface SubscriptionPurchaseV2 {

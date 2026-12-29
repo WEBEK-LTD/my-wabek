@@ -36,14 +36,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const sid = String(sub?.stripe_subscription_id || '')
   const ended = !!sub && !sid && !!sub.current_period_end && new Date(sub.current_period_end) < new Date()
   const live = !!sub && ['active', 'trialing', 'past_due'].includes(sub.status) && !ended
+  // Google could not charge and paused the subscription (account hold): the plan is off, but the subscription still
+  // exists and comes back when the payment is fixed. The app must offer "Manage", not a second purchase.
+  const held = !!sub && !wix && sub.status === 'paused' && sid.startsWith('google:')
   const billingSource = wix ? 'wix'
-    : !live ? 'none'
+    : !live && !held ? 'none'
     : sid.startsWith('apple:') ? 'apple'
     : sid.startsWith('google:') ? 'google'
     : sid ? 'web' : 'manual'
   const source = billingSource === 'apple' || billingSource === 'none' ? billingSource : billingSource === 'web' ? 'web' : 'other'
   const expired = account?.plan_expires_at ? new Date(account.plan_expires_at) < new Date() : false
-  const current = !expired && account?.plan_id ? (plans || []).find(p => p.id === account.plan_id) || null : null
+  const planId = held ? sub!.plan_id : !expired ? account?.plan_id : null
+  const current = planId ? (plans || []).find(p => p.id === planId) || null : null
 
   let googleProductId: string | null = null
   if (billingSource === 'google') {
@@ -60,11 +64,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     account_token: owner ? user.userId : null,
     source,
     billing_source: billingSource,
-    status: live ? sub!.status : null,
-    cycle: live ? sub!.billing_cycle : null,
+    status: live || held ? sub!.status : null,
+    cycle: live || held ? sub!.billing_cycle : null,
     // A plan activated by the support team or a gift just ends.
     renews: live && billingSource !== 'manual' ? !sub!.cancel_at_period_end : false,
-    expires_at: account?.plan_expires_at || null,
+    expires_at: account?.plan_expires_at || (held ? sub!.current_period_end : null),
     plan: current ? { id: current.id, name: current.name, code: planCodeOf(current) || null } : null,
     android: {
       configured: await googlePlayConfigured(),

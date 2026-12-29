@@ -114,3 +114,17 @@ test('service account JWT assertion is RS256-signed with the androidpublisher sc
   const v = createVerify('RSA-SHA256'); v.update(`${h}.${c}`)
   assert.ok(v.verify(publicKey, Buffer.from(sig, 'base64url')))
 })
+
+test('a smaller plan chosen for the next renewal: the current plan stays and does not look cancelled', () => {
+  const old = { productId: 'wabek_pro', expiryTime: iso(NOW + 20 * DAY), autoRenewingPlan: { autoRenewEnabled: false }, offerDetails: { basePlanId: 'monthly' } }
+  const next = { productId: 'wabek_starter', autoRenewingPlan: { autoRenewEnabled: true }, offerDetails: { basePlanId: 'monthly' } }
+  for (const lineItems of [[{ ...old, deferredItemReplacement: { productId: 'wabek_starter' } }, next], [next, old], [{ ...old, deferredItemReplacement: { productId: 'wabek_starter' } }]]) {
+    const s = mapGoogleSubscription(sub('SUBSCRIPTION_STATE_ACTIVE', { lineItems }), NOW)
+    assert.equal(s.plan, 'pro'); assert.equal(s.status, 'active'); assert.equal(s.autoRenew, true)
+  }
+  // Cancelled afterwards: it really ends.
+  assert.equal(mapGoogleSubscription(sub('SUBSCRIPTION_STATE_CANCELED', { lineItems: [{ ...old, deferredItemReplacement: null }] }), NOW).autoRenew, false)
+  // At the renewal the new plan takes over.
+  const after = mapGoogleSubscription(sub('SUBSCRIPTION_STATE_ACTIVE', { lineItems: [{ ...old, expiryTime: iso(NOW - DAY) }, { ...next, expiryTime: iso(NOW + 29 * DAY) }] }), NOW)
+  assert.equal(after.plan, 'starter'); assert.equal(after.autoRenew, true)
+})
