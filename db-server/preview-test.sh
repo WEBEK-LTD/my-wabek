@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # on-runner
-# Do requests from the site ever hang on the way to the new database? And what the firewall says.
+# The same page that hung, with fresh addresses and normal use, on both versions.
 set -uo pipefail
 P=https://6b3437bffa1b38d55a749a46--wabek.netlify.app
-run() { local b=$1; seq 1 $2 | xargs -P $3 -I{} curl -s -m 40 -o /dev/null -w '%{http_code} %{exitcode} %{time_total}\n' -H "X-API-Key: wbk_not_a_real_key_$RANDOM{}" "$b/api/v1/contacts?x={}" > $4; echo "$(awk '{print $1,$2}' $4 | sort | uniq -c | paste -sd';') middle/95%/max $(sort -k3 -n $4 | awk '{a[NR]=$3} END {print a[int((NR+1)/2)]"/"a[int(NR*.95)]"/"a[NR]}') over 5s: $(awk '$3>5' $4 | wc -l)"; }
-ssh wabek-host 'date -u +%T; command -v csf >/dev/null && { csf -v | head -1; grep -E "^(TESTING|CT_LIMIT|CONNLIMIT|PORTFLOOD|SYNFLOOD|SYNFLOOD_RATE|SYNFLOOD_BURST|LF_DISTATTACK|CT_PORTS|PT_LIMIT) " /etc/csf/csf.conf; }; nstat -az TcpExtListenOverflows TcpExtListenDrops TcpExtTCPReqQFullDoCookies TcpExtTCPReqQFullDrop 2>/dev/null | tail -4; sysctl net.core.somaxconn net.ipv4.tcp_max_syn_backlog net.ipv4.tcp_syncookies net.ipv4.tcp_tw_reuse; (timeout 75 tcpdump -nn -q -i any "tcp port 443 and tcp[tcpflags] & (tcp-syn) != 0" 2>/dev/null > /tmp/wabek-syn &) ' 2>/dev/null
-( run $P 500 40 /tmp/r1 | sed 's/^/new:  /' ) & ( run https://waabek.com 500 40 /tmp/r2 | sed 's/^/live: /' ) & wait
-( run $P 200 60 /tmp/r3 | sed 's/^/new, more at once: /' )
-ssh wabek-host 'sleep 3; pkill -f "tcpdump -nn -q -i any tcp port 443" ; awk "{for(i=1;i<=NF;i++) if(\$i==\">\"){split(\$(i-1),a,\".\"); print a[1]\".\"a[2]\".\"a[3]\".\"a[4], a[5]}}" /tmp/wabek-syn | grep -v ^95.217 | sort | uniq -c | awk "{n++; ip[\$2]++; if(\$1>1){r++; rip[\$2]++}} END {print \"connections:\", n, \"repeated knocks (dropped at first):\", r+0; for(i in rip) print \"  \", i, \"tried again\", rip[i], \"of\", ip[i]}" | sort -k5 -rn | head -14; rm -f /tmp/wabek-syn; nstat -az TcpExtListenOverflows TcpExtListenDrops 2>/dev/null | tail -2; dmesg -T 2>/dev/null | grep -iE "Firewall.*DPT=443|connlimit" | tail -3 | cut -c1-200' 2>/dev/null
+run() { local b=$1 n=$2 c=$3 f=/tmp/r$RANDOM; seq 1 $n | xargs -P $c -I{} curl -s -m 60 -o /dev/null -w '%{http_code} %{exitcode} %{time_total} %{time_connect} %{time_appconnect}\n' "$b?z=$RANDOM{}" > $f; echo "$(awk '{print $1,$2}' $f | sort | uniq -c | paste -sd';') middle/max $(sort -k3 -n $f | awk '{a[NR]=$3} END {print a[int((NR+1)/2)]"/"a[NR]}')$(awk '$3>5{print " SLOW "$0}' $f | head -3 | paste -sd';')"; }
+for r in 1 2 3; do
+ ( echo "new  plans $(run $P/api/plans 60 10)" ) & ( echo "live plans $(run https://waabek.com/api/plans 60 10)" ) & wait
+ ( echo "new  blog  $(run $P/blog 30 6)" ) & ( echo "live blog  $(run https://waabek.com/blog 30 6)" ) & wait
+done
+ssh wabek-host 'journalctl -u wabek-db-rest -u wabek-db-gw -u wabek-db-long --since -40min --no-pager -o cat | grep -iE "error|timeout|refused|aborted" | cut -c1-200 | sort | uniq -c | sort -rn | head -5' 2>/dev/null; echo end
