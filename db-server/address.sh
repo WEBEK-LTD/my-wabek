@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # https://db.webek.org → the database on this server: /rest/v1/ and /storage/v1/ only, a caller needs a key.
-set -euo pipefail
+set -euo pipefail; umask 022
 DOMAIN=db.webek.org; PORT=54321; root=webek.org; sub=db
 owner=$(/scripts/whoowns "$DOMAIN" 2>/dev/null || true)
 ip=$(curl -fsS4 https://api.ipify.org); dns=$(getent ahostsv4 $DOMAIN | awk 'NR==1{print $1}' || true); echo "dns: ${dns:-none}, server: $ip"
