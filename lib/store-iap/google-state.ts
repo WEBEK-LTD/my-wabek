@@ -68,7 +68,11 @@ export function mapGoogleSubscription(sub: SubscriptionPurchaseV2, now = Date.no
   const parsed = item ? parseGoogleProduct(item.productId, basePlanId) : null
   const expiresAt = item?.expiryTime ? Date.parse(item.expiryTime) : null
   const startAt = sub.startTime ? Date.parse(sub.startTime) : null
-  const autoRenew = item?.autoRenewingPlan ? item.autoRenewingPlan.autoRenewEnabled !== false : null
+  // A smaller plan chosen for the next renewal: Play turns auto-renew off on the current item and adds
+  // the new one without an expiry. The subscription goes on, so it must not look cancelled.
+  const changesAtRenewal = !!item && (!!item.deferredItemReplacement
+    || (sub.lineItems || []).some(i => i !== item && /^wabek_/.test(i.productId || '') && !i.expiryTime && i.autoRenewingPlan?.autoRenewEnabled !== false))
+  const autoRenew = changesAtRenewal ? true : item?.autoRenewingPlan ? item.autoRenewingPlan.autoRenewEnabled !== false : null
   const inTrial = !!item && (item.offerPhase
     ? !!item.offerPhase.freeTrial
     // Older responses have no offerPhase: the trial offer within its first 3 days.
