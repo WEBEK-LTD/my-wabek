@@ -29,10 +29,11 @@ systemctl start wabek-db-backup.service || { journalctl -u wabek-db-backup -n 20
 journalctl -u wabek-db-backup -n 6 --no-pager -o cat | grep backup
 . /etc/wabek-db/keys.env; F=$(ls -1 /var/lib/wabek-db/backup/db/*.dump | tail -1)
 sql() { podman exec -i -e PGPASSWORD=$PG_PASSWORD wabek-db-pg psql -h 127.0.0.1 -p 54322 -U supabase_admin -v ON_ERROR_STOP=1 -qAtX "$@"; }
-sql -d postgres -c "drop database if exists restore_check" -c "create database restore_check template template0"
-sql -d restore_check -c "create schema extensions; create extension btree_gist schema extensions; create extension pgcrypto schema extensions; create extension \"uuid-ossp\" schema extensions; drop schema public cascade; create schema public authorization pg_database_owner"
-podman exec -i -e PGPASSWORD=$PG_PASSWORD wabek-db-pg pg_restore -h 127.0.0.1 -p 54322 -U supabase_admin -d restore_check -n public -n backup_before_576 --no-acl < $F 2>&1 | grep -vE "already exists" | grep -E "^pg_restore: error" | head -5 || true
+sql -d postgres -c "set client_min_messages=error" -c "drop database if exists restore_check with (force)" -c "create database restore_check template template0"
+sql -d restore_check -c "create schema extensions; create schema backup_before_576; create extension btree_gist schema extensions; create extension pgcrypto schema extensions; create extension \"uuid-ossp\" schema extensions; drop schema public cascade; create schema public authorization pg_database_owner"
+podman exec -i -e PGPASSWORD=$PG_PASSWORD wabek-db-pg pg_restore -h 127.0.0.1 -p 54322 -U supabase_admin -d restore_check -n public -n backup_before_576 --no-acl < $F > /tmp/wabek-restore.log 2>&1 || true
+grep "^pg_restore: error" /tmp/wabek-restore.log | cut -c1-200 | sort | uniq -c | head -5 || true; rm -f /tmp/wabek-restore.log
 C="select count(*)||' tables, '||coalesce(sum((xpath('/row/c/text()', query_to_xml(format('select count(*) c from %I.%I', schemaname, tablename), false, true, '')))[1]::text::bigint),0)||' rows' from pg_tables where schemaname='public'"
 echo "restored: $(sql -d restore_check -c "$C")"; echo "database: $(sql -d postgres -c "$C")"
-sql -d postgres -c "drop database restore_check"
+sql -d postgres -c "drop database restore_check with (force)"
 systemctl list-timers wabek-db-backup.timer --no-pager | sed -n 2p; du -sh /var/lib/wabek-db/backup | cut -f1
