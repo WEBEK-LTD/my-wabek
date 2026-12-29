@@ -45,7 +45,7 @@ Set **Root Directory** to `/wabek-baileys` in Railway settings.
 | `SERVER_SECRET` | **Required.** Long random shared secret (must match `WA_WEB_SERVER_SECRET` in Netlify). If it is missing, short or still `change-this-secret` the server warns at startup and every hour. |
 | `WABEK_EVENTS_URL` | e.g. `https://waabek.com/api/whatsapp/wa-web-events` |
 | `WABEK_EVENTS_SECRET` | Same as `SERVER_SECRET` (default) |
-| `SUPABASE_URL` / `SUPABASE_SERVICE_KEY` | Optional. Session backup (`wa_sessions`) and inbound media upload to the `wa-media` bucket. |
+| `SUPABASE_URL` / `SUPABASE_SERVICE_KEY` | Optional. Session backup (`wa_sessions`; with `SESSIONS_DIR` set at most one copy every half hour per number) and inbound media upload to the `wa-media` bucket. |
 | `UPLOAD_INBOUND_MEDIA` | Optional. `0` = always send inbound media to WABEK as `data:` URLs instead of uploading. |
 | `CRON_SECRET` | Optional. Sent as `x-cron-secret` to the hourly AI review job; set it to WABEK's `CRON_SECRET` (falls back to `SERVER_SECRET`). |
 | `CORS_ALLOWED_ORIGINS` | Optional, comma-separated. No browser origin is allowed by default (server-to-server API). |
