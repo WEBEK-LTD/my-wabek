@@ -1,46 +1,33 @@
 #!/usr/bin/env bash
-# on-runner
-# Builds the site and opens its pages and read-only API routes against the database on the
-# server, through an SSH tunnel. The site runs as a user that can reach nothing but this
-# machine, so nothing can be sent to anyone.
-set -euo pipefail
-cd "$GITHUB_WORKSPACE"
-K=$(ssh wabek-host 'cat /etc/wabek-db/keys.env' 2>/dev/null); get() { grep "^$1=" <<<"$K" | cut -d= -f2-; }
-ssh -fN -L 127.0.0.1:54321:127.0.0.1:54321 wabek-host 2>/dev/null
-export NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321 NEXT_PUBLIC_SUPABASE_ANON_KEY=$(get ANON_KEY) SUPABASE_SERVICE_ROLE_KEY=$(get SERVICE_KEY)
-export JWT_SECRET=$(openssl rand -hex 32) CRON_SECRET=$(openssl rand -hex 16) NEXT_PUBLIC_APP_URL=http://127.0.0.1:3000 NEXT_TELEMETRY_DISABLED=1 NODE_OPTIONS=--max-old-space-size=6144
-echo "tunnel: $(curl -s -o /dev/null -w '%{http_code} %{time_total}s' -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" "$NEXT_PUBLIC_SUPABASE_URL/rest/v1/users?select=id&limit=1")"
-ssh wabek-host '. /etc/wabek-db/keys.env; PODMAN_IGNORE_CGROUPSV1_WARNING=1 podman exec -i -e PGPASSWORD=$PG_PASSWORD wabek-db-pg psql -h 127.0.0.1 -p 54322 -U supabase_admin -d postgres -qAtX' 2>/dev/null <<'X' | sed 's/^/link: /'
-select format('select %L, count(*) from public.%I where %I::text like %L having count(*)>0', c.table_name||'.'||c.column_name, c.table_name, c.column_name, '%ejfchiuhmdfldgcfyvnu.supabase.co%') from information_schema.columns c join pg_tables t on t.schemaname='public' and t.tablename=c.table_name where c.table_schema='public' and c.data_type in ('text','jsonb','json','character varying','ARRAY')
-\gexec
+# Writing, uploads, load, coming back after a stop, and the distance to the site's regions (trial only).
+set -uo pipefail
+[ ! -e /etc/wabek-db/live ] || { echo "live: not tested here"; exit 1; }
+. /etc/wabek-db/keys.env; export PODMAN_IGNORE_CGROUPSV1_WARNING=1 KEY=$SERVICE_KEY ANON=$ANON_KEY
+cat > /tmp/wabek-t.js <<'X'
+const G='http://127.0.0.1:54321',K=process.env.KEY,A=process.env.ANON,h={apikey:K,authorization:'Bearer '+K,'content-type':'application/json'}
+const f=async(m,p,b,x={})=>{const r=await fetch(G+p,{method:m,headers:{...h,...x},body:b&&(typeof b==='string'?b:JSON.stringify(b))});const t=await r.text();let j;try{j=JSON.parse(t)}catch{};return{s:r.status,j,t}}
+const ok=(n,c,d='')=>console.log(c?'ok  ':'FAIL',n,c?'':d)
+;(async()=>{
+ const U='f5d4cb65-8fa9-4484-8c6b-425ca2d7f6e2',R={prefer:'return=representation'}
+ let r=await f('POST','/rest/v1/contacts',{user_id:U,phone:'000000000001',name:'تجربة'},R);const id=r.j?.[0]?.id;ok('insert',r.s===201&&r.j[0].name==='تجربة',r.s+r.t.slice(0,150))
+ r=await f('PATCH','/rest/v1/contacts?id=eq.'+id,{name:'x'},R);ok('update',r.j?.[0]?.name==='x',r.t.slice(0,150))
+ r=await f('POST','/rest/v1/contacts?on_conflict=id',{id,user_id:U,phone:'000000000001',name:'y'},{prefer:'resolution=merge-duplicates,return=representation'});ok('upsert',r.j?.[0]?.name==='y',r.t.slice(0,150))
+ r=await f('DELETE','/rest/v1/contacts?id=eq.'+id,null,R);ok('delete',r.j?.length===1,r.t.slice(0,150))
+ r=await f('DELETE','/rest/v1/contacts');ok('delete without a filter is refused',r.s>=400,r.s)
+ r=await fetch(G+'/rest/v1/users?select=email&limit=3',{headers:{apikey:A,authorization:'Bearer '+A}});const t=await r.text();ok('the public key reads no accounts',r.status>=400||t==='[]',r.status)
+ r=await f('POST','/storage/v1/object/wa-media/trial/a.txt','hello',{'content-type':'text/plain'});ok('upload',r.s===200,r.t.slice(0,150))
+ r=await fetch(G+'/storage/v1/object/public/wa-media/trial/a.txt');ok('public file',await r.text()==='hello')
+ r=await f('POST','/storage/v1/object/sign/crm-files/none.txt',{expiresIn:60});ok('sign a missing file is refused',r.s>=400)
+ r=await f('POST','/storage/v1/object/upload/sign/wa-media/trial/b.txt',{});ok('signed upload address',!!r.j?.url,r.t.slice(0,150))
+ r=await fetch(G+'/storage/v1'+r.j.url,{method:'PUT',body:'b',headers:{'content-type':'text/plain'}});ok('signed upload',r.ok,r.status)
+ r=await f('DELETE','/storage/v1/object/wa-media',{prefixes:['trial/a.txt','trial/b.txt']});ok('delete files',r.j?.length===2,r.t.slice(0,150))
+ const n=3000,ms=[];let i=0,bad=0;const s=Date.now();await Promise.all(Array.from({length:50},async()=>{while(i++<n){const a=Date.now();const r=await fetch(G+'/rest/v1/messages?select=id,content,created_at&order=created_at.desc&limit=30&user_id=eq.'+U,{headers:h});await r.text();if(!r.ok)bad++;ms.push(Date.now()-a)}}));ms.sort((a,b)=>a-b)
+ console.log(`load: ${n} requests, 50 at a time, ${(n/((Date.now()-s)/1000)).toFixed(0)}/s, middle ${ms[n>>1]} ms, 99% ${ms[Math.floor(n*.99)]} ms, failed ${bad}`)
+})()
 X
-(npm ci --no-audit --no-fund --loglevel=error && npm run build) > /tmp/build.log 2>&1 || { tail -40 /tmp/build.log; exit 1; }
-echo "build ok"
-node scripts/check-deploy.mjs > /tmp/check.log 2>&1 || true; grep -iE "missing|fail|error" /tmp/check.log | grep -iE "column|table|function|migration|index|sql" | head -10 | sed 's/^/schema: /'; tail -3 /tmp/check.log | cut -c1-200
-sudo useradd -m apptest; sudo iptables -I OUTPUT ! -o lo -m owner --uid-owner apptest -j REJECT; sudo ip6tables -I OUTPUT ! -o lo -m owner --uid-owner apptest -j REJECT
-chmod o+x /home/runner; chmod -R o+rX .; sudo chown -R apptest .next
-sudo -u apptest --preserve-env=NEXT_PUBLIC_SUPABASE_URL,NEXT_PUBLIC_SUPABASE_ANON_KEY,SUPABASE_SERVICE_ROLE_KEY,JWT_SECRET,CRON_SECRET,NEXT_PUBLIC_APP_URL,NEXT_TELEMETRY_DISABLED "$(command -v node)" node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3000 > /tmp/app.log 2>&1 &
-for i in $(seq 1 40); do curl -s -o /dev/null http://127.0.0.1:3000/robots.txt && break; sleep 1; done
-sudo -u apptest curl -s -m 5 -o /dev/null https://example.com && { echo "outside is reachable: stop"; exit 1; } || echo "outside: closed"
-cat > /tmp/t.mjs <<'X'
-import fs from 'fs'; import path from 'path'; import { createRequire } from 'module'
-const { SignJWT } = await import(createRequire(process.cwd() + '/x.js').resolve('jose').replace('/node/cjs/', '/node/esm/').replace('.cjs', '.js')).catch(() => import(process.cwd() + '/node_modules/jose/dist/webapi/index.js'))
-const B = 'http://127.0.0.1:3000', id = 'f5d4cb65-8fa9-4484-8c6b-425ca2d7f6e2', D = process.env.NEXT_PUBLIC_SUPABASE_URL, H = { apikey: process.env.SUPABASE_SERVICE_ROLE_KEY, authorization: 'Bearer ' + process.env.SUPABASE_SERVICE_ROLE_KEY }
-const [u] = await (await fetch(`${D}/rest/v1/users?id=eq.${id}&select=email`, { headers: H })).json()
-const token = await new SignJWT({ userId: id, email: u.email, role: 'admin', tv: 0 }).setProtectedHeader({ alg: 'HS256' }).setIssuedAt().setExpirationTime('1h').sign(new TextEncoder().encode(process.env.JWT_SECRET))
-const files = (d, o = []) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); e.isDirectory() ? files(p, o) : /\.tsx?$/.test(e.name) && o.push(p) } return o }
-const all = files('pages').map(f => '/' + f.slice(6).replace(/\.tsx?$/, '').replace(/(^|\/)index$/, '')).filter(p => !/\[|^\/_|^\/(404|500)/.test(p))
-const skip = /\/(cron|webhooks?|oauth|logout|callback|worker|run|send|sync|test)\b|cron/i
-async function sweep(name, list) {
-  const by = {}, bad = [], ms = [], left = [...list]
-  await Promise.all(Array.from({ length: 6 }, async () => { while (left.length) { const p = left.pop(), t = Date.now(); let s
-    try { const r = await fetch(B + p, { headers: { cookie: `wabek_token=${token}` }, redirect: 'manual', signal: AbortSignal.timeout(30000) }); s = r.status; const b = await r.text(); if (s >= 500) bad.push(`${p} ${s} ${b.slice(0, 140)}`) } catch (e) { s = e.name; bad.push(`${p} ${s}`) }
-    ms.push([Date.now() - t, p]); by[s] = (by[s] || 0) + 1 } }))
-  ms.sort((a, b) => a[0] - b[0]); console.log(`${name}: ${list.length} ${JSON.stringify(by)} middle ${ms[ms.length >> 1][0]} ms, slowest ${ms.slice(-3).map(x => x[1] + ' ' + x[0]).join(', ')}`); bad.sort().forEach(b => console.log('   ', b))
-}
-await sweep('pages', all.filter(p => !p.startsWith('/api')))
-await sweep('api', all.filter(p => p.startsWith('/api') && !skip.test(p)))
-for (const p of ['/api/auth/me', '/api/contacts?limit=5', '/api/inbox/conversations', '/api/campaigns', '/api/admin/users?limit=5', '/api/messages?limit=5']) { const r = await fetch(B + p, { headers: { cookie: `wabek_token=${token}` } }); const t = await r.text(); console.log('sample', p, r.status, t.length, 'bytes') }
-X
-node /tmp/t.mjs
-echo "app log:"; grep -iE "error|refused|PGRST|42[0-9A-Z]{3}" /tmp/app.log | sed -E 's/[0-9a-f-]{36}/<id>/g' | cut -c1-200 | sort | uniq -c | sort -rn | head -25
+/opt/wabek-node/bin/node /tmp/wabek-t.js; rm -f /tmp/wabek-t.js
+podman kill -s KILL wabek-db-pg >/dev/null; T=$SECONDS
+for i in $(seq 1 60); do sleep 1; [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' -H "apikey: $SERVICE_KEY" -H "Authorization: Bearer $SERVICE_KEY" 'http://127.0.0.1:54321/rest/v1/users?select=id&limit=1')" = 200 ] && break; done; echo "killed by force: answering again after $((SECONDS-T))s"
+sleep 5; for n in pg rest auth storage gw; do echo -n "$n=$(systemctl is-active wabek-db-$n) "; done; echo
+for r in eu-west-2 eu-central-1 eu-north-1; do echo "$r $(for k in 1 2 3; do curl -s -o /dev/null -m 5 -w '%{time_connect} %{time_namelookup}\n' https://dynamodb.$r.amazonaws.com/ping | awk '{printf "%.0f ", ($1-$2)*1000}'; done)ms"; done
+podman stats --no-stream --format '{{.Name}} {{.MemUsage}} {{.CPUPerc}}' | grep wabek
