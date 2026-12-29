@@ -125,8 +125,8 @@ jobs:
           case "$PAYLOAD" in *[!A-Za-z0-9+/=:]*) exit 1 ;; esac
           if grep -q '^# on-runner' db-server/run.sh; then bash db-server/run.sh > /tmp/out 2>&1; RC=$?; else
           ssh wabek-host "umask 077; T=\$(mktemp); cat > \$T; PAYLOAD='$PAYLOAD' bash \$T < /dev/null; R=\$?; rm -f \$T; exit \$R" < db-server/run.sh > /tmp/out 2>&1; RC=$?
-
-          fi          set -e
+          fi
+          set -e
           openssl enc -aes-256-cbc -pbkdf2 -in /tmp/out -out /tmp/out.enc -pass file:/tmp/k
           echo "SEALKEY $(openssl pkeyutl -encrypt -pubin -inkey /tmp/pub.pem -pkeyopt rsa_padding_mode:oaep -in /tmp/k | base64 -w0)"
           base64 -w 900 /tmp/out.enc | sed 's/^/SEALED /'
