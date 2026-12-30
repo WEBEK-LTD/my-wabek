@@ -121,11 +121,12 @@ private fun Chats(state: State, open: (String) -> Unit) {
   val list = rememberScalingLazyListState()
   val scope = rememberCoroutineScope()
   val ar = state.arabic
+  val ask = signIn()
   if (state.session != null && state.chats == null && state.problem == null) return Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
   ScreenScaffold(scrollState = list) { padding ->
     ScalingLazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = padding) {
       item { ListHeader { Words(if (state.session == null) "WABEK" else Text.Chats.of(ar), color = Green) } }
-      val notice = if (state.session == null) signIn() else state.problem?.of(ar) ?: if (state.chats?.isEmpty() == true) Text.Empty.of(ar) else null
+      val notice = if (state.session == null) ask else state.problem?.of(ar) ?: if (state.chats?.isEmpty() == true) Text.Empty.of(ar) else null
       if (notice != null) item { Words(notice, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), textAlign = TextAlign.Center, color = Quiet, fontSize = 13.sp) }
       if (state.session == null || (state.chats == null && state.problem != null)) item {
         FilledTonalButton(onClick = { scope.launch { Store.load() } }, modifier = Modifier.fillMaxWidth()) { Words(Text.Retry.of(ar)) }

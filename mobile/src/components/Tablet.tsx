@@ -15,6 +15,8 @@ import Leads from '@/app/leads/index'
 import Companies from '@/app/companies/index'
 import TeamChat from '@/app/team-chat/index'
 import Support from '@/app/support/index'
+import Campaigns from '@/app/campaigns/index'
+import Team from '@/app/team/index'
 
 const LISTS: Record<PaneKey, { List: React.ComponentType; icon: IconName; text: Key }> = {
   inbox: { List: Inbox, icon: 'chat', text: 'pick_chat' },
@@ -25,6 +27,8 @@ const LISTS: Record<PaneKey, { List: React.ComponentType; icon: IconName; text: 
   companies: { List: Companies, icon: 'building', text: 'pick_company' },
   'team-chat': { List: TeamChat, icon: 'chat', text: 'pick_chat' },
   support: { List: Support, icon: 'headset', text: 'pick_ticket' },
+  campaigns: { List: Campaigns, icon: 'send', text: 'pick_campaign' },
+  team: { List: Team, icon: 'users', text: 'pick_member' },
 }
 
 /** Screens drawn on white: what is left and right of the column is white too. */

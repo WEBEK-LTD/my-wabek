@@ -4,6 +4,7 @@ import { router } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient'
 import { useI18n, type Key } from '@/i18n'
+import { useWT } from '@/i18n/work'
 import { useAuth } from '@/lib/auth'
 import { useApi, useErrorText } from '@/lib/useApi'
 import { C, shadow } from '@/lib/theme'
@@ -30,12 +31,16 @@ function sumChart(chart: DashboardStats['daily_chart'], days: number, offset = 0
 export default function Home() {
   const { t, fmtNumber } = useI18n()
   const { me } = useAuth()
+  const wt = useWT()
   const errText = useErrorText()
   const [period, setPeriod] = useState<Period>('today')
   const stats = useApi<DashboardStats>('/api/dashboard/stats', { query: { range: period === '30d' ? 30 : 7 }, pollMs: 30000 })
   const inst = useApi<{ instances: Instance[]; limited?: boolean }>('/api/whatsapp/instances', { pollMs: 30000 })
   // Chats whose last message is the customer's. An older server does not know the filter (no `ai` in its answer).
   const inbox = useApi<{ conversations: Conversation[]; total: number; ai?: string[] }>('/api/inbox', { query: { status: 'open', ai: 'awaiting' }, pollMs: 15000 })
+
+  const notices = useApi<{ unread_count: number }>('/api/notifications', { query: { limit: 1 }, pollMs: 60000 })
+  const unread = notices.data?.unread_count || 0
 
   const hour = new Date().getHours()
   const greet: Key = hour < 12 ? 'good_morning' : hour < 18 ? 'good_afternoon' : 'good_evening'
@@ -61,7 +66,7 @@ export default function Home() {
   const rate = period === 'today' ? kpi.delivery : s?.delivery_rate ?? 0
 
   const refreshing = stats.refreshing || inst.refreshing || inbox.refreshing
-  const onRefresh = () => { void stats.refresh(); void inst.refresh(); void inbox.refresh() }
+  const onRefresh = () => { void stats.refresh(); void inst.refresh(); void inbox.refresh(); void notices.silentReload() }
 
   const periods: { key: Period; label: Key }[] = [{ key: 'today', label: 'period_today' }, { key: '7d', label: 'period_7d' }, { key: '30d', label: 'period_30d' }]
   const quick: { icon: IconName; label: Key; bg: string; fg: string; to: string }[] = [
@@ -86,6 +91,7 @@ export default function Home() {
                 <T w="semibold" size={17} color={C.onDeep} numberOfLines={1}>{firstName}</T>
               </View>
               <IconBtn name="headset" label={t('contact_support')} tone="dark" onPress={() => router.push('/support')} />
+              <IconBtn name="bell" label={unread ? `${wt('wk_no_title')}, ${wt('wk_no_unread_n', { n: fmtNumber(unread) })}` : wt('wk_no_title')} tone="dark" badge={unread > 0} onPress={() => router.push('/notifications')} />
             </View>
             {restricted ? null : <View style={{ flexDirection: 'row', gap: 8, marginTop: 18 }}>
               {periods.map(p => {

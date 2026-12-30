@@ -302,7 +302,10 @@ export default function CampaignDetailPage() {
         {campaign.status === 'paused' && meta.paused_reason === 'account_suspended' && (
           <Notice tone="danger" icon={ExclamationTriangleIcon} title={t('paused_suspended_title')}>{t('paused_suspended_body')}</Notice>
         )}
-        {campaign.status === 'paused' && meta.paused_reason !== 'plan_limit' && !trouble && campaign.instance_id && processed > 0 && (
+        {campaign.status === 'paused' && meta.paused_reason === 'budget_cap' && (
+          <Notice tone="warning" icon={ExclamationTriangleIcon} action={canManage ? <Button size="sm" variant="secondary" href="/dashboard/messaging-costs">{t('open_costs')}</Button> : undefined}>{tc('start_budget_cap')}</Notice>
+        )}
+        {campaign.status === 'paused' && !['plan_limit', 'budget_cap'].includes(String(meta.paused_reason)) && !trouble && campaign.instance_id && processed > 0 && (
           <Notice tone="warning" icon={PauseIcon}>{t('paused_note', { done: fmtNum(processed), total: fmtNum(f.total) })}</Notice>
         )}
         {trouble && trouble !== 'hold_open_placeholders' && (

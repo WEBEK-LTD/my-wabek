@@ -37,3 +37,10 @@ export async function uploadFile(file: PickedFile) {
   }
   return api<{ url: string; mimeType: string; filename: string }>('/api/whatsapp/chat-upload', { method: 'POST', form })
 }
+
+/** File types and size Meta takes in the header of a template. */
+export const TPL_FILES = {
+  image: { types: ['image/jpeg', 'image/png'], mb: 5 },
+  video: { types: ['video/mp4', 'video/3gpp'], mb: 16 },
+  document: { types: ['application/pdf'], mb: 16 },
+}

@@ -4,13 +4,14 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
 import { toLatinDigits } from '@/lib/bot-text'
 import { likeText, orValue } from '@/lib/pg-filter'
+import { failureReason } from '@/lib/message-logs/reasons'
 import { applyContactAccess, innerContact, recordAccess } from '@/lib/governance/scope'
 
 /**
  * Campaign report data.
  *
  *   GET /api/campaigns/:id/messages?summary=1
- *     → { counts: { total, pending, sent, delivered, read, failed }, reasons: [{ reason, code, count }] }
+ *     → { counts: { total, pending, sent, delivered, read, failed }, reasons: [{ reason, code, count, key }] }   key: lib/message-logs/reasons.ts
  *     Counted in SQL (no row download, no 1000-row cap).
  *
  *   GET /api/campaigns/:id/messages?status=all|sent|delivered|read|failed|pending&q=&limit=50&offset=0
@@ -87,7 +88,7 @@ async function summary(db: Db, campaignId: string, userId: string) {
     }
     reasons = Array.from(map.values()).sort((a, b) => b.count - a.count).slice(0, 20)
   }
-  return { counts, reasons }
+  return { counts, reasons: reasons.map(r => ({ ...r, key: failureReason(r.code, r.reason) })) }
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {

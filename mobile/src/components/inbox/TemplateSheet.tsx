@@ -5,19 +5,12 @@ import { useI18n } from '@/i18n'
 import { useInboxT } from '@/i18n/inbox'
 import { api } from '@/lib/api'
 import { useErrorText } from '@/lib/useApi'
-import { pickDocument, pickMedia, uploadFile } from '@/lib/inbox/files'
+import { pickDocument, pickMedia, TPL_FILES, uploadFile } from '@/lib/inbox/files'
 import { templateRequest, tplFile, tplLink, tplVars, TPL_HEADER } from '@/lib/inbox/logic'
 import { C } from '@/lib/theme'
 import type { Template } from '@/lib/types'
 import { Modal } from '@/components/AppModal'
 import { Btn, Field, Loader, Ltr, T } from '@/components/ui'
-
-/** File types and size Meta takes in the header of a template. */
-const TPL_FILES = {
-  image: { types: ['image/jpeg', 'image/png'], mb: 5 },
-  video: { types: ['video/mp4', 'video/3gpp'], mb: 16 },
-  document: { types: ['application/pdf'], mb: 16 },
-}
 
 /** Choose an approved template of a Cloud API number, fill it in and send it. */
 export function TemplateSheet({ instanceId, onClose, onSend }: { instanceId: string; onClose: () => void; onSend: (template: ReturnType<typeof templateRequest>) => Promise<void> }) {

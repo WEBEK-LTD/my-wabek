@@ -314,7 +314,7 @@ export function TopBar({ title, onBack, right, dark, subtitle }: { title: string
         <IconBtn name="back" label={t('back')} tone={dark ? 'dark' : 'light'} size={40} onPress={onBack || (() => (router.canGoBack() ? router.back() : router.replace('/home')))} />
       ) : null}
       <View style={{ flex: 1 }}>
-        <T w="bold" size={20} color={dark ? C.onDeep : C.ink} accessibilityRole="header" numberOfLines={1}>{title}</T>
+        <T w="bold" size={20} color={dark ? C.onDeep : C.ink} accessibilityRole="header" numberOfLines={1} style={{ alignSelf: 'flex-start' }}>{title}</T>
         {subtitle ? <T size={12} color={dark ? C.onDeepMuted : C.muted} numberOfLines={1}>{subtitle}</T> : null}
       </View>
       {right}

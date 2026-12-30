@@ -66,7 +66,7 @@ export function useApi<T>(
 /** Human message for an API error, in the current language. */
 export function useErrorText() {
   const { t, lang } = useI18n()
-  return (e: unknown): string => {
+  return useCallback((e: unknown): string => {
     if (!(e instanceof ApiError)) return t('error_generic')
     if (e.status === 0) return t('error_network')
     if (e.status === 401) return t('error_session')
@@ -81,7 +81,7 @@ export function useErrorText() {
     // Server messages are English: show them as-is in English only.
     if (lang === 'en' && e.message && !/^HTTP \d+$/.test(e.message)) return e.message
     return statusText(e.status, lang) || t(e.status === 403 ? 'error_forbidden' : 'error_generic')
-  }
+  }, [t, lang])
 }
 
 const OWN_TEXT: Record<string, Key> = {
