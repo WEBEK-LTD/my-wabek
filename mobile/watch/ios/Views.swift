@@ -25,6 +25,11 @@ func when(_ at: String?, arabic: Bool) -> String {
   return f.string(from: date)
 }
 
+extension View {
+  /// The language of the app may differ from the watch's. The bar with the clock and the way back stays the watch's own.
+  func reading(_ arabic: Bool) -> some View { environment(\.layoutDirection, arabic ? .rightToLeft : .leftToRight) }
+}
+
 struct RootView: View {
   @EnvironmentObject private var store: Store
   @Environment(\.scenePhase) private var phase
@@ -65,6 +70,7 @@ struct ChatsView: View {
         ProgressView()
       }
     }
+    .reading(store.arabic)
     .navigationTitle(store.t(.chats))
   }
 }
@@ -141,16 +147,17 @@ struct ThreadView: View {
             TextFieldLink(prompt: Text(store.t(.reply))) {
               Label(store.t(.reply), systemImage: "arrowshape.turn.up.left.fill").frame(maxWidth: .infinity)
             } onSubmit: { send($0) }
-              .buttonStyle(.borderedProminent).tint(Brand.teal).disabled(sending != nil).padding(.top, 6).id("reply")
+              .buttonStyle(.borderedProminent).tint(Brand.teal).disabled(sending != nil).padding(.top, 6).frame(maxWidth: .infinity).id("reply")
             Text(store.t(.quick)).font(.caption2).foregroundStyle(.secondary).padding(.top, 4)
             ForEach(Text_.quickReplies, id: \.self) { q in
-              Button { send(store.t(q)) } label: { Text(store.t(q)).frame(maxWidth: .infinity) }.disabled(sending != nil)
+              Button { send(store.t(q)) } label: { Text(store.t(q)).frame(maxWidth: .infinity) }.disabled(sending != nil).frame(maxWidth: .infinity)
             }
           }
         }
       }
       .onChange(of: messages?.last?.id) { withAnimation { scroll.scrollTo("reply", anchor: .bottom) } }
     }
+    .reading(store.arabic)
     .navigationTitle(ref.name)
     .task {
       while !Task.isCancelled {

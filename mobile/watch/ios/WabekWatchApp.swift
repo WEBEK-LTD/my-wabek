@@ -11,7 +11,6 @@ struct WabekWatchApp: App {
     WindowGroup {
       RootView()
         .environmentObject(store)
-        .environment(\.layoutDirection, store.arabic ? .rightToLeft : .leftToRight)
         .environment(\.locale, Locale(identifier: store.arabic ? "ar" : "en"))
         .tint(Brand.teal)
     }
