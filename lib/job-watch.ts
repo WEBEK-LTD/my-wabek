@@ -3,9 +3,21 @@
 // last good run, and the hourly governance job tells the admins when a note is old.
 import { supabaseAdmin } from './supabase'
 import { insertCodedNotification } from './notification-codes'
+import { renderEmail } from './email-templates'
+import { appBaseUrl, sendEmail } from './email'
+import { sendAdminPush } from './mobile-push'
 
-/** Minutes without a good run that mean "three runs in a row failed". */
-const WATCHED = { 'crm-jobs': 20, 'email-marketing': 20 } as const
+/** Minutes without a good run that mean "three runs in a row failed"; for the backups, that one was missed. */
+const WATCHED = { 'crm-jobs': 20, 'email-marketing': 20, 'db-backup': 13 * 60, 'db-backup-offsite': 30 * 60 } as const
+/**
+ * The database server writes these notes itself after a good backup (docs/database-server.md).
+ * Losing them is worse than a late campaign, so the admins also get an email and a phone notice.
+ */
+const BACKUPS = {
+  'db-backup': { code: 'backup_stalled', title: 'The database backup is not running', body: 'No successful backup on the database server for {hours} hours.' },
+  'db-backup-offsite': { code: 'backup_offsite_stalled', title: 'The outside database copy is not running', body: 'No successful copy outside the database server for {hours} hours.' },
+} as const
+const isBackup = (job: WatchedJob): job is keyof typeof BACKUPS => job in BACKUPS
 export type WatchedJob = keyof typeof WATCHED
 const okKey = (job: string) => `job_ok_${job}`
 const toldKey = (job: string) => `job_told_${job}`
@@ -49,6 +61,19 @@ export async function reportStalledJobs(now = Date.now()): Promise<string[]> {
     const { error: noteErr } = await put(toldKey(job), { at: new Date(now).toISOString() })
     if (noteErr) throw new Error(noteErr.message) // without the note the admins would be told every hour
     const { data: admins } = await db.from('users').select('id').eq('role', 'admin').eq('is_active', true).limit(20)
+    if (isBackup(job)) {
+      const { code, title } = BACKUPS[job], hours = Math.floor(minutes / 60), body = BACKUPS[job].body.replace('{hours}', String(hours))
+      await insertCodedNotification({ userId: (admins || []).map(a => a.id as string), type: 'error', code, params: { hours }, title, body, link: '/admin' })
+      await sendAdminPush(code, { hours })
+      try {
+        const mail = await renderEmail('crm_alert', 'en', { name: 'WABEK team', alert_title: title, message: body, url: `${appBaseUrl()}/admin` })
+        await sendEmail({ to: process.env.ADMIN_EMAIL || 'support@waabek.com', subject: mail.subject, html: mail.html, text: mail.text })
+      } catch (e) {
+        console.error(`[job ${job}] email failed:`, (e as Error)?.message)
+      }
+      stalled.push(job)
+      continue
+    }
     await Promise.all((admins || []).map(a => insertCodedNotification({
       userId: a.id as string, type: 'warning', code: 'job_stalled', params: { job, minutes },
       title: 'A background job is not running', body: `${job} has had no successful run for ${minutes} minutes. See the function logs.`, link: '/admin/logs',

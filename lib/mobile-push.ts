@@ -23,7 +23,7 @@ import type { RecordAccess } from './governance/scope'
 
 export type MobilePushKind = 'message' | 'number_disconnected' | 'number_connected' | 'campaign_done'
   // admins only (sendAdminPush)
-  | 'support_ticket' | 'support_reply' | 'deletion_request'
+  | 'support_ticket' | 'support_reply' | 'deletion_request' | 'backup_stalled' | 'backup_offsite_stalled'
   // the customer: support answered their ticket
   | 'support_answered'
   // CRM (one person: the assignee / the mentioned member — opts.onlyUserId)
@@ -57,6 +57,8 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     support_ticket: { title: 'New support ticket #{number}', body: '{from}: {subject}' },
     support_reply: { title: 'Customer replied on #{number}', body: '{from}: {preview}' },
     deletion_request: { title: 'Account deletion requested', body: '{email} asked to delete their account.' },
+    backup_stalled: { title: 'The database backup is not running', body: 'No successful backup on the database server for {hours} hours.' },
+    backup_offsite_stalled: { title: 'The outside database copy is not running', body: 'No successful copy outside the database server for {hours} hours.' },
     support_answered: { title: 'Support replied to #{number}', body: '{preview}' },
     task_reminder: { title: 'Reminder: {title}', body: '{detail}' },
     task_assigned: { title: '{by} assigned you a task', body: '{title}' },
@@ -85,6 +87,8 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     support_ticket: { title: 'تذكرة دعم جديدة #{number}', body: '{from}: {subject}' },
     support_reply: { title: 'رد العميل على #{number}', body: '{from}: {preview}' },
     deletion_request: { title: 'طلب حذف حساب', body: '{email} طلب حذف حسابه.' },
+    backup_stalled: { title: 'النسخ الاحتياطي لقاعدة البيانات متوقف', body: 'لم تنجح أي نسخة احتياطية على سيرفر القاعدة منذ {hours} ساعة.' },
+    backup_offsite_stalled: { title: 'النسخة الاحتياطية خارج السيرفر متوقفة', body: 'لم تنجح أي نسخة خارج سيرفر القاعدة منذ {hours} ساعة.' },
     support_answered: { title: 'الدعم رد على #{number}', body: '{preview}' },
     task_reminder: { title: 'تذكير: {title}', body: '{detail}' },
     task_assigned: { title: 'أسند إليك {by} مهمة', body: '{title}' },
@@ -113,6 +117,8 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     support_ticket: { title: 'Nouveau ticket de support #{number}', body: '{from} : {subject}' },
     support_reply: { title: 'Réponse du client sur #{number}', body: '{from} : {preview}' },
     deletion_request: { title: 'Suppression de compte demandée', body: '{email} a demandé la suppression de son compte.' },
+    backup_stalled: { title: 'La sauvegarde de la base ne tourne plus', body: 'Aucune sauvegarde réussie sur le serveur de base de données depuis {hours} heures.' },
+    backup_offsite_stalled: { title: 'La copie externe de la base ne tourne plus', body: 'Aucune copie réussie hors du serveur de base de données depuis {hours} heures.' },
     support_answered: { title: 'Le support a répondu à #{number}', body: '{preview}' },
     task_reminder: { title: 'Rappel : {title}', body: '{detail}' },
     task_assigned: { title: '{by} vous a attribué une tâche', body: '{title}' },
@@ -141,6 +147,8 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     support_ticket: { title: 'Yeni destek talebi #{number}', body: '{from}: {subject}' },
     support_reply: { title: 'Müşteri #{number} talebine yanıt verdi', body: '{from}: {preview}' },
     deletion_request: { title: 'Hesap silme talebi', body: '{email} hesabının silinmesini istedi.' },
+    backup_stalled: { title: 'Veritabanı yedeği çalışmıyor', body: 'Veritabanı sunucusunda {hours} saattir başarılı yedek yok.' },
+    backup_offsite_stalled: { title: 'Sunucu dışı veritabanı kopyası çalışmıyor', body: 'Veritabanı sunucusu dışında {hours} saattir başarılı kopya yok.' },
     support_answered: { title: 'Destek #{number} talebine yanıt verdi', body: '{preview}' },
     task_reminder: { title: 'Hatırlatma: {title}', body: '{detail}' },
     task_assigned: { title: '{by} size bir görev atadı', body: '{title}' },
@@ -175,6 +183,8 @@ const MEMBER_GROUP: Record<MobilePushKind, PermGroup | null | 'never'> = {
   support_ticket: 'never',
   support_reply: 'never',
   deletion_request: 'never',
+  backup_stalled: 'never',
+  backup_offsite_stalled: 'never',
   task_reminder: 'crm',
   task_assigned: 'crm',
   crm_mention: 'crm',
@@ -205,6 +215,8 @@ const ROUTE: Record<MobilePushKind, string> = {
   support_ticket: 'admin_support',
   support_reply: 'admin_support',
   deletion_request: 'admin_users',
+  backup_stalled: 'admin_users',
+  backup_offsite_stalled: 'admin_users',
   support_answered: 'support',
   task_reminder: 'tasks',
   task_assigned: 'tasks',
@@ -235,6 +247,8 @@ const PREF: Record<MobilePushKind, string> = {
   support_ticket: 'admin',
   support_reply: 'admin',
   deletion_request: 'admin',
+  backup_stalled: 'admin',
+  backup_offsite_stalled: 'admin',
   support_answered: 'messages',
   task_reminder: 'tasks',
   task_assigned: 'tasks',
@@ -461,8 +475,8 @@ export async function sendMobilePush(
   }
 }
 
-/** Admin alerts (support tickets, deletion requests) to every admin's app. Never throws. */
-export async function sendAdminPush(kind: Extract<MobilePushKind, 'support_ticket' | 'support_reply' | 'deletion_request'>, vars: Vars, extra: Record<string, string> = {}): Promise<void> {
+/** Admin alerts (support tickets, deletion requests, missed backups) to every admin's app. Never throws. */
+export async function sendAdminPush(kind: Extract<MobilePushKind, 'support_ticket' | 'support_reply' | 'deletion_request' | 'backup_stalled' | 'backup_offsite_stalled'>, vars: Vars, extra: Record<string, string> = {}): Promise<void> {
   try {
     const { data } = await supabaseAdmin().from('users').select('id').eq('role', 'admin').eq('is_active', true).limit(20)
     await Promise.all((data || []).map(a => sendMobilePush(a.id as string, kind, vars, extra)))

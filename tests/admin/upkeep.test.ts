@@ -57,6 +57,19 @@ test('jobs: a good run is noted, a failed one is not, admins hear once a day', a
   assert.deepEqual(await reportStalledJobs(at + 26 * 3600_000), ['crm-jobs'])
 })
 
+test('backups: silent until the server wrote a note, then one missed backup is told once a day', async () => {
+  const { reportStalledJobs } = await import('../../lib/job-watch')
+  const at = Date.parse('2026-12-30T01:23:00Z'), H = 3600_000, note = (key: string) => ({ key, value: { at: new Date(at).toISOString() } })
+  tables.system_settings.push(note('job_ok_db-backup'))
+  assert.deepEqual(await reportStalledJobs(at + 12 * H), [], 'the next run in 6 hours may be late')
+  assert.deepEqual(await reportStalledJobs(at + 14 * H), ['db-backup'])
+  assert.deepEqual(await reportStalledJobs(at + 15 * H), [])
+  tables.system_settings.push(note('job_ok_db-backup-offsite'))
+  assert.deepEqual(await reportStalledJobs(at + 29 * H), [])
+  assert.deepEqual(await reportStalledJobs(at + 31 * H), ['db-backup-offsite'])
+  assert.deepEqual(tables.notifications.map(n => [n.user_id, n.code, (n.params as { hours: number }).hours]), [['a1', 'backup_stalled', 14], ['a1', 'backup_offsite_stalled', 31]])
+})
+
 test('log lines: neither the phone nor the message id gives the number away', () => {
   assert.ok(!maskPhone('201001234567').includes('1234'))
   const id = 'wamid.HBgMMjAxMDAxMjM0NTY3FQIAERgSQTk4NzY1NDMyMTBBQkNERUYA'

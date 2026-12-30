@@ -36,7 +36,7 @@ export type NotificationCode = 'login_verified' | 'gift_redeemed' | 'payment_fai
   // a campaign the system paused (lib/campaign-hold.ts)
   | 'campaign_number_down' | 'campaign_late' | 'campaign_incomplete' | 'campaign_interrupted'
   // a background job without a good run for a while (lib/job-watch.ts)
-  | 'job_stalled'
+  | 'job_stalled' | 'backup_stalled' | 'backup_offsite_stalled'
   // support tickets nobody answered for a day (lib/support-reminder.ts)
   | 'support_waiting'
   // the status page has shown a problem for a day or longer (lib/service-status-reminder.ts)
