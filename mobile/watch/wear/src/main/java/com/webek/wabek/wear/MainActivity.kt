@@ -129,7 +129,7 @@ private fun Chats(state: State, open: (String) -> Unit) {
       val notice = if (state.session == null) ask else state.problem?.of(ar) ?: if (state.chats?.isEmpty() == true) Text.Empty.of(ar) else null
       if (notice != null) item { Words(notice, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), textAlign = TextAlign.Center, color = Quiet, fontSize = 13.sp) }
       if (state.session == null || (state.chats == null && state.problem != null)) item {
-        FilledTonalButton(onClick = { scope.launch { Store.load() } }, modifier = Modifier.fillMaxWidth()) { Words(Text.Retry.of(ar)) }
+        FilledTonalButton(onClick = { scope.launch { Store.load() } }, modifier = Modifier.fillMaxWidth()) { Words(Text.Retry.of(ar), Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
       }
       items(state.chats.orEmpty(), key = { it.id }) { ChatCard(it, ar) { open(it.id) } }
     }
@@ -212,8 +212,8 @@ private fun Thread(state: State, id: String) {
       items(shown.orEmpty(), key = { it.id }) { Bubble(it, ar) }
       sending?.let { text -> item { Bubble(Message("", text, null, null, mine = true, failed = false), ar) } }
       problem?.let { p -> item { Words(p.of(ar), Modifier.fillMaxWidth().padding(horizontal = 8.dp), color = Color(0xFFFFB870), fontSize = 12.sp, textAlign = TextAlign.Center) } }
-      unsent?.let { text -> item { FilledTonalButton(onClick = { send(text) }, modifier = Modifier.fillMaxWidth(), secondaryLabel = { Words(text, maxLines = 2, overflow = TextOverflow.Ellipsis) }) { Words(Text.Retry.of(ar)) } } }
-      if (shown == null) item { FilledTonalButton(onClick = { problem = null; scope.launch { load() } }, modifier = Modifier.fillMaxWidth()) { Words(Text.Retry.of(ar)) } }
+      unsent?.let { text -> item { FilledTonalButton(onClick = { send(text) }, modifier = Modifier.fillMaxWidth(), secondaryLabel = { Words(text, maxLines = 2, overflow = TextOverflow.Ellipsis) }) { Words(Text.Retry.of(ar), Modifier.fillMaxWidth(), textAlign = TextAlign.Center) } } }
+      if (shown == null) item { FilledTonalButton(onClick = { problem = null; scope.launch { load() } }, modifier = Modifier.fillMaxWidth()) { Words(Text.Retry.of(ar), Modifier.fillMaxWidth(), textAlign = TextAlign.Center) } }
       else {
         item { ReplyButton(ar, sending == null, ::send) }
         item { ListHeader { Words(Text.Quick.of(ar), color = Quiet, fontSize = 12.sp) } }

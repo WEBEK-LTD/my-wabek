@@ -29,7 +29,7 @@ Plans (Starter, Pro, Business) are offered as auto-renewable subscriptions with 
 - Optional store integrations the business connects with its own accounts: Wix, WooCommerce, WHMCS.
 
 6. REGIONS
-The app works the same in every region where it is available. There are no regional differences in features or content.
+The app works the same in every region where it is available.
 
 7. REGULATED INDUSTRY / THIRD-PARTY MATERIAL
 WABEK is not in a regulated industry. All messages and contacts belong to the business using the app. Each business connects its own WhatsApp number or its own Meta WhatsApp Business account and its own store accounts, and must follow Meta's WhatsApp Business policies (in our Terms of Service). We don't provide or resell WhatsApp content or accounts. Brand names of connected services identify those integrations only.
