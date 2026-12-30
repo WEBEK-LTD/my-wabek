@@ -1,0 +1,2 @@
+. /etc/wabek-db/keys.env
+podman exec -i -e PGPASSWORD=$PG_PASSWORD wabek-db-pg psql -h 127.0.0.1 -p 54322 -U supabase_admin -d postgres -qAtX -c "select name ~* 'leon', name ~* 'meto', name ~* 'king', regexp_replace(lower(name),'[^a-z]','','g')='avmetoleonking' from contacts where wa_user_id like 'TR.%'; select left(display_name,20) , status from whatsapp_instances where id::text like 'df5b12a9%' or id::text like 'e509c95a%'" 2>&1 | grep -v cgroups
