@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# After the switch (read only): is the new database being written, by the site and by the QR server?
-. /etc/wabek-db/keys.env; export PODMAN_IGNORE_CGROUPSV1_WARNING=1
-sql() { podman exec -i -e PGPASSWORD=$PG_PASSWORD wabek-db-pg psql -h 127.0.0.1 -p 54322 -U supabase_admin -d postgres -qAtX -c "$1"; }
-date -u +%T
-echo "cron marks: $(sql "select string_agg(key||' '||to_char(updated_at,'HH24:MI:SS'),', ') from (select key,updated_at from system_settings order by updated_at desc limit 8) x")"
-H=(-H "apikey: $SERVICE_KEY" -H "Authorization: Bearer $SERVICE_KEY"); U=https://db.webek.org/storage/v1/object
-echo "file: up $(curl -s -m 20 -o /dev/null -w '%{http_code}' -X POST "${H[@]}" -H 'content-type: text/plain' -d hello $U/wa-media/check/a.txt) open $(curl -s -m 20 $U/public/wa-media/check/a.txt) delete $(curl -s -m 20 -o /dev/null -w '%{http_code}' -X DELETE "${H[@]}" $U/wa-media/check/a.txt)"
-T=$(tail -n 4000 /etc/apache2/logs/domlogs/db.webek.org-ssl_log); echo "answers: $(awk '{print $9}' <<<"$T" | sort | uniq -c | sort -rn | head -8 | paste -sd' ')"
-grep -E '" (4[0-9][0-9]|5[0-9][0-9]) ' <<<"$T" | grep -E 'supabase|postgrest' | sed -E 's/[0-9a-f-]{36}/<id>/g' | awk '{print $6,$7,$9}' | cut -c1-150 | sort | uniq -c | sort -rn | head -8
-echo "tables written since the copy:"; echo "select c.relname from pg_class c" >/dev/null
-sql "select relname||' +'||n_tup_ins||' ~'||n_tup_upd||' -'||n_tup_del from pg_stat_user_tables where schemaname='public' and (last_autoanalyze is not null or n_tup_upd+n_tup_del>0) order by n_tup_upd+n_tup_del desc limit 16"
-W="created_at > '2026-12-29 22:59:51+00'"
-echo "messages since the switch: $(sql "select string_agg(d||' '||status||' '||type||' x'||n||' last '||t, ', ') from (select direction d,status,type,count(*) n,to_char(max(created_at),'HH24:MI:SS') t from messages where $W group by 1,2,3) x")"
-echo "sign-ins and events since: $(sql "select string_agg(action||' x'||n||' last '||t, ', ') from (select action,count(*) n,to_char(max(created_at),'HH24:MI:SS') t from system_logs where $W group by 1) x")"
-echo "newest messages: $(sql "select string_agg(direction||' '||status||' '||to_char(created_at,'HH24:MI:SS'),', ') from (select * from messages order by created_at desc limit 4) x")"
-echo "numbers: $(sql "select string_agg(instance_type||'='||status||' x'||n, ', ') from (select instance_type,status,count(*) n from whatsapp_instances group by 1,2) x")"
-echo "newest cron/system rows: $(sql "select string_agg(action||' '||to_char(created_at,'HH24:MI:SS'),', ') from (select * from system_logs order by created_at desc limit 4) x")"
-echo "sessions saved: $(sql "select string_agg(to_char(updated_at,'HH24:MI:SS'),', ') from wa_sessions")"
-f=/etc/apache2/logs/domlogs/db.webek.org-ssl_log
-journalctl -u wabek-db-rest -u wabek-db-gw -u wabek-db-storage -u wabek-db-long --since -15min --no-pager -o cat | grep -iE '"level":"?(error|50)|error|refused' | cut -c1-220 | sort | uniq -c | sort -rn | head -6
-journalctl -u wabek-db-pg --since -15min --no-pager -o cat | grep -E "ERROR|FATAL" | sed -E 's/^.*(ERROR|FATAL)/\1/' | cut -c1-200 | sort | uniq -c | sort -rn | head -8
-journalctl -u wabek-baileys --since -10min --no-pager -o cat | grep -iE "connected|backup|fail|error|event" | sed -E 's/[0-9]{8,}/<n>/g' | cut -c1-170 | sort | uniq -c | sort -rn | head -12
+# backup_before_576: into a file that is kept, proven by a real restore, and only then removed from the live database.
+set -euo pipefail; umask 077; export PODMAN_IGNORE_CGROUPSV1_WARNING=1; . /etc/wabek-db/keys.env
+sql() { podman exec -i -e PGPASSWORD=$PG_PASSWORD wabek-db-pg psql -h 127.0.0.1 -p 54322 -U supabase_admin -v ON_ERROR_STOP=1 -qAtX "$@"; }
+A=/var/lib/wabek-db/backup/keep; mkdir -p $A; F=$A/backup_before_576.dump
+C="select count(*)||' tables, '||coalesce(sum((xpath('/row/c/text()', query_to_xml(format('select count(*) c from %I.%I', schemaname, tablename), false, true, '')))[1]::text::bigint),0)||' rows' from pg_tables where schemaname='backup_before_576'"
+H=$(sql -d postgres -c "$C"); echo "live: $H, size before $(sql -d postgres -c "select pg_size_pretty(pg_database_size('postgres'))")"
+echo "things outside that use it: $(sql -d postgres -c "select count(*) from pg_depend d join pg_class r on r.oid=d.refobjid join pg_namespace n on n.oid=r.relnamespace and n.nspname='backup_before_576' join pg_class c on c.oid=d.objid join pg_namespace m on m.oid=c.relnamespace and m.nspname not in ('backup_before_576','pg_toast')")"
+podman exec -e PGPASSWORD=$PG_PASSWORD wabek-db-pg pg_dump -h 127.0.0.1 -p 54322 -U supabase_admin -d postgres -Fc -Z 9 -n backup_before_576 > $F.tmp; mv $F.tmp $F; ls -lh $F | awk '{print "archive:",$5}'
+sql -d postgres -c "set client_min_messages=error" -c "drop database if exists restore_check with (force)" -c "create database restore_check template template0"
+sql -d restore_check -c "create schema extensions; create extension btree_gist schema extensions; create extension pgcrypto schema extensions; create extension \"uuid-ossp\" schema extensions"
+podman exec -i -e PGPASSWORD=$PG_PASSWORD wabek-db-pg pg_restore -h 127.0.0.1 -p 54322 -U supabase_admin -d restore_check --no-acl < $F 2>&1 | grep "error" | cut -c1-160 | sort | uniq -c | head -4 || true
+R=$(sql -d restore_check -c "$C"); echo "archive restored: $R"; sql -d postgres -c "drop database restore_check with (force)"
+[ "$R" = "$H" ] || { echo "NOT THE SAME: nothing removed"; exit 1; }
+if [ "${REMOVE:-1}" = 1 ]; then
+  P="select count(*)||' tables' from pg_tables where schemaname='public'"; B=$(sql -d postgres -c "$P")
+  sed -i 's/ -n backup_before_576//' /usr/local/sbin/wabek-db-backup /usr/local/sbin/wabek-db-offsite; grep -c backup_before_576 /usr/local/sbin/wabek-db-backup /usr/local/sbin/wabek-db-offsite || true
+  sql -d postgres -c "set lock_timeout='5s'" -c "drop schema backup_before_576 cascade" 2>&1 | grep -v NOTICE | head -3 || true
+  echo "removed: $(sql -d postgres -c "select count(*)=0 from pg_namespace where nspname='backup_before_576'"), public $B → $(sql -d postgres -c "$P"), size now $(sql -d postgres -c "select pg_size_pretty(pg_database_size('postgres'))")"
+  # the archive travels with the files to the outside copy
+  grep -q "backup/keep" /usr/local/sbin/wabek-db-offsite || sed -i 's#--tag files $D/storage#--tag files $D/storage $D/backup/keep#' /usr/local/sbin/wabek-db-offsite
+  systemctl start wabek-db-backup && systemctl start wabek-db-offsite; journalctl -u wabek-db-backup -u wabek-db-offsite --since -5min --no-pager -o cat | grep -E "^backup |off-site:" | tail -2
+fi
