@@ -23,6 +23,9 @@ const FAILS = 2, AGAIN_MS = 6 * 3600_000
 export function step(state: State, ok: Partial<Record<Part, boolean>>, now: number): { state: State; notices: Notice[] } {
   const down: State['down'] = {}, notices: Notice[] = []
   const at = new Date(now).toISOString(), minutes = (d: Down) => Math.max(1, Math.round((now - Date.parse(d.since)) / 60_000))
+  // Without the database the site cannot work: one message is enough. The site counts as not
+  // told then, so one that stays down after the database is back is still reported.
+  const quiet = ok.database === false
   for (const part of Object.keys(ok) as Part[]) {
     const was = state.down[part]
     if (ok[part]) {
@@ -30,15 +33,13 @@ export function step(state: State, ok: Partial<Record<Part, boolean>>, now: numb
       continue
     }
     const d: Down = was ? { ...was, fails: was.fails + 1 } : { since: at, fails: 1 }
-    if (d.fails >= FAILS && (!d.told || now - Date.parse(d.told) >= AGAIN_MS)) {
+    if (d.fails >= FAILS && !(quiet && part === 'site') && (!d.told || now - Date.parse(d.told) >= AGAIN_MS)) {
       d.told = at
       notices.push({ part, back: false, minutes: minutes(d) })
     }
     down[part] = d
   }
-  // Without the database the site cannot work: one message is enough.
-  const quiet = !!down.database || notices.some(n => n.part === 'database')
-  return { state: { ...state, down }, notices: notices.filter(n => !(quiet && n.part === 'site')) }
+  return { state: { ...state, down }, notices }
 }
 
 type Lang = 'en' | 'ar' | 'fr' | 'tr'

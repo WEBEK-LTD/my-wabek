@@ -46,6 +46,18 @@ test('the site is not reported on its own while the database is down', () => {
   assert.deepEqual(watch.step(a.state, { database: false, site: false, qr: true }, T + 5 * MIN).notices.map(n => n.part), ['database'])
 })
 
+test('a site that stays down after the database is back is reported then, and its return too', () => {
+  let s: State = { down: {}, people: [] }
+  const at = (m: number, database: boolean, site: boolean) => { const r = watch.step(s, { database, site }, T + m * MIN); s = r.state; return r.notices.map(n => `${n.part} ${n.back ? 'back' : 'down'}`) }
+  at(0, false, false)
+  assert.deepEqual(at(5, false, false), ['database down'])
+  assert.deepEqual(at(10, true, false).sort(), ['database back', 'site down'])
+  assert.deepEqual(at(15, true, true), ['site back'])
+  // Back together: the site was never mentioned.
+  s = { down: {}, people: [] }; at(0, false, false); at(5, false, false)
+  assert.deepEqual(at(10, true, true), ['database back'])
+})
+
 test('every language has every text filled in', () => {
   for (const lang of ['en', 'ar', 'fr', 'tr', undefined, 'xx']) for (const part of ['database', 'qr', 'site'] as const) for (const back of [true, false]) {
     const t = watch.textOf({ part, back, minutes: 7 }, lang)
