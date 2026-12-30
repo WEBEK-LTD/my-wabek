@@ -17,7 +17,7 @@ on:
       platform:
         description: Store
         type: choice
-        options: [both, google-play, app-store, app-store-subscriptions, show, apple-check, apple-submit, google-submit, google-submit-wear, google-wear-try]
+        options: [both, google-play, app-store, app-store-subscriptions, show, apple-check, apple-submit, google-submit, google-submit-wear, google-wear-try, google-wear-send]
         default: both
 
 permissions:
@@ -189,7 +189,7 @@ jobs:
         run: VERSION=$(jq -r .expo.version mobile/app.json) node scripts/play-release.mjs
 
   google-wear-try:
-    if: inputs.platform == 'google-wear-try'
+    if: startsWith(inputs.platform, 'google-wear')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -208,4 +208,5 @@ jobs:
           path: ${{ runner.temp }}/build
       - env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-        run: AAB=$(find "$RUNNER_TEMP/build" -name wabek-wear.aab) node scripts/play-wear.mjs
+          SEND: ${{ inputs.platform == 'google-wear-send' && '1' || '' }}
+        run: VERSION=$(jq -r .expo.version mobile/app.json) AAB=$(find "$RUNNER_TEMP/build" -name wabek-wear.aab) node scripts/play-wear.mjs
