@@ -3,6 +3,7 @@ import { createHmac } from 'crypto'
 import { safeEqual } from './security'
 import { wellFormedJson } from './well-formed'
 import { maskPhone } from '@/lib/governance/privacy-logic'
+import { hiddenPhone, isHiddenNumber, waUserId } from '@/lib/channels/types'
 
 // ── Graph API version: ONE place for the whole app ──────────────────────────
 // Every Graph call (messages, media, templates, OAuth, catalog) uses this.
@@ -58,6 +59,15 @@ const waAxios = (accessToken: string) =>
     transformRequest: ([] as AxiosRequestTransformer[]).concat(axios.defaults.transformRequest || [], body => (typeof body === 'string' ? wellFormedJson(body) : body)),
   })
 
+/** Who a message goes to: a phone number in `to`, a customer Meta names only by id (waUserId) in `recipient`. */
+export function metaRecipient(to: string): { to: string } | { recipient: string } {
+  const userId = waUserId(to)
+  if (userId) return { recipient: userId }
+  // The digits of another hidden id are nobody's number, or somebody else's.
+  if (isHiddenNumber(to)) throw new Error('Invalid phone number')
+  return { to: formatPhone(to) }
+}
+
 export async function sendTextMessage({
   phoneNumberId,
   accessToken,
@@ -72,7 +82,7 @@ export async function sendTextMessage({
     const { data } = await client.post(url, {
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
-      to: formatPhone(to),
+      ...metaRecipient(to),
       type: 'text',
       text: { preview_url: previewUrl, body: text },
     })
@@ -129,7 +139,7 @@ export async function sendTemplateMessage({
   const client = waAxios(accessToken)
   const { data } = await client.post(`/${phoneNumberId}/messages`, {
     messaging_product: 'whatsapp',
-    to: formatPhone(to),
+    ...metaRecipient(to),
     type: 'template',
     template: {
       name: templateName,
@@ -164,7 +174,7 @@ export async function sendMediaMessage({
 
   const { data } = await client.post(`/${phoneNumberId}/messages`, {
     messaging_product: 'whatsapp',
-    to: formatPhone(to),
+    ...metaRecipient(to),
     type,
     [type]: mediaPayload,
   })
@@ -348,9 +358,16 @@ export function parseWebhookPayload(body: unknown): {
       const phoneNumberId = value?.metadata?.phone_number_id
 
       for (const msg of value?.messages || []) {
+        // A customer with a WhatsApp username: Meta may leave out the number (`from`, `wa_id`) but always sends its own id.
+        const people: any[] = value?.contacts || []
+        const person = people.find(c => (msg.from_user_id && c?.user_id === msg.from_user_id) || (msg.from && c?.wa_id === msg.from)) || people[0]
+        const userId: string | undefined = msg.from_user_id || person?.user_id || undefined
         messages.push({
           phoneNumberId,
-          from: msg.from,
+          from: msg.from || (userId ? hiddenPhone(userId) : undefined),
+          waUserId: userId,
+          newWaUserId: msg.system?.type === 'user_changed_user_id' && msg.system.previous_user_id && msg.system.user_id
+            ? { from: String(msg.system.previous_user_id), to: String(msg.system.user_id) } : undefined,
           messageId: msg.id,
           timestamp: msg.timestamp,
           type: msg.type,
@@ -364,7 +381,7 @@ export function parseWebhookPayload(body: unknown): {
           audio: msg.audio,
           video: msg.video,
           sticker: msg.sticker,
-          contactName: value?.contacts?.[0]?.profile?.name,
+          contactName: person?.profile?.name || (person?.profile?.username ? `@${person.profile.username}` : undefined),
           referral: msg.referral,
           buttonPayload: msg.interactive?.button_reply?.id ?? msg.interactive?.list_reply?.id ?? msg.button?.payload,
           // Commerce (lib/commerce/chat.ts): shared location and catalog cart.
@@ -376,11 +393,12 @@ export function parseWebhookPayload(body: unknown): {
       }
 
       for (const status of value?.statuses || []) {
+        const recipient = status.recipient_id || (status.recipient_user_id ? hiddenPhone(status.recipient_user_id) : undefined)
         statuses.push({
           phoneNumberId,
           messageId: status.id,
-          recipientId: status.recipient_id,
-          recipient_id: status.recipient_id,
+          recipientId: recipient,
+          recipient_id: recipient,
           status: status.status,
           timestamp: status.timestamp,
           errors: status.errors,
@@ -394,7 +412,12 @@ export function parseWebhookPayload(body: unknown): {
 
 export interface WebhookMessage {
   phoneNumberId: string
+  /** The sender's number, or "<user id>@lid" when Meta does not tell it. */
   from: string
+  /** Meta's id of the sender for this business; also sent along with a number. */
+  waUserId?: string
+  /** Type 'system': the sender has another id from now on. */
+  newWaUserId?: { from: string; to: string }
   messageId: string
   timestamp: string
   type: string

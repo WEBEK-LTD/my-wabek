@@ -11,7 +11,7 @@
 // and the dashboard shows it on the order timeline.
 import { supabaseAdmin } from '@/lib/supabase'
 import { smartSend, smartSendWAWeb, smartSendMedia, resolveProvider, checkSendAllowed, emitMessageSent, isInWindow } from '@/lib/wa-smart-send'
-import { GRAPH_BASE_URL, cleanTemplateText } from '@/lib/whatsapp'
+import { GRAPH_BASE_URL, cleanTemplateText, metaRecipient } from '@/lib/whatsapp'
 import type { KindMessage } from '@/lib/wa-message-kinds'
 import { insertMessage } from '@/lib/message-insert'
 import { waAddress } from '@/lib/channels/types'
@@ -108,7 +108,7 @@ export async function sendInteractive(p: {
   const inst = await pickInstance(p.userId, p.instanceId)
   if (!inst) return { ok: false, error: 'no_instance' }
   if (resolveProvider(inst) !== 'cloud_api' || !inst.phone_number_id || !inst.access_token) return { ok: false, error: 'not_cloud_api' }
-  const phone = String(p.phone || '').replace(/[^0-9]/g, '')
+  const phone = waAddress(p.phone)
   const guard = await checkSendAllowed(p.userId, phone)
   if (!guard.allowed) return { ok: false, error: guard.code || 'blocked' }
   if (!(await isInWindow(p.userId, phone, inst.id))) return { ok: false, error: 'outside_window' }
@@ -116,7 +116,7 @@ export async function sendInteractive(p: {
     const r = await wellFormedFetch(`${GRAPH_BASE_URL}/${inst.phone_number_id}/messages`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${inst.access_token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to: phone, type: 'interactive', interactive: p.interactive }),
+      body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', ...metaRecipient(phone), type: 'interactive', interactive: p.interactive }),
     })
     const data = await r.json().catch(() => ({})) as { messages?: { id?: string }[]; error?: { message?: string } }
     if (!r.ok) return { ok: false, error: data?.error?.message || 'meta_error' }

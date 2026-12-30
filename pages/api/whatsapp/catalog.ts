@@ -2,7 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { memberMayUseInstance } from '@/lib/inbox-access'
 import { supabaseAdmin } from '@/lib/supabase'
-import { GRAPH_BASE_URL } from '@/lib/whatsapp'
+import { GRAPH_BASE_URL, metaRecipient } from '@/lib/whatsapp'
 import { checkSendAllowed } from '@/lib/wa-smart-send'
 import { recipientOutOfScope, recordAccess } from '@/lib/governance/scope'
 import { wellFormedFetch } from '@/lib/well-formed'
@@ -36,7 +36,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const payload: Record<string, unknown> = {
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
-      to,
+      ...metaRecipient(to),
       type: 'interactive',
       interactive: {
         type: 'product_list',

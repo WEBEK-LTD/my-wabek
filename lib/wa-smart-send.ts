@@ -21,7 +21,7 @@ import { emitWebhookEvent, NO_AWAIT_WEBHOOK_SOURCES } from '@/lib/outgoing-webho
 import { isMetaAuthError, markCloudInstanceAuthFailed } from '@/lib/instance-health'
 import { templateForKind } from '@/lib/wa-message-templates'
 import type { KindMessage } from '@/lib/wa-message-kinds'
-import { isHiddenNumber, waAddress } from '@/lib/channels/types'
+import { isHiddenNumber, waAddress, waUserId } from '@/lib/channels/types'
 import { v4 as uuidv4 } from 'uuid'
 import { logId, maskPhone } from '@/lib/governance/privacy-logic'
 import { withCustomerWord } from '@/lib/campaign-text'
@@ -151,6 +151,7 @@ export interface SendGuardResult {
 const planCache = new Map<string, { allowed: boolean; limit: number; current: number; exp: number; logged?: boolean }>()
 
 export function phoneVariants(to: string): string[] {
+  if (isHiddenNumber(to)) return [to] // the digits of a hidden number are no number
   const digits = String(to || '').replace(/[^0-9]/g, '')
   const out = new Set<string>()
   if (to) out.add(String(to))
@@ -321,7 +322,7 @@ async function noteFailure(p: { userId: string; source: string; extraMeta?: Reco
  */
 export async function isInWindow(userId: string, phone: string, instanceId?: string): Promise<boolean> {
   const db = supabaseAdmin()
-  const cleanPhone = phone.replace(/[^0-9]/g, '')
+  const cleanPhone = waAddress(phone)
 
   // WhatsApp's 24-hour window belongs to one business number: only a message
   // the customer sent TO the sending instance opens it. When we know the
@@ -335,7 +336,7 @@ export async function isInWindow(userId: string, phone: string, instanceId?: str
     .from('contacts')
     .select('id, last_seen')
     .eq('user_id', userId)
-    .in('phone', [cleanPhone, `+${cleanPhone}`])
+    .in('phone', isHiddenNumber(cleanPhone) ? [cleanPhone] : [cleanPhone, `+${cleanPhone}`])
     .limit(5)
   if (contactErr) console.error('[smart-send] 24-hour window: contact lookup failed:', contactErr.message)
   const contact = contactRows?.[0] || null
@@ -443,8 +444,8 @@ export async function smartSend(params: SmartSendParams): Promise<SmartSendResul
 
   const fail = (result: SmartSendResult) => noteFailure({ userId, source, extraMeta, logFailure: params.logFailure, instanceId, to: cleanPhone, campaignId, content: templateKey === 'OTP' ? null : text, result })
 
-  // Only the QR number the customer wrote to can answer a hidden number.
-  if (isHiddenNumber(to)) return fail({ messageId: null, method: 'text', inWindow: false, error: 'Invalid phone number', errorCode: 'invalid_phone' })
+  // Only the QR number the customer wrote to can answer a hidden number, unless Meta itself gave its id.
+  if (isHiddenNumber(to) && !waUserId(to)) return fail({ messageId: null, method: 'text', inWindow: false, error: 'Invalid phone number', errorCode: 'invalid_phone' })
 
   // Plan limit / opt-out (OTP codes are platform system messages)
   const guard = await checkSendAllowed(userId, cleanPhone, { bypassLimits: bypassLimits || templateKey === 'OTP' })

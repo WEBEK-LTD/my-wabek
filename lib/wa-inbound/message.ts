@@ -47,12 +47,17 @@ export async function markUnreadFrom(db: Db, p: { ownerId: string; contactId: st
 /**
  * The sender changed an earlier message: its new text replaces the old one.
  * Nothing happens when that message is not here or was written by someone
- * else (`from`: the phones / hidden ids of the sender). Throws when the
+ * else (`from`: the phones / hidden ids of the sender, `waUserId`: Meta's id). Throws when the
  * database does not answer.
  */
-export async function editMessage(db: Db, p: { userId: string; instanceIds: string[]; from: string[]; messageId: string; text: string }): Promise<void> {
-  const { data: people, error: peopleError } = await db.from('contacts').select('id').eq('user_id', p.userId).in('phone', p.from)
+export async function editMessage(db: Db, p: { userId: string; instanceIds: string[]; from: string[]; waUserId?: string; messageId: string; text: string }): Promise<void> {
+  let { data: people, error: peopleError } = await db.from('contacts').select('id').eq('user_id', p.userId).in('phone', p.from)
   if (peopleError) throw new Error(`contact lookup failed: ${peopleError.message}`)
+  if (!people?.length && p.waUserId) {
+    const { data, error: idError } = await db.from('contacts').select('id').eq('user_id', p.userId).eq('wa_user_id', p.waUserId)
+    if (idError) throw new Error(`contact lookup failed: ${idError.message}`)
+    people = data
+  }
   if (!people?.length) return
   const { data: rows, error } = await db.from('messages').select('id, meta').eq('user_id', p.userId).in('instance_id', p.instanceIds)
     .eq('wa_message_id', p.messageId).eq('direction', 'inbound').in('contact_id', people.map(c => c.id)).limit(1)

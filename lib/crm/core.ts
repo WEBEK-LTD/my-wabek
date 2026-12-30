@@ -324,6 +324,7 @@ export interface MergeableContact {
   source?: string | null
   source_detail?: unknown
   created_at?: string | null
+  wa_user_id?: string | null
 }
 
 const STAGE_RANK: Record<string, number> = { lead: 0, qualified: 1, at_risk: 2, customer: 3, repeat: 4, vip: 5 }

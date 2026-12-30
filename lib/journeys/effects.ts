@@ -19,6 +19,7 @@ import { loadSettings as loadSendQuality } from '@/lib/number-health/server/sett
 import { budgetBlocks } from '@/lib/number-health/server/costs'
 import { sendWindow } from '@/lib/number-health/send-window'
 import { resumeAutomationFlow } from '@/lib/automation-engine'
+import { waUserId } from '@/lib/channels/types'
 import { capDecision, DAY_MS } from './caps'
 import { compareField, fieldValue, phoneNumber, type ActionOutcome, type Effects } from './interpreter'
 import { getNodeType } from './registry'
@@ -134,8 +135,8 @@ export function liveEffects(ctx: LiveCtx): Effects {
     return null
   })
 
-  /** Can this number write to the contact? A hidden WhatsApp id ("…@lid") is known to QR numbers only. */
-  const canReach = (contact: ContactSnap, inst: Instance) => !!(resolveProvider(inst) === 'wa_web' ? contact.phone : phoneNumber(contact))
+  /** Can this number write to the contact? A hidden WhatsApp id ("…@lid") is known to QR numbers only, unless Meta gave it. */
+  const canReach = (contact: ContactSnap, inst: Instance) => !!(resolveProvider(inst) === 'wa_web' || waUserId(contact.phone) ? contact.phone : phoneNumber(contact))
 
   const sendText = async (contact: ContactSnap, content: string, nodeId: string, tpl?: { name: string; language: string; params: string[] }): Promise<ActionOutcome> => {
     if (!contact.phone) return NO_PHONE

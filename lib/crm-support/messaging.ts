@@ -2,11 +2,12 @@
 // signing links, reminders). Picks the account's number, goes through the
 // existing send paths (plan limit, opt-out, 24h window, message row).
 import { supabaseAdmin } from '../supabase'
-import { GRAPH_BASE_URL } from '../whatsapp'
+import { GRAPH_BASE_URL, metaRecipient } from '../whatsapp'
 import { checkSendAllowed, emitMessageSent, isInWindow, resolveProvider, smartSend, smartSendWAWeb, type SmartSendResult } from '../wa-smart-send'
 import { insertMessage } from '../message-insert'
 import type { KindMessage } from '../wa-message-kinds'
 import { wellFormedFetch } from '../well-formed'
+import { waAddress } from '../channels/types'
 
 export interface CrmInstance {
   id: string
@@ -89,7 +90,7 @@ export async function sendCloudList(p: {
   rows: { id: string; title: string; description?: string }[]
 }): Promise<CrmSendResult> {
   const { instance: inst } = p
-  const to = p.to.replace(/[^0-9]/g, '')
+  const to = waAddress(p.to)
   try {
     if (!inst.phone_number_id || !inst.access_token) return { ok: false, messageId: null, error: 'instance_not_configured' }
     const guard = await checkSendAllowed(p.ownerId, to)
@@ -100,7 +101,7 @@ export async function sendCloudList(p: {
       method: 'POST',
       headers: { Authorization: `Bearer ${inst.access_token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'interactive',
+        messaging_product: 'whatsapp', recipient_type: 'individual', ...metaRecipient(to), type: 'interactive',
         interactive: { type: 'list', body: { text: p.body.slice(0, 1024) }, action: { button: p.button.slice(0, 20), sections: [{ title: p.button.slice(0, 24), rows }] } },
       }),
     })

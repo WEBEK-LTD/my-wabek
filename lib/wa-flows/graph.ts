@@ -1,7 +1,7 @@
 // Graph API calls for WhatsApp Flows (server only). Same style as
 // lib/number-health/server/graph.ts (GraphError, the number's own token, the
 // app-wide Graph version from lib/whatsapp.ts).
-import { GRAPH_BASE_URL } from '@/lib/whatsapp'
+import { GRAPH_BASE_URL, metaRecipient } from '@/lib/whatsapp'
 import { GraphError } from '@/lib/number-health/server/graph'
 import { wellFormedFetch } from '@/lib/well-formed'
 export { GraphError }
@@ -107,7 +107,7 @@ export function flowMessagePayload(m: FlowMessage): J {
   return {
     messaging_product: 'whatsapp',
     recipient_type: 'individual',
-    to: m.to,
+    ...metaRecipient(m.to),
     type: 'interactive',
     interactive: {
       type: 'flow',
