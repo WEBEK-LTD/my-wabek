@@ -27,6 +27,9 @@ const wear = ACTION === 'promote-wear', FROM = wear ? 'wear:qa' : 'internal', TO
 if (!ACTION.startsWith('promote')) { await call('DELETE', `/edits/${id}`); process.exit(0) }
 const src = (tracks.find(x => x.track === FROM)?.releases || []).find(r => r.status === 'completed' && r.versionCodes?.length)
 if (!src || (VERSION && !String(src.name).includes(VERSION))) throw new Error(`The ${FROM} track holds ${src?.name || 'nothing'}, not ${VERSION}`)
+// The watch is only mentioned once its own app can be installed.
+if (!tracks.some(x => x.track.startsWith('wear:'))) for (const n of NOTES) n.text = n.text.split('\n').filter(l => !/^• (Watch|الساعة):/.test(l)).join('\n')
+console.log('NOTES', JSON.stringify(NOTES))
 await call('PUT', `/edits/${id}/tracks/${TO}`, { track: TO, releases: [{ name: src.name, versionCodes: src.versionCodes, status: 'completed', releaseNotes: NOTES }] })
 await call('POST', `/edits/${id}:validate`)
 await call('POST', `/edits/${id}:commit`)

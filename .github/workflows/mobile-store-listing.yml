@@ -44,7 +44,6 @@ jobs:
             cp "$L/$src/title.txt" "$d/title.txt"
             cp "$L/$src/short_description.txt" "$d/short_description.txt"
             python3 -c 'import sys; d,p=(open(x).read() for x in sys.argv[1:]); print(d.replace("{{PLANS}}", p.strip()).strip())' "$L/$src/description.txt" "$L/$src/plans_google.txt" > "$d/full_description.txt"
-            mkdir -p "$d/images/wearScreenshots" && cp "$A/google-play-wear-os/$src/"*.jpg "$d/images/wearScreenshots/"
             cp "$A/google-play-phone/$src/"*.png "$d/images/phoneScreenshots/"
             cp "$A/google-play-tablet/$src/"*.jpg "$d/images/sevenInchScreenshots/"
             cp "$A/google-play-tablet/$src/"*.jpg "$d/images/tenInchScreenshots/"

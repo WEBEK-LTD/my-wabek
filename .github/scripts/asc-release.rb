@@ -32,10 +32,10 @@ puts "Attachments: #{files.map { |f| "#{f.dig('attributes', 'fileName')} #{f.dig
 v.get_app_store_version_localizations.each do |l|
   puts "  #{l.locale}: desc=#{l.description.to_s.size} new=#{l.whats_new.to_s.size} #{l.get_app_screenshot_sets.map { |s| "#{s.screenshot_display_type}:#{(s.app_screenshots || []).map { |x| x.complete? ? 'ok' : 'NOT READY' }.tally}" }.join(' ')}"
 end
-if ACTION == 'notes'
+if %w[notes submit].include?(ACTION)
   notes = File.read('mobile/store/listing/app-review-notes.txt').strip
   # The recording is only mentioned when it is really there.
-  notes = notes.sub(/\A1\. SCREEN RECORDING\n.*?\n\n/m, '') if files.empty?
+  notes = notes.sub(/\A1\. SCREEN RECORDING\n.*?\n\n/m, '').gsub(/^(\d)\. /) { "#{$1.to_i - 1}. " } if files.empty?
   RC.patch("v1/appStoreReviewDetails/#{rd['id']}", { data: { type: 'appStoreReviewDetails', id: rd['id'], attributes: { notes: notes } } })
   puts "Notes written: #{notes.size} characters"
 end
