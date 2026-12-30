@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, View } from 'react-native'
-import { router } from 'expo-router'
+import { openRow } from '@/lib/layout'
 import { useI18n, type Key } from '@/i18n'
 import { usePaged } from '@/lib/paged'
 import { useMoney } from '@/lib/money'
@@ -61,7 +61,7 @@ function OrderRow({ order }: { order: Order }) {
   const name = who(order.customer_name, order.customer_phone, t('orders_no_name'))
   const due = amountDue(order)
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={t('order_n', { n: String(order.number) })} onPress={() => router.push(`/orders/${order.id}`)}
+    <Pressable accessibilityRole="button" accessibilityLabel={t('order_n', { n: String(order.number) })} onPress={() => openRow(`/orders/${order.id}`)}
       style={({ pressed }) => [{ flexDirection: 'row', gap: 12, padding: 14, borderRadius: 20, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line }, pressed && { backgroundColor: C.surface2 }]}>
       <Avatar name={name} size={42} />
       <View style={{ flex: 1, minWidth: 0, gap: 6 }}>

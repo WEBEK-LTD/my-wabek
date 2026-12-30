@@ -7,6 +7,7 @@ import crypto from 'crypto'
 import { effectivePermissions, parseStoredPermissions, presetOf, roleForPreset } from '@/lib/team-permissions'
 import { INVITE_TTL_DAYS, inviteExpired, noSeatLeft, teamSeats } from '@/lib/team-seats'
 import { audit } from '@/lib/governance/audit'
+import { teamCatalog } from '@/lib/team-catalog'
 
 const VALID_ROLES = ['agent', 'admin', 'viewer']
 
@@ -81,6 +82,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(200).json({
       members: enriched, instances, seats,
       owner: ownerRow ? { id: ownerRow.id, name: ownerRow.name || ownerRow.email, email: ownerRow.email } : null,
+      ...(typeof req.query.catalog === 'string' ? { catalog: teamCatalog(req.query.catalog) } : {}),
     })
   }
 

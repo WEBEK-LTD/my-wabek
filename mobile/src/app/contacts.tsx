@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { ActivityIndicator, FlatList, RefreshControl, View } from 'react-native'
 import { router } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { openRow } from '@/lib/layout'
 import { useI18n } from '@/i18n'
 import { useGT } from '@/i18n/growth'
 import { api } from '@/lib/api'
@@ -36,7 +37,7 @@ export default function Contacts() {
     try {
       const r = await api<{ conversations: Conversation[] }>('/api/inbox', { query: { status: 'all', contact_id: c.id } })
       const conv = r.conversations?.[0]
-      if (conv) { rememberConversation(conv); router.push(chatHref(conv.id, c.id) as never) }
+      if (conv) { rememberConversation(conv); openRow(chatHref(conv.id, c.id) as never) }
       else if (dialDigits(c.phone)) router.push({ pathname: '/new-message', params: { phone: dialDigits(c.phone), name: c.name || '' } })
       else toast(t('contact_no_number'), 'error')
     } catch (e) {

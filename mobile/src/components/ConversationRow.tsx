@@ -1,6 +1,5 @@
 import React from 'react'
 import { Pressable, View } from 'react-native'
-import { router } from 'expo-router'
 import { useI18n, type Key } from '@/i18n'
 import { useAuth } from '@/lib/auth'
 import { C } from '@/lib/theme'
@@ -10,6 +9,7 @@ import { Avatar, T } from './ui'
 import { channelOf, type Insight } from '@/lib/inbox/logic'
 import { ChannelBadge, InsightBadges } from './inbox/Bits'
 import { usePhone } from '@/lib/usePhone'
+import { openRow, useIsOpen } from '@/lib/layout'
 
 export function mediaLabel(type: string | null | undefined): Key | null {
   switch (type) {
@@ -44,13 +44,14 @@ export function ConversationRow({ c, last, compact, insight }: { c: Conversation
   const mine = !!c.assigned_to && (c.assigned_to === me?.id)
   const inst = c.whatsapp_instances
   const unread = unreadCount(c)
+  const open = useIsOpen(`/chat/${c.id}`)
 
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${name}. ${preview}`}
-      onPress={() => { rememberConversation(c); router.push({ pathname: '/chat/[id]', params: { id: c.id } }) }}
-      style={({ pressed }) => [{ flexDirection: 'row', gap: 12, paddingVertical: compact ? 11 : 12, paddingHorizontal: compact ? 14 : 18, borderBottomWidth: last ? 0 : 1, borderBottomColor: C.lineSoft }, pressed && { backgroundColor: C.surface2 }]}
+      onPress={() => { rememberConversation(c); openRow({ pathname: '/chat/[id]', params: { id: c.id } }) }}
+      style={({ pressed }) => [{ flexDirection: 'row', gap: 12, paddingVertical: compact ? 11 : 12, paddingHorizontal: compact ? 14 : 18, borderBottomWidth: last ? 0 : 1, borderBottomColor: C.lineSoft }, open && { backgroundColor: C.chip }, pressed && { backgroundColor: C.surface2 }]}
     >
       <Avatar name={name} size={compact ? 42 : 48} />
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
@@ -67,7 +68,7 @@ export function ConversationRow({ c, last, compact, insight }: { c: Conversation
             </View>
           ) : null}
           <View style={{ flex: 1 }} />
-          <T size={11.5} w={waitingLong ? 'semibold' : 'regular'} color={waitingLong ? '#B4501F' : C.muted}>{fmtRelative(c.last_message_at || lm?.created_at)}</T>
+          <T size={11.5} w={waitingLong ? 'semibold' : 'regular'} color={waitingLong ? '#B4501F' : C.muted} numberOfLines={1} style={{ flexShrink: 0 }}>{fmtRelative(c.last_message_at || lm?.created_at)}</T>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <T size={13} color={C.muted} numberOfLines={1} style={{ flex: 1 }}>{preview}</T>

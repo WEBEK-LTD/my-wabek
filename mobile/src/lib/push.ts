@@ -4,6 +4,7 @@ import * as Notifications from 'expo-notifications'
 import { api } from './api'
 import { getItem, setItem, removeItem, KEYS } from './storage'
 import { inboxPushRoute } from './inbox/logic'
+import { registerReplyButton } from './link'
 
 export type PushPrefs = { messages: boolean; numbers: boolean; campaigns: boolean }
 
@@ -52,11 +53,13 @@ export async function registerPush(): Promise<'granted' | 'denied' | 'unavailabl
     if (status !== 'granted') status = (await Notifications.requestPermissionsAsync()).status
     if (status !== 'granted') return 'denied'
     // Native device token: APNs on iPhone, FCM on Android. WABEK's server sends to Apple / Google directly.
+    const lang = await currentLang()
+    const reply = await registerReplyButton(lang)
     const { type, data } = await Notifications.getDevicePushTokenAsync()
     const token = String(data)
     await api('/api/mobile/push-token', {
       method: 'POST',
-      body: { token, provider: type === 'ios' ? 'apns' : 'fcm', platform: Platform.OS, locale: await currentLang(), prefs: await savedPushPrefs() },
+      body: { token, provider: type === 'ios' ? 'apns' : 'fcm', platform: Platform.OS, locale: lang, prefs: { ...await savedPushPrefs(), reply } },
     })
     await setItem(KEYS.pushToken, token)
     return 'granted'

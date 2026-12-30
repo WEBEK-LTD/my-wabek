@@ -143,6 +143,15 @@ const en = {
   proof_cash: 'cash received',
   busy: 'This is already running. Try again in a moment.',
   limit: 'You have reached the highest number allowed.',
+  invite_self: 'You can’t invite yourself.',
+  already_on_team: 'This person is already on your team or has an open invitation.',
+  audience_required: 'Choose who receives the campaign.',
+  segment_not_found: 'This segment no longer exists. Choose another one.',
+  segment_without_rules: 'This segment has no rules, so it would reach every contact. Choose “All contacts” or another segment.',
+  scheduled_in_past: 'The sending time has passed. Choose a later time.',
+  open_placeholders: 'Some blanks in the text have no value. Fill them in or remove them.',
+  campaign_busy: 'The campaign is still stopping. Try again in a few seconds.',
+  gate_failed: 'The sending rules could not be loaded, so nothing was sent. Try again.',
   file_too_large_plain: 'The file is too large.',
 }
 
@@ -288,6 +297,15 @@ const ar: Record<ErrorKey, string> = {
   proof_cash: 'المبلغ المستلم',
   busy: 'يجري تنفيذ هذا الآن بالفعل. حاول مرة أخرى بعد قليل.',
   limit: 'وصلت إلى أكبر عدد مسموح به.',
+  invite_self: 'لا يمكنك دعوة نفسك.',
+  already_on_team: 'هذا الشخص في فريقك بالفعل أو لديه دعوة مفتوحة.',
+  audience_required: 'اختر من يستلم الحملة.',
+  segment_not_found: 'لم تعد هذه الشريحة موجودة. اختر شريحة أخرى.',
+  segment_without_rules: 'هذه الشريحة بلا قواعد، فستصل إلى كل جهات الاتصال. اختر «جميع جهات الاتصال» أو شريحة أخرى.',
+  scheduled_in_past: 'فات موعد الإرسال. اختر وقتًا لاحقًا.',
+  open_placeholders: 'في النص خانات بلا قيمة. املأها أو احذفها.',
+  campaign_busy: 'الحملة ما زالت تتوقف. حاول مرة أخرى بعد بضع ثوانٍ.',
+  gate_failed: 'تعذّر تحميل قواعد الإرسال، فلم يُرسل شيء. حاول مرة أخرى.',
   file_too_large_plain: 'الملف كبير جدًا.',
 }
 

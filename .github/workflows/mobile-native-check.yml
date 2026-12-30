@@ -1,0 +1,104 @@
+# Builds the phone, tablet and watch apps without any secret, and takes pictures of them.
+# Publishing is done by "Mobile app — build & publish".
+name: Mobile app — native check
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['mobile/**', '.github/workflows/mobile-native-check.yml']
+  push:
+    branches: ['feat/**']
+    paths: ['mobile/**', '.github/workflows/mobile-native-check.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-native-check-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  wear:
+    name: Wear OS
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v5
+        with: { gradle-version: 9.4.1 }
+      - name: Build
+        run: gradle -p mobile/watch/wear assembleDebug bundleRelease lintRelease --no-daemon
+      - name: Allow the emulator to use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Pictures
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: android-wear
+          arch: x86_64
+          profile: wearos_large_round
+          script: bash mobile/watch/wear/pictures.sh
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with: { name: wear, path: pictures, retention-days: 7 }
+
+  android:
+    name: Android phone and tablet
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults: { run: { working-directory: mobile } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm, cache-dependency-path: mobile/package-lock.json }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v5
+      - run: npm ci
+      - run: npx expo prebuild --platform android --clean --no-install
+      - name: Build
+        working-directory: mobile/android
+        run: ./gradlew assembleRelease :wabek-link:assembleDebugAndroidTest -PreactNativeArchitectures=x86_64 --no-daemon
+      - name: Allow the emulator to use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Reply from a notification, and the app on a tablet that turns
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_tablet
+          ram-size: 4096M
+          script: bash mobile/watch/android-tablet.sh
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with: { name: android, path: pictures, retention-days: 7 }
+
+  ios:
+    name: iPhone, iPad and Apple Watch
+    runs-on: macos-26
+    timeout-minutes: 75
+    defaults: { run: { working-directory: mobile } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm, cache-dependency-path: mobile/package-lock.json }
+      - run: npm ci
+      - name: Use the newest Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode_[0-9]*.app | grep -v -i -E 'beta|_rc|release_candidate' | sort -V | tail -n 1)
+          sudo xcode-select -s "$X/Contents/Developer"; xcodebuild -version
+      - run: npx expo prebuild --platform ios --clean
+      - name: Apple Watch app and its pictures
+        run: bash watch/ios-watch.sh
+      - name: Phone app with the watch app inside
+        run: bash watch/ios-phone.sh
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with: { name: ios, path: pictures, retention-days: 7 }

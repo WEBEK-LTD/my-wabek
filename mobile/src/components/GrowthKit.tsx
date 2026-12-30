@@ -136,7 +136,7 @@ export function Sheet({ visible, title, onClose, children }: { visible: boolean;
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-        <Pressable accessibilityRole="button" accessibilityLabel={t('cancel')} onPress={onClose} style={{ flex: 1, backgroundColor: 'rgba(2,26,29,0.45)' }} />
+        <Pressable accessibilityRole="button" accessibilityLabel={t('cancel')} onPress={onClose} style={{ flex: 1 }} />
         <SafeAreaView edges={['bottom']} style={[{ maxHeight: '88%', backgroundColor: C.surface, borderTopLeftRadius: R.xxl, borderTopRightRadius: R.xxl, paddingHorizontal: 18, paddingTop: 10, gap: 12, direction: isRTL ? 'rtl' : 'ltr' }, shadow.card]}>
           <View style={{ alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: C.lineStrong, marginBottom: 4 }} />
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>

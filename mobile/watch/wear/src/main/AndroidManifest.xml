@@ -1,0 +1,30 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <uses-feature android:name="android.hardware.type.watch" />
+
+  <application
+    android:allowBackup="false"
+    android:icon="@mipmap/ic_launcher"
+    android:label="WABEK"
+    android:supportsRtl="true"
+    android:theme="@android:style/Theme.DeviceDefault">
+    <!-- Signed in through the WABEK app on the phone. -->
+    <meta-data android:name="com.google.android.wearable.standalone" android:value="false" />
+
+    <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop" android:taskAffinity="">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+
+    <!-- The phone signed in, signed out or changed language, also while this app is closed. -->
+    <service android:name=".PhoneLink" android:exported="true">
+      <intent-filter>
+        <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
+        <data android:scheme="wear" android:host="*" android:path="/wabek/session" />
+      </intent-filter>
+    </service>
+  </application>
+</manifest>

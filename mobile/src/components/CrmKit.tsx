@@ -189,7 +189,7 @@ export function usePrompt(): [React.ReactNode, (o: PromptOptions) => Promise<{ t
   const node = (
     <Modal visible={!!opts} transparent animationType="fade" onRequestClose={() => finish(null)}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-        <Pressable accessibilityRole="button" accessibilityLabel={t('cancel')} onPress={() => finish(null)} style={{ flex: 1, backgroundColor: 'rgba(2,26,29,0.45)' }} />
+        <Pressable accessibilityRole="button" accessibilityLabel={t('cancel')} onPress={() => finish(null)} style={{ flex: 1 }} />
         {opts ? (
           <SafeAreaView edges={['bottom']} style={[{ backgroundColor: C.surface, borderTopLeftRadius: R.xxl, borderTopRightRadius: R.xxl, paddingHorizontal: 18, paddingTop: 10, gap: 12, direction: isRTL ? 'rtl' : 'ltr' }, shadow.card]}>
             <View style={{ alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: C.lineStrong, marginBottom: 4 }} />

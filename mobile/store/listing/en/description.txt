@@ -10,6 +10,8 @@ TEAM INBOX
 • Review AI-written replies before they are sent
 • Team chat with channels, direct messages and mentions
 • WhatsApp groups and Channel updates
+• A notification centre with everything your account was told
+• Invite team members and choose what each one can open
 
 CRM AND SALES
 • Deals with pipelines and stages, tasks and reminders
@@ -25,6 +27,7 @@ COMMERCE AND SUPPORT
 • A delivery route for your couriers, with proof of delivery
 
 GROWTH
+• Campaigns: one message to many customers, now or later, with live results
 • Quotes, loyalty points and referrals
 • Automatic campaigns and email campaign results
 • Google reviews: reply and get alerts

@@ -7,7 +7,7 @@ import {
   DevicePhoneMobileIcon,
   BoltIcon, BookOpenIcon, BuildingStorefrontIcon, CalendarDaysIcon, ChatBubbleLeftRightIcon, CheckCircleIcon,
   CpuChipIcon, ExclamationTriangleIcon, InformationCircleIcon, KeyIcon, LinkIcon, MicrophoneIcon, PhoneIcon,
-  SparklesIcon, StarIcon, TableCellsIcon, XCircleIcon,
+  SparklesIcon, StarIcon, TableCellsIcon, UserCircleIcon, XCircleIcon,
 } from '@heroicons/react/24/outline'
 import { Badge, Button, Card, CardHeader, ConfirmDialog, PageHeader, Skeleton, Textarea } from '@/components/ui'
 import { useAdminT, type AdminT } from '@/components/admin/i18n'
@@ -29,6 +29,9 @@ const PROVIDERS: { id: PlatformProviderId; icon: React.ElementType }[] = [
   { id: 'google_business', icon: StarIcon },
   { id: 'google_calendar', icon: CalendarDaysIcon },
   { id: 'google_sheets', icon: TableCellsIcon },
+  { id: 'login_google', icon: UserCircleIcon },
+  { id: 'login_facebook', icon: UserCircleIcon },
+  { id: 'login_github', icon: UserCircleIcon },
   { id: 'openai', icon: CpuChipIcon },
   { id: 'anthropic', icon: SparklesIcon },
   { id: 'deepseek', icon: CpuChipIcon },
@@ -58,6 +61,9 @@ function stepsFor(p: PlatformProviderId, t: T): string[] {
   }
   switch (p) {
     case 'meta': return [t('step_meta_1'), t('step_meta_2'), t('step_meta_3'), t('step_meta_4'), t('step_meta_5'), t('step_meta_6')]
+    case 'login_google': return [t('step_login_google_1'), t('step_login_google_2'), t('step_login_google_3'), t('step_login_last')]
+    case 'login_facebook': return [t('step_login_facebook_1'), t('step_login_facebook_2'), t('step_login_last')]
+    case 'login_github': return [t('step_login_github_1'), t('step_login_github_2'), t('step_login_last')]
     case 'openai': return [t('step_openai_1'), t('step_openai_2'), t('step_test')]
     case 'anthropic': return [t('step_anthropic_1'), t('step_anthropic_2'), t('step_test')]
     case 'deepseek': return [t('step_deepseek_1'), t('step_deepseek_2'), t('step_test')]

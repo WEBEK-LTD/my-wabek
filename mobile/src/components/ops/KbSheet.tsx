@@ -34,7 +34,7 @@ function Sheet({ text, setText, finish }: { text: string; setText: (v: string) =
   const list = r.data?.suggestions || []
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={t('cancel')} onPress={() => finish(null)} style={{ flex: 1, backgroundColor: 'rgba(2,26,29,0.45)' }} />
+      <Pressable accessibilityRole="button" accessibilityLabel={t('cancel')} onPress={() => finish(null)} style={{ flex: 1 }} />
       <SafeAreaView edges={['bottom']} style={[{ maxHeight: '80%', backgroundColor: C.surface, borderTopLeftRadius: R.xxl, borderTopRightRadius: R.xxl, paddingTop: 10, direction: isRTL ? 'rtl' : 'ltr' }, shadow.card]}>
         <View style={{ alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: C.lineStrong, marginBottom: 10 }} />
         <View style={{ paddingHorizontal: 16, gap: 10 }}>

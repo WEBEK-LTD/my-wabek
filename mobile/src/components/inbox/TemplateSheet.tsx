@@ -5,19 +5,12 @@ import { useI18n } from '@/i18n'
 import { useInboxT } from '@/i18n/inbox'
 import { api } from '@/lib/api'
 import { useErrorText } from '@/lib/useApi'
-import { pickDocument, pickMedia, uploadFile } from '@/lib/inbox/files'
+import { pickDocument, pickMedia, TPL_FILES, uploadFile } from '@/lib/inbox/files'
 import { templateRequest, tplFile, tplLink, tplVars, TPL_HEADER } from '@/lib/inbox/logic'
 import { C } from '@/lib/theme'
 import type { Template } from '@/lib/types'
 import { Modal } from '@/components/AppModal'
 import { Btn, Field, Loader, Ltr, T } from '@/components/ui'
-
-/** File types and size Meta takes in the header of a template. */
-const TPL_FILES = {
-  image: { types: ['image/jpeg', 'image/png'], mb: 5 },
-  video: { types: ['video/mp4', 'video/3gpp'], mb: 16 },
-  document: { types: ['application/pdf'], mb: 16 },
-}
 
 /** Choose an approved template of a Cloud API number, fill it in and send it. */
 export function TemplateSheet({ instanceId, onClose, onSend }: { instanceId: string; onClose: () => void; onSend: (template: ReturnType<typeof templateRequest>) => Promise<void> }) {
@@ -68,7 +61,7 @@ export function TemplateSheet({ instanceId, onClose, onSend }: { instanceId: str
   return (
     <Modal transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-        <Pressable accessibilityLabel={t('close')} onPress={onClose} style={{ flex: 1, backgroundColor: 'rgba(2,26,29,0.55)' }} />
+        <Pressable accessibilityLabel={t('close')} onPress={onClose} style={{ flex: 1 }} />
         <SafeAreaView edges={['bottom']} style={{ maxHeight: '80%', backgroundColor: C.surface, borderTopLeftRadius: 30, borderTopRightRadius: 30, padding: 20, gap: 12 }}>
           <View style={{ alignSelf: 'center', width: 44, height: 5, borderRadius: 3, backgroundColor: C.line }} />
           <T w="bold" size={18} accessibilityRole="header">{pick ? pick.name : t('choose_template')}</T>

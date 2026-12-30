@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient'
 import { Image } from 'expo-image'
 import * as WebBrowser from 'expo-web-browser'
+import { useLayout } from '@/lib/layout'
 import { useI18n } from '@/i18n'
 import { useAuth } from '@/lib/auth'
 import { usePhone } from '@/lib/usePhone'
@@ -362,7 +363,7 @@ export default function Chat() {
         <IconBtn name="back" label={t('back')} size={40} onPress={() => (router.canGoBack() ? router.back() : router.replace('/inbox'))} />
         <Avatar name={contactName} size={42} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <T w="semibold" size={15.5} numberOfLines={1}>{contactName}</T>
+          <T w="semibold" size={15.5} numberOfLines={1} style={{ alignSelf: 'flex-start' }}>{contactName}</T>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             {channelConv ? <ChannelBadge channel={channel} label={conv.channel_account?.name} small /> : instance || conv.whatsapp_instances ? (
               <View style={{ height: 16, paddingHorizontal: 5, borderRadius: 5, backgroundColor: cloud ? C.blueBg : C.chip, justifyContent: 'center' }}>
@@ -534,6 +535,7 @@ export default function Chat() {
 }
 
 function Bubble({ m, time, onRetry, onDelete, ann, canTranscribe, translating, transcribing, onTranscribe }: { m: Message; time: string; onRetry?: () => void; onDelete?: () => void; ann?: Annotation; canTranscribe: boolean; translating: boolean; transcribing: boolean; onTranscribe: () => void }) {
+  const { tablet } = useLayout()
   const { t } = useI18n()
   const out = m.direction === 'outbound'
   const ml = mediaLabel(m.type)
@@ -570,7 +572,7 @@ function Bubble({ m, time, onRetry, onDelete, ann, canTranscribe, translating, t
   // The "tail" corner sits at the bottom, on the bubble's own side (logical start/end follow the language).
   const radius = { borderRadius: 18, ...(out ? { borderBottomEndRadius: 6 } : { borderBottomStartRadius: 6 }) }
   return (
-    <View style={{ alignSelf: out ? 'flex-end' : 'flex-start', maxWidth: '80%' }}>
+    <View style={[{ alignSelf: out ? 'flex-end' : 'flex-start', maxWidth: '80%' }, tablet && { maxWidth: 560 }]}>
       {out ? (
         <LinearGradient colors={m.local === 'failed' ? [C.dangerDot, C.danger] : ['#0E8F96', C.deep2]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: 6, opacity: m.local === 'sending' ? 0.7 : 1 }, radius]}>
           {body}

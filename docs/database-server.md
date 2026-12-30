@@ -54,3 +54,12 @@ note is older than 13 or 30 hours (`lib/job-watch.ts`). It cannot tell when the 
    gives the database.
 5. Start the services, then `pg_restore` the dump the way `db-server/copy.sh` does.
 6. Point `db.webek.org` to the new server.
+
+## The check from outside
+
+Alerts from inside WABEK cannot be sent when the server itself is down. `netlify/functions/outside-watch.mts`
+runs on Netlify every 5 minutes and asks the database (`/rest/v1/users`), the QR server (`/health`) and the
+site (`/auth/login`). Two failed runs in a row → every admin gets a phone notice and an e-mail; a reminder every
+6 hours; one more message when it answers again. It needs no database: the admins' phone tokens and addresses
+are noted once an hour in Netlify Blobs (store `outside-watch`, private to the site). E-mail needs a working
+`SMTP_PASS`. Log: Netlify → Logs → Functions → outside-watch.

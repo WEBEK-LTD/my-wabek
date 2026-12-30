@@ -19,9 +19,15 @@ export class ApiError extends Error {
 
 let memToken: string | null = null
 let onUnauthorized: (() => void) | null = null
+let onToken: (() => void) | null = null
 
 export function setUnauthorizedHandler(fn: (() => void) | null) {
   onUnauthorized = fn
+}
+
+/** Told after every change of the stored token (lib/link.ts). */
+export function setTokenListener(fn: (() => void) | null) {
+  onToken = fn
 }
 
 export async function loadToken(): Promise<string | null> {
@@ -39,6 +45,7 @@ export async function saveToken(token: string | null): Promise<void> {
     await removeItem(KEYS.token)
     await removeItem(KEYS.tokenAt)
   }
+  onToken?.()
 }
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'

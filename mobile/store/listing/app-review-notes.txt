@@ -2,7 +2,7 @@
 Recorded on a physical iPhone with the latest iOS, attached in the App Review Information "Attachment" field. It starts at app launch and shows: sign up, sign in, the main features, contact blocking and spam reporting, and account deletion (Account > Delete account).
 
 2. PURPOSE AND AUDIENCE
-WABEK is the mobile companion to waabek.com, a customer messaging platform for small and medium businesses that serve their customers on WhatsApp. Business owners and their support staff use it to answer customer chats from one shared inbox, see delivery and reply analytics, and keep their WhatsApp numbers connected. It solves a common problem: customer chats are spread across several phones and staff, so replies are slow and nobody can see the results. The app gives one inbox, faster replies (optional AI-suggested replies), and live analytics.
+WABEK is the mobile companion to waabek.com, a customer messaging platform for small and medium businesses that serve their customers on WhatsApp. Business owners and their support staff use it to answer customer chats from one shared inbox, see delivery and reply analytics, and keep their WhatsApp numbers connected. It gives one inbox instead of chats spread across several phones, faster replies (optional AI suggestions), and live analytics.
 
 3. HOW TO USE AND TEST IT
 - Sign in with the demo account in the Sign-In Information section. It already has a connected WhatsApp number, sample contacts and conversations.
@@ -11,6 +11,8 @@ WABEK is the mobile companion to waabek.com, a customer messaging platform for s
 - Analytics: delivery, read and reply rates, campaigns.
 - Numbers: connect a WhatsApp number with a linking code, a QR code, or the official WhatsApp Cloud API (Phone number ID + access token from Meta).
 - Account: profile, password, Face ID lock, notifications, language (English/Arabic), Contact support (in-app ticket chat), Delete account.
+- iPad: turn the device; in landscape the list stays beside the open chat.
+- Apple Watch: sign in on the iPhone, then open WABEK on the watch: waiting chats, reading, and a reply by voice or with a quick answer.
 - New accounts can be created in the app (Create free account). Account deletion is in Account > Delete account.
 
 4. IN-APP PURCHASE
@@ -19,14 +21,15 @@ Plans (Starter, Pro, Business) are offered as auto-renewable subscriptions with 
 5. EXTERNAL SERVICES
 - Meta WhatsApp Business Platform (Cloud API): sending and receiving WhatsApp messages for numbers connected with the official API.
 - WhatsApp linked devices: a business can link its own WhatsApp number with WhatsApp's standard "Link a device" flow (code or QR), started by the number's owner.
-- Supabase: database, file storage and authentication (email and password).
+- Our own server in Finland: database and file storage. Accounts use our own email and password sign-in.
+- Supabase: encrypted backup copies.
 - OpenAI and DeepSeek: optional AI-suggested replies and AI auto-replies set up by the business.
 - Apple Push Notification service and Firebase Cloud Messaging: notifications.
 - Apple In-App Purchase: plan subscriptions in the app. Stripe: plan payments on the website only.
 - Optional store integrations the business connects with its own accounts: Wix, WooCommerce, WHMCS.
 
 6. REGIONS
-The app works the same in every region where it is available. There are no regional differences in features or content.
+The app works the same in every region where it is available.
 
 7. REGULATED INDUSTRY / THIRD-PARTY MATERIAL
 WABEK is not in a regulated industry. All messages and contacts belong to the business using the app. Each business connects its own WhatsApp number or its own Meta WhatsApp Business account and its own store accounts, and must follow Meta's WhatsApp Business policies (in our Terms of Service). We don't provide or resell WhatsApp content or accounts. Brand names of connected services identify those integrations only.

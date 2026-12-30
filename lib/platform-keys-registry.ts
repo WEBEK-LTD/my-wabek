@@ -13,6 +13,7 @@
 
 export type PlatformProviderId =
   | 'meta' | 'google_business' | 'google_calendar' | 'google_sheets'
+  | 'login_google' | 'login_facebook' | 'login_github'
   | 'openai' | 'anthropic' | 'deepseek' | 'speech' | 'voice' | 'commerce' | 'google_play'
 
 export type PlatformKeyKind = 'id' | 'secret' | 'token' | 'url'
@@ -30,6 +31,7 @@ export interface PlatformKeyDef {
 
 export const PLATFORM_PROVIDERS: PlatformProviderId[] = [
   'meta', 'google_business', 'google_calendar', 'google_sheets',
+  'login_google', 'login_facebook', 'login_github',
   'openai', 'anthropic', 'deepseek', 'speech', 'voice', 'commerce', 'google_play',
 ]
 
@@ -49,6 +51,13 @@ export const PLATFORM_KEYS: PlatformKeyDef[] = [
   { name: 'GOOGLE_CALENDAR_CLIENT_SECRET', provider: 'google_calendar', kind: 'secret' },
   { name: 'GOOGLE_SHEETS_CLIENT_ID', provider: 'google_sheets', kind: 'id' },
   { name: 'GOOGLE_SHEETS_CLIENT_SECRET', provider: 'google_sheets', kind: 'secret' },
+  // Sign-in with Google / Facebook / GitHub (lib/social-login.ts): both keys of one → the site does it itself
+  { name: 'LOGIN_GOOGLE_CLIENT_ID', provider: 'login_google', kind: 'id' },
+  { name: 'LOGIN_GOOGLE_CLIENT_SECRET', provider: 'login_google', kind: 'secret' },
+  { name: 'LOGIN_FACEBOOK_CLIENT_ID', provider: 'login_facebook', kind: 'id' },
+  { name: 'LOGIN_FACEBOOK_CLIENT_SECRET', provider: 'login_facebook', kind: 'secret' },
+  { name: 'LOGIN_GITHUB_CLIENT_ID', provider: 'login_github', kind: 'id' },
+  { name: 'LOGIN_GITHUB_CLIENT_SECRET', provider: 'login_github', kind: 'secret' },
   // AI
   { name: 'OPENAI_API_KEY', provider: 'openai', kind: 'secret' },
   { name: 'ANTHROPIC_API_KEY', provider: 'anthropic', kind: 'secret' },
@@ -190,7 +199,7 @@ export function validateKeyValue(def: PlatformKeyDef, raw: unknown): { ok: true;
     } catch { return { ok: false, error: 'invalid_url' } }
     return { ok: true, value: v.replace(/\/+$/, '') }
   }
-  if (/^META_(CHANNELS_)?APP_ID$|^META_CONFIG_ID$/.test(def.name) && !/^\d{1,30}$/.test(v)) return { ok: false, error: 'invalid_id' }
+  if (/^META_(CHANNELS_)?APP_ID$|^META_CONFIG_ID$|^LOGIN_FACEBOOK_CLIENT_ID$/.test(def.name) && !/^\d{1,30}$/.test(v)) return { ok: false, error: 'invalid_id' }
   return { ok: true, value: v }
 }
 
@@ -210,6 +219,7 @@ export function providerUrls(provider: PlatformProviderId, base: string): Provid
     case 'google_business': return [{ id: 'oauthRedirect', value: `${b}/api/google-reviews/callback` }]
     case 'google_calendar': return [{ id: 'oauthRedirect', value: `${b}/api/appointments/google/callback` }]
     case 'google_sheets': return [{ id: 'oauthRedirect', value: `${b}/api/zapier/sheets/google/callback` }]
+    case 'login_google': case 'login_facebook': case 'login_github': return [{ id: 'oauthRedirect', value: `${b}/api/auth/oauth/callback` }]
     case 'voice': return [{ id: 'voiceAppUrl', value: b }]
     case 'google_play': return [{ id: 'rtdnEndpoint', value: `${b}/api/billing/google-notifications` }]
     case 'commerce': return ['salla', 'zid', 'xero', 'quickbooks', 'foodics', 'zoho'].map(p => ({ id: `oauthRedirect_${p}`, value: `${b}/api/integrations/oauth/callback/${p}` }))
@@ -218,4 +228,4 @@ export function providerUrls(provider: PlatformProviderId, base: string): Provid
 }
 
 /** Providers with a cheap live check in /api/admin/platform-keys (POST test). */
-export const TESTABLE: PlatformProviderId[] = ['meta', 'google_business', 'google_calendar', 'google_sheets', 'openai', 'anthropic', 'deepseek', 'voice', 'google_play']
+export const TESTABLE: PlatformProviderId[] = ['meta', 'google_business', 'google_calendar', 'google_sheets', 'login_google', 'login_facebook', 'login_github', 'openai', 'anthropic', 'deepseek', 'voice', 'google_play']

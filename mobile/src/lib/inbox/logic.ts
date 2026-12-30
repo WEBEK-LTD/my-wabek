@@ -266,6 +266,7 @@ export function inboxPushRoute(data: Record<string, unknown> | undefined): strin
     case 'message':
       return conv || contact ? chatHref(conv, contact) : '/inbox'
     case 'ai_review_pending': return '/ai-review'
+    case 'campaign_done': return '/campaigns'
     case 'team_chat': { const ch = idIn(data, 'channel_id'); return ch ? `/team-chat/${ch}` : '/team-chat' }
     case 'portal_ticket_reply': { const t = idIn(data, 'ticket_id'); return t ? `/tickets/${t}` : '/tickets' }
     case 'google_review_new':

@@ -9,10 +9,12 @@ import { Btn, T, Ltr, Avatar } from '@/components/ui'
 import { LangSwitch, Dots, DeepBackdrop } from '@/components/Onboard'
 import { Icon, Ticks } from '@/components/Icon'
 import { Floating, Rise, TypingDots } from '@/components/Floating'
+import { useIntroLayout } from '@/lib/layout'
 import { C, shadow } from '@/lib/theme'
 
 export default function Welcome() {
   const { t } = useI18n()
+  const wide = useIntroLayout()
   return (
     <View style={{ flex: 1, backgroundColor: C.deepest }}>
       <DeepBackdrop />
@@ -27,7 +29,8 @@ export default function Welcome() {
           </View>
 
           {/* Live demo */}
-          <View style={{ height: 380, marginTop: 8 }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <View style={wide.box}>
+          <View style={[{ height: 380, marginTop: 8 }, wide.demo]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             <View style={{ position: 'absolute', top: 30, alignSelf: 'center', width: 360, height: 360, borderRadius: 180, borderWidth: 1, borderStyle: 'dashed', borderColor: 'rgba(234,247,245,0.14)' }} />
             <Floating rotate={-4} duration={3000} style={{ position: 'absolute', top: 40, end: 26, width: 236 }}>
               <View style={[{ padding: 14, borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.16)' }, shadow.card]}>
@@ -72,7 +75,7 @@ export default function Welcome() {
             </Floating>
           </View>
 
-          <View style={{ flex: 1, paddingHorizontal: 28, paddingBottom: 20 }}>
+          <View style={[{ flex: 1, paddingHorizontal: 28, paddingBottom: 20 }, wide.text]}>
             <Rise>
               <T w="bold" size={30} color={C.onDeep} style={{ lineHeight: 42 }} accessibilityRole="header">
                 {t('welcome_title_1')}{'\n'}<T w="bold" size={30} color={C.tealLight} style={{ lineHeight: 42 }}>{t('welcome_title_2')}</T>
@@ -86,6 +89,7 @@ export default function Welcome() {
               <Btn title={t('get_started')} icon="forward" onPress={() => router.push('/onboarding')} />
               <Btn title={t('have_account')} variant="glass" size="md" onPress={() => router.push('/login')} />
             </Rise>
+          </View>
           </View>
         </ScrollView>
       </SafeAreaView>

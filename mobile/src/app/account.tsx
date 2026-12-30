@@ -18,8 +18,10 @@ import { C, shadow } from '@/lib/theme'
 import type { DashboardStats } from '@/lib/types'
 import { Avatar, Btn, Card, DeepBg, ListRow, Ltr, SectionTitle, T, Toggle, useToast } from '@/components/ui'
 import { Icon } from '@/components/Icon'
+import { Cols } from '@/components/Cols'
 import { TabBar, TAB_BAR_SPACE } from '@/components/TabBar'
 import { useOpsT } from '@/i18n/ops'
+import { useWT } from '@/i18n/work'
 import { useFeatures } from '@/lib/features'
 import { useManager } from '@/lib/ops/useManager'
 import { MenuSection } from '@/components/ops/MenuSection'
@@ -34,6 +36,7 @@ export default function Account() {
   const confirmSignOut = useSignOut()
   const toast = useToast()
   const o = useOpsT()
+  const wt = useWT()
   const { can } = useFeatures()
   const { isOwner, isManager } = useManager()
   // Agency mode: inside a client workspace the plan flags are the client's, so also keep the
@@ -158,10 +161,13 @@ export default function Account() {
             </LinearGradient>
           </Pressable>
 
+          <Cols gap={16}>
+          <View>
           <MenuSection title={t('section_account')} items={[
             { key: 'profile', icon: 'user', title: t('profile'), onPress: () => router.push('/settings/profile') },
             { key: 'crm', icon: 'grid', tone: 'blue', title: t('home_crm_title'), subtitle: t('account_crm_sub'), onPress: () => router.push('/crm') },
-            { key: 'team', icon: 'users', tone: 'violet', title: t('team'), onPress: web('/dashboard/team') },
+            { key: 'notices', icon: 'bell', tone: 'pink', title: wt('wk_no_title'), onPress: () => router.push('/notifications') },
+            { key: 'team', icon: 'users', tone: 'violet', title: t('team'), subtitle: wt('wk_tm_sub'), onPress: () => router.push('/team') },
             { key: 'lang', icon: 'globe', tone: 'warning', title: t('language'), value: t('switch_language'), onPress: switchLang },
           ]} />
 
@@ -189,6 +195,8 @@ export default function Account() {
             { key: 'csat', show: can({ feature: 'allow_csat', perm: 'support' }), icon: 'smile', tone: 'warning', title: o('cs_title'), onPress: () => router.push('/support-desk/csat') },
           ]} />
 
+          </View>
+          <View>
           <MenuSection title={t('section_security')} items={[
             { key: 'password', icon: 'lock', title: t('change_password'), onPress: () => router.push('/settings/password') },
             { key: 'two-step', icon: 'shieldCheck', tone: 'success', title: t('two_step'), value: twoStep, onPress: () => router.push('/settings/two-step') },
@@ -224,7 +232,10 @@ export default function Account() {
             <ListRow icon="doc" iconBg={C.warningBg} iconColor={C.warning} title={t('terms')} onPress={web('/terms')} last />
           </Card>
 
-          <View style={{ marginTop: 18, gap: 10 }}>
+          </View>
+          </Cols>
+
+          <View style={{ marginTop: 18, gap: 10, width: '100%', maxWidth: 520, alignSelf: 'center' }}>
             <Btn title={t('sign_out')} icon="logout" variant="outline" size="md" onPress={confirmSignOut} />
             {!me?.sub_account_of ? <Btn title={t('delete_account')} variant="dangerText" size="md" onPress={() => router.push('/settings/delete')} /> : null}
             <Ltr size={12} color={C.faint} style={{ textAlign: 'center' }}>{`WABEK · ${t('version', { v: Constants.expoConfig?.version || '1.0.0' })}`}</Ltr>

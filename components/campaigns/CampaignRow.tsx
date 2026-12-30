@@ -49,7 +49,7 @@ export function CampaignRow({ c, canWrite, busy, onAction, onDelete }: {
   const startable = ['draft', 'scheduled', 'paused'].includes(c.status) && !running && c.meta?.paused_reason !== 'audience_required'
   const stoppable = ['draft', 'scheduled', 'running', 'paused'].includes(c.status)
   const pausedText = c.status !== 'paused' ? null : c.meta?.paused_reason === 'plan_limit' ? tc('err_month_limit')
-    : c.meta?.paused_reason === 'account_suspended' ? t('row_suspended') : null
+    : c.meta?.paused_reason === 'account_suspended' ? t('row_suspended') : c.meta?.paused_reason === 'budget_cap' ? tc('start_budget_cap') : null
   const trouble = campaignTrouble(c)
   const numberDeleted = startable && c.instance_id === null
   const href = `/dashboard/campaigns/${c.id}`

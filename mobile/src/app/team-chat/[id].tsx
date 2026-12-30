@@ -234,7 +234,7 @@ function LinkSheet({ onClose, onPick }: { onClose: () => void; onPick: (r: TcRef
   }, [dq])
   return (
     <Modal transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable accessibilityLabel={t('close')} onPress={onClose} style={{ flex: 1, backgroundColor: 'rgba(2,26,29,0.55)' }} />
+      <Pressable accessibilityLabel={t('close')} onPress={onClose} style={{ flex: 1 }} />
       <SafeAreaView edges={['bottom']} style={{ height: '70%', backgroundColor: C.surface, borderTopLeftRadius: 30, borderTopRightRadius: 30, padding: 20, gap: 12 }}>
         <View style={{ alignSelf: 'center', width: 44, height: 5, borderRadius: 3, backgroundColor: C.line }} />
         <T w="bold" size={18} accessibilityRole="header">{ti('ib_tc_link_title')}</T>

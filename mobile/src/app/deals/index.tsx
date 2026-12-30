@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
 import { useI18n, type Key } from '@/i18n'
+import { useLayout } from '@/lib/layout'
 import { useApi } from '@/lib/useApi'
 import { usePaged } from '@/lib/paged'
 import { useMoney, sumByCurrency } from '@/lib/money'
@@ -55,8 +56,9 @@ export default function Deals() {
     { key: 'open', label: t('deal_st_open') }, { key: 'won', label: t('deal_st_won') }, { key: 'lost', label: t('deal_st_lost') }, { key: 'all', label: t('cx_all') },
   ]
 
-  const totals = sumByCurrency(stageDeals)
-  const weightedTotals = sumByCurrency(stageDeals.map(d => ({ value: weighted(d, stage), currency: d.currency })))
+  const { tablet } = useLayout()
+  // A tablet has room for the stages side by side, as on the web.
+  const kanban = tablet && view === 'board'
 
   return (
     <Screen>
@@ -75,7 +77,7 @@ export default function Deals() {
             {view === 'list' ? <SearchBox value={search} onChange={setSearch} placeholder={t('deals_search')} /> : null}
           </View>
 
-          {view === 'board' ? (
+          {kanban ? null : view === 'board' ? (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0, marginTop: 12 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 16 }}>
               {stages.map(s => {
                 const on = s.id === stage?.id
@@ -96,7 +98,24 @@ export default function Deals() {
             <View style={{ marginTop: 12 }}><Chips<ListStatus> items={statusItems} value={status} onChange={setStatus} /></View>
           )}
 
-          {loading ? <Loader /> : (
+          {loading ? <Loader /> : kanban ? (
+            <ScrollView horizontal style={{ flex: 1 }} contentContainerStyle={{ gap: 12, padding: 16 }}>
+              {stages.map(s => (
+                <View key={s.id} style={{ width: 300, borderRadius: 22, backgroundColor: C.lineSoft, padding: 8 }}>
+                  <StageHead stage={s} deals={columns[s.id] || []} currency={pipeline?.currency} named />
+                  <FlatList
+                    data={columns[s.id] || []}
+                    keyExtractor={d => d.id}
+                    showsVerticalScrollIndicator={false}
+                    contentContainerStyle={{ gap: 8, paddingTop: 8, paddingBottom: 24 }}
+                    refreshControl={<RefreshControl refreshing={pipes.refreshing || deals.refreshing} onRefresh={refresh} tintColor={C.teal} />}
+                    renderItem={({ item }) => <DealCard deal={item} stage={s} showStage={false} />}
+                    ListEmptyComponent={<T size={12.5} color={C.muted} style={{ textAlign: 'center', paddingVertical: 24 }}>{t('deals_stage_empty')}</T>}
+                  />
+                </View>
+              ))}
+            </ScrollView>
+          ) : (
             <FlatList
               data={view === 'board' ? stageDeals : paged.items}
               onEndReachedThreshold={0.4}
@@ -107,19 +126,7 @@ export default function Deals() {
               contentContainerStyle={{ padding: 16, paddingTop: 12, gap: 10, paddingBottom: 48, flexGrow: 1 }}
               refreshControl={<RefreshControl refreshing={pipes.refreshing || deals.refreshing} onRefresh={refresh} tintColor={C.teal} />}
               ListHeaderComponent={view === 'board' && stage ? (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 20, backgroundColor: C.deep, marginBottom: 2 }}>
-                  <View style={{ width: 4, alignSelf: 'stretch', borderRadius: 2, backgroundColor: stage.color }} />
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <T size={12} color={C.onDeepMuted} numberOfLines={1}>{t('deals_in_stage', { n: fmtNumber(stageDeals.length), p: fmtNumber(stage.probability) })}</T>
-                    <Ltr w="bold" size={22} color={C.onDeep} numberOfLines={1}>{totals.length ? totals.map(x => money(x.total, x.currency)).join(' · ') : money(0, pipeline?.currency)}</Ltr>
-                  </View>
-                  {weightedTotals.length ? (
-                    <View style={{ alignItems: 'flex-end' }}>
-                      <T size={11} color={C.onDeepMuted}>{t('deals_weighted')}</T>
-                      <Ltr w="semibold" size={13.5} color={C.green} numberOfLines={1}>{weightedTotals.map(x => money(x.total, x.currency, { compact: true })).join(' · ')}</Ltr>
-                    </View>
-                  ) : null}
-                </View>
+                <StageHead stage={stage} deals={stageDeals} currency={pipeline?.currency} />
               ) : undefined}
               renderItem={({ item }) => <DealCard deal={item} stage={stageById.get(item.stage_id) || null} showStage={view === 'list'} />}
               ListEmptyComponent={view === 'board'
@@ -130,6 +137,29 @@ export default function Deals() {
         </>
       )}
     </Screen>
+  )
+}
+
+function StageHead({ stage, deals, currency, named }: { stage: Stage; deals: Deal[]; currency?: string | null; named?: boolean }) {
+  const { t, fmtNumber } = useI18n()
+  const money = useMoney()
+  const totals = sumByCurrency(deals)
+  const weightedTotals = sumByCurrency(deals.map(d => ({ value: weighted(d, stage), currency: d.currency })))
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 20, backgroundColor: C.deep, marginBottom: named ? 0 : 2 }}>
+      <View style={{ width: 4, alignSelf: 'stretch', borderRadius: 2, backgroundColor: stage.color }} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        {named ? <T w="semibold" size={14} color={C.onDeep} numberOfLines={1}>{stage.name}</T> : null}
+        <T size={12} color={C.onDeepMuted} numberOfLines={1}>{t('deals_in_stage', { n: fmtNumber(deals.length), p: fmtNumber(stage.probability) })}</T>
+        <Ltr w="bold" size={named ? 18 : 22} color={C.onDeep} numberOfLines={1}>{totals.length ? totals.map(x => money(x.total, x.currency)).join(' · ') : money(0, currency)}</Ltr>
+      </View>
+      {weightedTotals.length ? (
+        <View style={{ alignItems: 'flex-end' }}>
+          <T size={11} color={C.onDeepMuted}>{t('deals_weighted')}</T>
+          <Ltr w="semibold" size={13.5} color={C.green} numberOfLines={1}>{weightedTotals.map(x => money(x.total, x.currency, { compact: true })).join(' · ')}</Ltr>
+        </View>
+      ) : null}
+    </View>
   )
 }
 

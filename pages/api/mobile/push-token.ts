@@ -38,7 +38,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const locale = (PUSH_LOCALES as readonly unknown[]).includes(body.locale) ? (body.locale as string) : 'en'
   const prefs: Record<string, boolean> = {}
   if (body.prefs && typeof body.prefs === 'object') {
-    for (const k of ['messages', 'numbers', 'campaigns']) {
+    // `reply`: this build answers from the notification (lib/mobile-push.ts).
+    for (const k of ['messages', 'numbers', 'campaigns', 'reply']) {
       const v = (body.prefs as Record<string, unknown>)[k]
       if (typeof v === 'boolean') prefs[k] = v
     }

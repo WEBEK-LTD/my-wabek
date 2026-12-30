@@ -78,12 +78,23 @@ jobs:
           WABEK_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
           WABEK_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
         run: ./gradlew bundleRelease assembleRelease --no-daemon
+      # The watch app has the name and the key of the phone app: only then do the two reach each other.
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: 9.4.1
+      - name: Build the Wear OS app
+        env:
+          WABEK_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          WABEK_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          WABEK_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: gradle -p watch/wear bundleRelease --no-daemon && cp watch/wear/build/outputs/bundle/release/*.aab "$RUNNER_TEMP/wabek-wear.aab"
       - uses: actions/upload-artifact@v5
         with:
           name: wabek-android-${{ github.run_number }}
           path: |
             mobile/android/app/build/outputs/bundle/release/app-release.aab
             mobile/android/app/build/outputs/apk/release/app-release.apk
+            ${{ runner.temp }}/wabek-wear.aab
           retention-days: 30
       - name: Upload to Google Play (internal testing)
         if: inputs.upload
@@ -93,6 +104,18 @@ jobs:
           packageName: com.webek.wabek
           releaseFiles: mobile/android/app/build/outputs/bundle/release/app-release.aab
           track: internal
+          status: completed
+      # Needs "Wear OS" once in Play Console → Test and release → Advanced settings → Form factors.
+      # Until then this step fails alone: the phone app above is already uploaded.
+      - name: Upload the Wear OS app to Google Play (internal testing)
+        if: inputs.upload
+        continue-on-error: true
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.webek.wabek
+          releaseFiles: ${{ runner.temp }}/wabek-wear.aab
+          track: wear:qa
           status: completed
 
   ios:
@@ -197,6 +220,7 @@ jobs:
           codesign -dvv "$APP" 2>&1 | grep -E "Authority|TeamIdentifier" || true
           if ! grep -q "aps-environment" "$RUNNER_TEMP/ent.plist"; then echo "::error::The signed app has no push entitlement."; cat "$RUNNER_TEMP/ent.plist"; exit 1; fi
           echo "Push entitlement present."
+          codesign --verify --strict "$APP/Watch/WabekWatch.app" && echo "Apple Watch app inside, signed."
       - uses: actions/upload-artifact@v5
         with:
           name: wabek-ios-${{ github.run_number }}

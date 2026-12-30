@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useFocusEffect } from 'expo-router'
+import { useScreenFocus } from '@/lib/layout'
 import { api } from './api'
 import { useApi } from './useApi'
 
@@ -73,7 +73,7 @@ export function usePaged<R extends { total?: number }, T>(
   const again = useRef(loadAgain)
   again.current = loadAgain
   const left = useRef(false)
-  useFocusEffect(useCallback(() => {
+  useScreenFocus(useCallback(() => {
     if (left.current) void again.current()
     return () => { left.current = true }
   }, []))

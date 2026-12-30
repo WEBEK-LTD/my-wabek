@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, View } from 'react-native'
 import { router } from 'expo-router'
+import { openRow } from '@/lib/layout'
 import { useI18n } from '@/i18n'
 import { useGT } from '@/i18n/growth'
 import { api } from '@/lib/api'
@@ -51,7 +52,7 @@ function Forms({ header }: { header: React.ReactNode }) {
       ListHeaderComponent={<View>{header}{d.loading && !d.data ? <Loader /> : null}</View>}
       ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
       renderItem={({ item }) => (
-        <Pressable accessibilityRole="button" accessibilityLabel={item.name} onPress={() => router.push({ pathname: '/leads/[id]', params: { id: item.id, name: item.name } })}
+        <Pressable accessibilityRole="button" accessibilityLabel={item.name} onPress={() => openRow({ pathname: '/leads/[id]', params: { id: item.id, name: item.name } })}
           style={({ pressed }) => [{ marginHorizontal: 16, padding: 14, borderRadius: 20, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line, flexDirection: 'row', alignItems: 'center', gap: 12 }, pressed && { opacity: 0.8 }]}>
           <View style={{ width: 40, height: 40, borderRadius: 13, backgroundColor: C.pinkBg, alignItems: 'center', justifyContent: 'center' }}><Icon name="doc" size={19} color={C.pink} /></View>
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>

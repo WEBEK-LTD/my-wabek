@@ -7,6 +7,7 @@ import { useI18n } from '@/i18n'
 import { Btn, IconBtn, T, Ltr } from '@/components/ui'
 import { Dots, DeepBackdrop } from '@/components/Onboard'
 import { Floating, PulseDot, Rise } from '@/components/Floating'
+import { useIntroLayout } from '@/lib/layout'
 import { C, shadow } from '@/lib/theme'
 
 const AnimatedPath = Animated.createAnimatedComponent(Path)
@@ -29,6 +30,7 @@ export default function Onboarding() {
   // Last 7 days' initials in the current language.
   const days = Array.from({ length: 7 }, (_, i) => fmtDate(new Date(Date.now() - (6 - i) * 86400000), { weekday: 'narrow' }))
 
+  const wide = useIntroLayout()
   return (
     <View style={{ flex: 1, backgroundColor: C.deepest }}>
       <DeepBackdrop variant={2} />
@@ -41,7 +43,8 @@ export default function Onboarding() {
             </Pressable>
           </View>
 
-          <View style={{ paddingHorizontal: 22, paddingTop: 18 }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <View style={wide.box}>
+          <View style={[{ paddingHorizontal: 22, paddingTop: 18 }, wide.demo]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             <View style={[{ padding: 18, borderRadius: 26, backgroundColor: 'rgba(255,255,255,0.09)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)' }, shadow.card]}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                 <View>
@@ -91,7 +94,7 @@ export default function Onboarding() {
             </View>
           </View>
 
-          <View style={{ flex: 1, paddingHorizontal: 28, paddingTop: 26, paddingBottom: 20 }}>
+          <View style={[{ flex: 1, paddingHorizontal: 28, paddingTop: 26, paddingBottom: 20 }, wide.text]}>
             <Rise>
               <T w="bold" size={28} color={C.onDeep} style={{ lineHeight: 40 }} accessibilityRole="header">
                 {t('ob_title_1')} <T w="bold" size={28} color={C.tealLight} style={{ lineHeight: 40 }}>{t('ob_title_2')}</T>
@@ -105,6 +108,7 @@ export default function Onboarding() {
               <Btn title={t('create_free_account')} icon="forward" onPress={() => router.push('/register')} />
               <Btn title={t('have_account')} variant="glass" size="md" onPress={() => router.push('/login')} />
             </Rise>
+          </View>
           </View>
         </ScrollView>
       </SafeAreaView>

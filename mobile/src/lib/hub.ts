@@ -55,6 +55,9 @@ const CORE_HUB_ITEMS: HubItem[] = [
     key: 'tasks', feature: 'allow_crm', perm: 'crm', route: '/tasks', icon: 'tasks', title: 'hub_tasks', subtitle: 'hub_tasks_sub', tone: 'success',
     count: { path: '/api/crm/tasks', query: () => ({ scope: 'mine', status: 'open' }), pick: listLength('tasks'), label: 'hub_n_open' },
   },
+  {
+    key: 'campaigns', perm: 'campaigns', route: '/campaigns', icon: 'send', title: 'hub_campaigns', subtitle: 'hub_campaigns_sub', tone: 'pink',
+  },
   // Courier route (own delivery): team members who are couriers; others see "not a courier".
   {
     key: 'courier', feature: 'allow_delivery', route: '/courier', icon: 'truck', title: 'hub_courier', subtitle: 'hub_courier_sub', tone: 'teal',

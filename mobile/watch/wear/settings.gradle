@@ -1,0 +1,9 @@
+// The Wear OS app: a project of its own, so the phone app does not wait for it.
+// Built with the phone project's Gradle: ../../android/gradlew -p watch/wear bundleRelease
+pluginManagement {
+  repositories { google(); mavenCentral(); gradlePluginPortal() }
+}
+dependencyResolutionManagement {
+  repositories { google(); mavenCentral() }
+}
+rootProject.name = 'WABEK-Wear'

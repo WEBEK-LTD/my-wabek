@@ -12,6 +12,7 @@ import { gateOf } from '@/lib/gate'
 import { Icon } from '@/components/Icon'
 import { PulseDot } from '@/components/Floating'
 import { AreaChart } from '@/components/AreaChart'
+import { Cols } from '@/components/Cols'
 import { TabBar, TAB_BAR_SPACE } from '@/components/TabBar'
 
 type Period = '7d' | '30d'
@@ -83,6 +84,8 @@ export default function Analytics() {
           ['plan', 'forbidden'].includes(gateOf(q.error) || '') ? <Locked plan={gateOf(q.error) === 'plan'} /> : <ErrorView dark message={errText(q.error)} onRetry={q.reload} />
         ) : d?.restricted ? <Locked /> : d && s ? (
           <View style={{ paddingHorizontal: 18, gap: 10, marginTop: 12 }}>
+            <Cols gap={10} grow={[3, 2]}>
+            <>
             <LinearGradient colors={['rgba(255,255,255,0.1)', 'rgba(255,255,255,0.03)']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ padding: 16, borderRadius: 24, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' }}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                 <View>
@@ -108,6 +111,8 @@ export default function Analytics() {
               <AreaChart a={view.cur.map(r => r.sent)} b={view.cur.map(r => r.delivered)} colorA={C.teal} colorB={C.green} label={t('chart_a11y')} />
             </LinearGradient>
 
+            </>
+            <>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
               {kpis.map(k => (
                 <View key={k.label} style={{ width: '48%', flexGrow: 1, padding: 14, borderRadius: 20, backgroundColor: 'rgba(234,247,245,0.05)', borderWidth: 1, borderColor: 'rgba(234,247,245,0.1)' }}>
@@ -129,6 +134,9 @@ export default function Analytics() {
               </View>
             </View>
 
+            </>
+            </Cols>
+            <Cols gap={10}>
             <View style={{ padding: 14, borderRadius: 22, backgroundColor: 'rgba(234,247,245,0.05)', borderWidth: 1, borderColor: 'rgba(234,247,245,0.1)', gap: 4 }}>
               <T w="semibold" size={13.5} color={C.onDeep}>{t('campaigns')}</T>
               {(d.recent_campaigns || []).length === 0 ? <T size={13} color={C.onDeepMuted}>{t('no_campaigns')}</T> : d.recent_campaigns.slice(0, 5).map((c, i) => {
@@ -147,7 +155,6 @@ export default function Analytics() {
                 )
               })}
             </View>
-
             {(d.top_links || []).length ? (
               <View style={{ padding: 14, borderRadius: 22, backgroundColor: 'rgba(234,247,245,0.05)', borderWidth: 1, borderColor: 'rgba(234,247,245,0.1)', gap: 8 }}>
                 <T w="semibold" size={13.5} color={C.onDeep}>{t('top_links')}</T>
@@ -159,6 +166,7 @@ export default function Analytics() {
                 ))}
               </View>
             ) : null}
+            </Cols>
           </View>
         ) : null}
       </ScrollView>

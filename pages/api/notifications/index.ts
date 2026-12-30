@@ -2,6 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireAuth } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { newestAfter, nextAfter } from '@/lib/page-cursor'
+import { notificationText } from '@/lib/notification-text'
 
 const TYPES = ['info', 'success', 'warning', 'error', 'message', 'system']
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -12,6 +13,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * login alerts) — never the owner's.
  *
  * GET    ?limit=20&before=<next_before>[&unread=1][&type=message|campaign|success|warning]  → { notifications, unread_count, next_before }
+ *        &lang=ar adds `text: { title, body }` in that language (the app; the web translates in the browser)
  * PUT    { id } marks one read; {} / { action: 'mark_all_read' } marks all read
  * DELETE { id } deletes one; { all: true } deletes all
  */
@@ -36,7 +38,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(500).json({ error: 'Could not load notifications', code: 'load_failed' })
     }
     const rows = data || []
-    const page = rows.slice(0, limit)
+    const lang = String(req.query.lang || '')
+    const page = rows.slice(0, limit).map(n => (lang ? { ...n, text: notificationText(n, lang) } : n))
 
     const { count: unread } = await db.from('notifications')
       .select('id', { count: 'exact', head: true })

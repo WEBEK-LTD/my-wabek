@@ -1,6 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { AppState } from 'react-native'
-import { api, ApiError, loadToken, saveToken, setUnauthorizedHandler } from './api'
+import { api, ApiError, loadToken, saveToken, setTokenListener, setUnauthorizedHandler } from './api'
+import { registerReplyButton, syncLink } from './link'
+import { useI18n } from '@/i18n'
 import { getItem, KEYS } from './storage'
 import { registerPush, unregisterPush } from './push'
 import { readJson, removeFile, writeJson } from './disk'
@@ -64,6 +66,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<Status>('loading')
   const [me, setMe] = useState<Me | null>(null)
   const signingOut = useRef(false)
+  const { lang } = useI18n()
   /** Started without network: notifications are registered when the app comes back to the front. */
   const pushPending = useRef(false)
   /** The profile on screen is the last known one, not the server's answer yet. */
@@ -109,6 +112,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     })
     return () => setUnauthorizedHandler(null)
   }, [signOut])
+
+  // Replies from a notification and the watch use this session, in this language.
+  useEffect(() => {
+    setTokenListener(() => void syncLink())
+    return () => setTokenListener(null)
+  }, [])
+  useEffect(() => {
+    void syncLink()
+    void registerReplyButton(lang)
+  }, [lang])
 
   /** Keep active users signed in: swap the token for a fresh one once a day. */
   const maybeRefreshToken = useCallback(async () => {

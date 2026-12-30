@@ -2,7 +2,7 @@
 // transcripts / translations per message, the translation switch per contact.
 // Same APIs as the web (components/ai-crm/inbox.tsx); the server gates every call.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useFocusEffect } from 'expo-router'
+import { useScreenFocus } from '@/lib/layout'
 import { api } from '../api'
 import { useFeatures } from '../features'
 import { aiFeatureOn, type Insight } from './logic'
@@ -54,7 +54,7 @@ function usePolled<T>(key: string, load: (() => Promise<T>) | null, everyMs: num
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
   useEffect(() => { run() }, [run])
-  useFocusEffect(useCallback(() => {
+  useScreenFocus(useCallback(() => {
     const id = setInterval(run, everyMs)
     return () => clearInterval(id)
   }, [run, everyMs]))

@@ -19,6 +19,11 @@ language, Arabic the second one (full right-to-left layout).
 | Tickets (CRM helpdesk) | active / per-status filters, mine / everyone, search, SLA badges; ticket detail with status, priority, assignee and category pickers, conversation thread (WhatsApp reply to the customer or internal note), resolve / reopen. Not the same as Account → support tickets (to WABEK) |
 | Appointments | one day at a time (today by default, previous / next day), now / next markers, confirm, check in (attended), no-show, cancel with reason, resend the WhatsApp confirmation, deposits and no-show risk |
 | Courier mode (own delivery) | for team members who are couriers: today's route with progress and cash to collect, stops from earlier days, navigate / call / WhatsApp the customer, picked up → on the way (customer gets a live-ETA WhatsApp) → delivered or not delivered with a reason; proof of delivery (camera photo, finger signature, code sent to the customer); cash received. New stops arrive as push notifications. Live location sharing is on the courier web link (the app has no location permission) |
+| Campaigns | list with live progress; report with delivery, reading, failure reasons and recipients; start, pause, resume, stop, duplicate, delete; a new one in four steps (audience, message, time, review). A/B test and sending hours stay on the web |
+| Team | members, roles, access per section and per number, invitation link, suspend / remove (owner only); replies per person |
+| Notifications | the bell of the web: filters, days, read / delete; opens the screen a notification is about |
+| Tablets | turn freely; navigation at the side, and the list beside the open chat, contact, order, ticket, campaign or member (`src/lib/panes.ts`) |
+| Watches | `watch/ios` (Apple Watch) and `watch/wear` (Wear OS): waiting chats, reading, reply by voice or quick answer. They get their session from the phone app (`modules/wabek-link`); server side `GET/POST /api/mobile/chats` |
 | Analytics | 7 / 30 days, animated chart, delivery & read rates, AI vs team replies, campaigns, top links, export |
 | Numbers | link a WhatsApp number **with an 8-character code** (from the same phone), **QR code**, or **Meta Cloud API**; reconnect, default number, remove |
 | Account | profile, plan & usage, contact support (tickets), team, language, password, two-step verification, app lock, signed-in devices, notification switches, help, privacy, terms, sign out, delete account |
@@ -68,12 +73,17 @@ service. Signing keys live in GitHub secrets; push keys in Netlify.
    `APNS_KEY` (the .p8 contents). Optional `APNS_BUNDLE_ID` (default
    `com.webek.wabek`).
 
+6. **Wear OS** — Play Console → Test and release → Advanced settings → Form
+   factors → add *Wear OS*. Until then only the watch upload fails, the phone
+   app is published as before. The watch app has its own track (`wear:qa`).
+
 **Every release**
 
 GitHub → Actions → *Mobile app — build & publish* → Run workflow → platform,
 tick *upload*. Android goes to Play internal testing, iOS to TestFlight; the
 `.aab` / `.apk` / `.ipa` are also attached to the run. Pull requests that touch
-`mobile/` are checked and an Android APK is built automatically.
+`mobile/` are checked and an Android APK is built automatically; *Mobile app —
+native check* builds the phone, tablet and watch apps and takes pictures of them.
 
 Store checklist: app name **WABEK** (no "WhatsApp" in the
 name or icon), privacy policy `https://waabek.com/privacy`, a demo account for

@@ -3,7 +3,7 @@ import { AppState, Platform, View } from 'react-native'
 import { Stack } from 'expo-router/stack'
 import { router, SplashScreen, usePathname } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
-import { SafeAreaProvider } from 'react-native-safe-area-context'
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Notifications from 'expo-notifications'
 import {
   useFonts, ReadexPro_300Light, ReadexPro_400Regular, ReadexPro_500Medium, ReadexPro_600SemiBold, ReadexPro_700Bold,
@@ -18,16 +18,26 @@ import { biometricInfo, isLockEnabled, isLocked, setLocked, useLocked } from '@/
 import { LockCover } from '@/components/LockCover'
 import { OptionsHost } from '@/components/OptionsSheet'
 import { C } from '@/lib/theme'
+import { Rail } from '@/components/TabBar'
+import { Frame, SidePane } from '@/components/Tablet'
+import { useLayout, usePane } from '@/lib/layout'
 
 SplashScreen.preventAutoHideAsync().catch(() => {})
 
 /** Shown without signing in; the first one chooses where to go itself. */
 const OPEN_SCREENS = ['/', '/welcome', '/onboarding', '/login', '/register', '/verify', '/forgot', '/card', '/warranty']
 
+/** Shown without the rail of a tablet. */
+const ALONE = [...OPEN_SCREENS, '/kiosk']
+
+/** Dark at the top: the clock is written in white there, in black everywhere else. */
+const DARK_TOP = /^\/(|welcome|onboarding|login|register|verify|forgot|home|crm|account|analytics|kiosk|deals\/[^/]+)$/
+
 const TAB_SCREENS = ['home', 'inbox', 'tasks', 'contacts', 'analytics', 'numbers', 'account']
 
 /** A tapped notification: its screen waits in lib/pendingRoute until it may open. */
 function onTap(r: Notifications.NotificationResponse) {
+  if (r.actionIdentifier === 'reply') return // sent by modules/wabek-link
   offerRoute(r.notification.request.identifier, routeForNotification(r.notification.request.content.data as Record<string, unknown>))
 }
 
@@ -38,6 +48,10 @@ function Navigator() {
 
   const locked = useLocked()
   const pathname = usePathname()
+  const { rail, split } = useLayout()
+  const insets = useSafeAreaInsets()
+  const withRail = rail && status === 'signedIn' && !ALONE.includes(pathname)
+  const pane = usePane(split && status === 'signedIn')
   const taps = useSyncExternalStore(subscribe, routeVersion, routeVersion)
 
   // Tapped notification → open the right screen, also when the tap started the app.
@@ -98,12 +112,24 @@ function Navigator() {
 
   return (
     <View style={{ flex: 1, direction: isRTL ? 'rtl' : 'ltr' }}>
-      <View style={{ flex: 1 }} importantForAccessibility={locked ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={locked}>
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.bg }, animation: 'slide_from_right' }}>
+      {/* A tablet has a dark strip under the clock, above the rail and every screen; what is below it starts a safe area of its own. */}
+      {withRail ? <View style={{ height: insets.top, backgroundColor: C.deep }} /> : null}
+      <SafeAreaProvider style={{ flex: 1 }}>
+      <View style={{ flex: 1, flexDirection: 'row' }} importantForAccessibility={locked ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={locked}>
+      {withRail ? <Rail /> : null}
+      {pane ? <SidePane pane={pane} /> : null}
+      <View style={{ flex: 1, minWidth: 0 }}>
+      <Stack
+        screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.bg }, animation: pane ? 'fade' : 'slide_from_right' }}
+        screenLayout={({ route, children }) => <Frame name={route.name}>{children}</Frame>}
+      >
         <Stack.Screen name="index" options={{ animation: 'fade' }} />
         {TAB_SCREENS.map(n => <Stack.Screen key={n} name={n} options={{ animation: 'none' }} />)}
       </Stack>
       </View>
+      </View>
+      </SafeAreaProvider>
+      <StatusBar style={withRail || DARK_TOP.test(pathname) ? 'light' : 'dark'} />
       <OptionsHost />
       {locked ? <LockCover /> : null}
     </View>
@@ -122,7 +148,6 @@ export default function RootLayout() {
         <AuthProvider>
           <FeaturesProvider>
           <ToastProvider>
-            <StatusBar style="light" />
             <Navigator />
           </ToastProvider>
           </FeaturesProvider>
