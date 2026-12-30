@@ -17,7 +17,7 @@ on:
       platform:
         description: Store
         type: choice
-        options: [both, google-play, app-store, app-store-subscriptions, show]
+        options: [both, google-play, app-store, app-store-subscriptions, show, apple-check, apple-submit, google-submit, google-submit-wear]
         default: both
 
 permissions:
@@ -45,8 +45,8 @@ jobs:
             cp "$L/$src/short_description.txt" "$d/short_description.txt"
             cp "$L/$src/description.txt" "$d/full_description.txt"
             cp "$A/google-play-phone/$src/"*.png "$d/images/phoneScreenshots/"
-            cp "$A/google-play-tablet/$src/"*.png "$d/images/sevenInchScreenshots/"
-            cp "$A/google-play-tablet/$src/"*.png "$d/images/tenInchScreenshots/"
+            cp "$A/google-play-tablet/$src/"*.jpg "$d/images/sevenInchScreenshots/"
+            cp "$A/google-play-tablet/$src/"*.jpg "$d/images/tenInchScreenshots/"
             cp "$A/google-play-feature-graphic/feature-graphic-$src.png" "$d/images/featureGraphic.png"
             cp "$A/google-play-icon/icon-512.png" "$d/images/icon.png"
           done
@@ -92,16 +92,14 @@ jobs:
             get support > "$d/support_url.txt"
             get privacy > "$d/privacy_url.txt"
             get marketing > "$d/marketing_url.txt"
+            cp "$L/$src/release_notes.txt" "$d/release_notes.txt"
             cp "$A/apple-iphone-6.9/$src/"*.png "$S/$loc/"
+            for x in ipad-13 watch-ultra; do for f in "$A/apple-$x/$src/"*.jpg; do cp "$f" "$S/$loc/$x-$(basename "$f")"; done; done
           done
           echo "$(date +%Y) WEBEK LTD" > "$M/copyright.txt"
           echo "BUSINESS" > "$M/primary_category.txt"
           echo "PRODUCTIVITY" > "$M/secondary_category.txt"
-          # The first version has no "App Review" record yet; deliver needs one to exist
-          # (otherwise it fails with "No data"). Notes only — contact and demo account
-          # are filled in App Store Connect.
-          mkdir -p "$M/review_information"
-          echo "WABEK is a WhatsApp Business inbox for existing WABEK customers (waabek.com). Sign in with a WABEK account; the demo account details are in the Sign-In Information section." > "$M/review_information/notes.txt"
+          # Review notes are written afterwards by asc-release.rb: deliver would switch the demo account off.
           find build/ios -type f | sort
       - name: App Store Connect API key
         env:
@@ -129,9 +127,11 @@ jobs:
             --skip_binary_upload true \
             --overwrite_screenshots true \
             --submit_for_review false \
-            --automatic_release false \
+            --automatic_release true \
             --run_precheck_before_submit false \
             --force true
+      - name: Review notes
+        run: ASC_JSON="$RUNNER_TEMP/asc.json" ACTION=notes ruby .github/scripts/asc-release.rb
 
   # In-app subscriptions (Starter / Pro / Business × monthly / yearly, 3-day free trial).
   # Script: .github/scripts/asc-subscriptions.rb — safe to re-run.
@@ -156,7 +156,7 @@ jobs:
           ASC_JSON="$RUNNER_TEMP/asc.json" ruby .github/scripts/asc-subscriptions.rb
 
   show-apple:
-    if: inputs.platform == 'show'
+    if: inputs.platform == 'show' || startsWith(inputs.platform, 'apple-')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -171,10 +171,11 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
           jq -n --arg id "$ASC_KEY_ID" --arg iss "$ASC_ISSUER_ID" --arg key "$ASC_KEY_P8" '{key_id:$id, issuer_id:$iss, key:$key, in_house:false}' > "$RUNNER_TEMP/asc.json"
-          ASC_JSON="$RUNNER_TEMP/asc.json" ruby .github/scripts/asc-diagnose.rb
+          export ASC_JSON="$RUNNER_TEMP/asc.json"
+          ACTION=${{ inputs.platform == 'apple-submit' && 'submit' || inputs.platform == 'apple-check' && 'check' || 'texts' }} ruby .github/scripts/asc-release.rb
 
   show-google:
-    if: inputs.platform == 'show'
+    if: inputs.platform == 'show' || startsWith(inputs.platform, 'google-submit')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -184,5 +185,5 @@ jobs:
           node-version: 22
       - env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          ACTION: show
-        run: node scripts/play-release.mjs
+          ACTION: ${{ inputs.platform == 'google-submit' && 'promote' || inputs.platform == 'google-submit-wear' && 'promote-wear' || 'show' }}
+        run: VERSION=$(jq -r .expo.version mobile/app.json) node scripts/play-release.mjs
