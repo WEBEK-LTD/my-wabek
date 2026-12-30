@@ -220,6 +220,7 @@ jobs:
           codesign -dvv "$APP" 2>&1 | grep -E "Authority|TeamIdentifier" || true
           if ! grep -q "aps-environment" "$RUNNER_TEMP/ent.plist"; then echo "::error::The signed app has no push entitlement."; cat "$RUNNER_TEMP/ent.plist"; exit 1; fi
           echo "Push entitlement present."
+          codesign --verify --strict "$APP/Watch/WabekWatch.app" && echo "Apple Watch app inside, signed."
       - uses: actions/upload-artifact@v5
         with:
           name: wabek-ios-${{ github.run_number }}
