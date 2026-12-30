@@ -113,7 +113,12 @@ function Wizard({ numbers }: { numbers: Instance[] }) {
     try {
       if (kind === 'draft') toast(wt('wk_nw_drafted'))
       else if (iso) toast(wt('wk_nw_scheduled'))
-      else { const m = startText(await api<Record<string, unknown>>(`/api/campaigns/${id}`, { method: 'POST', body: { action: 'start' } })); toast(m.text, m.ok ? 'ok' : 'error') }
+      else {
+        // The answer comes with the end of the first batch: a slow one is watched on the campaign's own screen.
+        const asked = api<Record<string, unknown>>(`/api/campaigns/${id}`, { method: 'POST', body: { action: 'start' } })
+        const answer = await Promise.race([asked, new Promise<null>(r => { setTimeout(() => r(null), 3500) })])
+        if (answer) { const m = startText(answer); toast(m.text, m.ok ? 'ok' : 'error') } else { asked.catch(() => {}); toast(wt('wk_nw_started')) }
+      }
     } catch {
       toast(wt('wk_nw_created_not_started'), 'error')
     }

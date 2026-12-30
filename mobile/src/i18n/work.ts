@@ -304,6 +304,7 @@ const en = {
   wk_nw_image: 'Picture (optional)',
   wk_nw_after: 'If you don’t start now, it stays as a draft and nobody gets it.',
   wk_nw_created_not_started: 'Saved, but it could not be started. Open it to try again.',
+  wk_nw_started: 'Sending has started. You can close the app, it goes on.',
 }
 
 const ar: Record<WorkKey, string> = {
@@ -600,6 +601,7 @@ const ar: Record<WorkKey, string> = {
   wk_nw_image: 'صورة (اختياري)',
   wk_nw_after: 'إن لم تبدأ الآن تبقى مسودة ولا يستلمها أحد.',
   wk_nw_created_not_started: 'حُفظت الحملة لكن تعذّر بدؤها. افتحها للمحاولة من جديد.',
+  wk_nw_started: 'بدأ الإرسال. يمكنك إغلاق التطبيق وسيستمر.',
 }
 
 export type WorkKey = keyof typeof en

@@ -75,7 +75,10 @@ function Body() {
     const resume = c.status === 'paused'
     if (!resume && !(await ask({ title: wt('wk_cp_start_q'), message: wt('wk_cp_start_sub', { n: fmtNumber(f.total) }), noInput: true, confirm: wt('wk_cp_start') }))) return
     let answer: Record<string, unknown> | null = null
+    // The answer comes with the end of the first batch: show that it is sending before that.
+    const soon = setTimeout(again, 2000)
     const ok = await run('start', async () => { answer = await api<Record<string, unknown>>(`/api/campaigns/${c.id}`, { method: 'POST', body: { action: 'start' } }) }, undefined, again)
+    clearTimeout(soon)
     if (ok) { const m = startText(answer); toast(m.text, m.ok ? 'ok' : 'error') }
   }
   const pause = () => void run('pause', () => api(`/api/campaigns/${c.id}`, { method: 'POST', body: { action: 'pause' } }), wt('wk_cp_paused'), again)
