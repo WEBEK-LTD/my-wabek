@@ -1,6 +1,7 @@
 import React from 'react'
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
+import { openRow } from '@/lib/layout'
 import { useI18n } from '@/i18n'
 import { useApi, useErrorText } from '@/lib/useApi'
 import { C } from '@/lib/theme'
@@ -28,7 +29,7 @@ export default function Support() {
               <Pressable
                 key={tk.id}
                 accessibilityRole="button"
-                onPress={() => router.push({ pathname: '/support/[id]', params: { id: tk.id, subject: tk.subject, number: String(tk.ticket_number), status: tk.status } })}
+                onPress={() => openRow({ pathname: '/support/[id]', params: { id: tk.id, subject: tk.subject, number: String(tk.ticket_number), status: tk.status } })}
                 style={({ pressed }) => [{ padding: 14, borderRadius: 20, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line, gap: 8 }, pressed && { opacity: 0.8 }]}
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>

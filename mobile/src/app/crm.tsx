@@ -3,6 +3,7 @@ import { Pressable, RefreshControl, ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useI18n } from '@/i18n'
+import { useLayout } from '@/lib/layout'
 import { useApi } from '@/lib/useApi'
 import { gateOf } from '@/lib/gate'
 import { CRM_HUB_ITEMS, type HubItem, type HubTone } from '@/lib/hub'
@@ -51,12 +52,13 @@ function HubCard({ item }: { item: HubItem }) {
   const query = useMemo(() => item.count?.query?.(), [item])
   const c = useApi<Record<string, unknown>>(item.count ? item.count.path : null, { query })
   const [bg, fg] = TONES[item.tone]
+  const { tablet, split } = useLayout()
   const gate = c.error ? gateOf(c.error) : null
   const n = c.data && item.count ? item.count.pick(c.data) : null
 
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={t(item.title)} onPress={() => router.push(item.route as never)}
-      style={({ pressed }) => [{ flexBasis: '47%', flexGrow: 1, minHeight: 150, padding: 14, borderRadius: 22, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line, gap: 10 }, shadow.card, { shadowOpacity: 0.05 }, pressed && { transform: [{ scale: 0.98 }] }]}>
+      style={({ pressed }) => [{ flexBasis: split ? '23%' : tablet ? '31%' : '47%', maxWidth: split ? '24%' : tablet ? '32.2%' : undefined, flexGrow: 1, minHeight: 150, padding: 14, borderRadius: 22, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line, gap: 10 }, shadow.card, { shadowOpacity: 0.05 }, pressed && { transform: [{ scale: 0.98 }] }]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
           <Icon name={item.icon} size={21} color={fg} />

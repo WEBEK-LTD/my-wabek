@@ -498,6 +498,13 @@ const ar: { [K in keyof typeof en]: string } = {
   deletion_requests: 'طلبات حذف الحساب',
   // إدارة العملاء: المهام والتذكيرات وملف العميل
   tab_tasks: 'المهام',
+  tab_crm: 'CRM',
+  pick_chat: 'اختر محادثة من القائمة',
+  pick_contact: 'اختر جهة اتصال من القائمة',
+  pick_ticket: 'اختر تذكرة من القائمة',
+  pick_order: 'اختر طلبًا من القائمة',
+  pick_lead: 'اختر عميلًا محتملًا من القائمة',
+  pick_company: 'اختر شركة من القائمة',
   tasks_title: 'مهامي',
   tasks_mine: 'مهامي',
   tasks_everyone: 'الجميع',

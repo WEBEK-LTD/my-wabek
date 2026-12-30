@@ -513,6 +513,13 @@ const en = {
   deletion_requests: 'Deletion requests',
   // CRM: tasks, reminders, customer profile
   tab_tasks: 'Tasks',
+  tab_crm: 'CRM',
+  pick_chat: 'Choose a chat from the list',
+  pick_contact: 'Choose a contact from the list',
+  pick_ticket: 'Choose a ticket from the list',
+  pick_order: 'Choose an order from the list',
+  pick_lead: 'Choose a lead from the list',
+  pick_company: 'Choose a company from the list',
   tasks_title: 'My tasks',
   tasks_mine: 'Mine',
   tasks_everyone: 'Everyone',

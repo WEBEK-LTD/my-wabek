@@ -2,8 +2,8 @@
 import React, { useState } from 'react'
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native'
 import { Modal } from '@/components/AppModal'
-import { router } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { openRow } from '@/lib/layout'
 import { useI18n } from '@/i18n'
 import { useInboxT } from '@/i18n/inbox'
 import { api, ApiError } from '@/lib/api'
@@ -30,14 +30,14 @@ export default function TeamChat() {
   const channels = (r.data?.channels || []).filter(c => c.kind === 'channel')
   const dms = (r.data?.channels || []).filter(c => c.kind === 'dm')
 
-  const open = (c: TcChannel) => router.push({ pathname: '/team-chat/[id]', params: { id: c.id } })
+  const open = (c: TcChannel) => openRow({ pathname: '/team-chat/[id]', params: { id: c.id } })
 
   const openDm = async (p: TcPerson) => {
     setPicking(false)
     try {
       const res = await api<{ channel: TcChannel }>('/api/team-chat/channels', { method: 'POST', body: { kind: 'dm', member_id: p.id } })
       await r.silentReload()
-      router.push({ pathname: '/team-chat/[id]', params: { id: res.channel.id } })
+      openRow({ pathname: '/team-chat/[id]', params: { id: res.channel.id } })
     } catch (e) {
       toast(errText(e), 'error')
     }
@@ -49,7 +49,7 @@ export default function TeamChat() {
     try {
       const res = await api<{ channel: TcChannel }>('/api/team-chat/channels', { method: 'POST', body: { kind: 'channel', name: v.text } })
       await r.silentReload()
-      router.push({ pathname: '/team-chat/[id]', params: { id: res.channel.id } })
+      openRow({ pathname: '/team-chat/[id]', params: { id: res.channel.id } })
     } catch (e) {
       toast(e instanceof ApiError && e.code === 'duplicate_name' ? ti('ib_tc_duplicate') : errText(e), 'error')
     }
@@ -109,7 +109,7 @@ export default function TeamChat() {
             )}
       {picking ? (
         <Modal transparent animationType="slide" onRequestClose={() => setPicking(false)}>
-          <Pressable accessibilityLabel={t('close')} onPress={() => setPicking(false)} style={{ flex: 1, backgroundColor: 'rgba(2,26,29,0.55)' }} />
+          <Pressable accessibilityLabel={t('close')} onPress={() => setPicking(false)} style={{ flex: 1 }} />
           <SafeAreaView edges={['bottom']} style={{ maxHeight: '75%', backgroundColor: C.surface, borderTopLeftRadius: 30, borderTopRightRadius: 30, padding: 20, gap: 10 }}>
             <View style={{ alignSelf: 'center', width: 44, height: 5, borderRadius: 3, backgroundColor: C.line }} />
             <T w="bold" size={18} accessibilityRole="header">{ti('ib_tc_pick_person')}</T>

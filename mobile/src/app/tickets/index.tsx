@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, View } from 'react-native'
-import { router } from 'expo-router'
+import { openRow } from '@/lib/layout'
 import { useI18n, type Key } from '@/i18n'
 import { usePaged } from '@/lib/paged'
 import { C } from '@/lib/theme'
@@ -63,7 +63,7 @@ function TicketRow({ ticket: x, assignee, me }: { ticket: Ticket; assignee: stri
   const { who } = usePhone()
   const contact = x.contact ? who(x.contact.name, x.contact.phone, '') : ''
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={x.subject} onPress={() => router.push(`/tickets/${x.id}`)}
+    <Pressable accessibilityRole="button" accessibilityLabel={x.subject} onPress={() => openRow(`/tickets/${x.id}`)}
       style={({ pressed }) => [{ padding: 14, borderRadius: 20, backgroundColor: C.surface, borderWidth: 1, borderColor: sla.state === 'breached' ? '#F2C6BF' : C.line, gap: 8 }, pressed && { backgroundColor: C.surface2 }]}>
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
         {x.category ? <View style={{ marginTop: 7, width: 8, height: 8, borderRadius: 4, backgroundColor: x.category.color }} /> : null}

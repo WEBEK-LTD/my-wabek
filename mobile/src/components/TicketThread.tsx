@@ -1,6 +1,6 @@
 import React, { useCallback, useRef, useState } from 'react'
 import { FlatList, KeyboardAvoidingView, Platform, Pressable, TextInput, View } from 'react-native'
-import { useFocusEffect } from 'expo-router'
+import { useScreenFocus } from '@/lib/layout'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient'
 import { useI18n, type Key } from '@/i18n'
@@ -44,7 +44,7 @@ export function TicketThread({ ticketId, side, header, disabled }: { ticketId: s
     }
   }, [base, ticketId])
 
-  useFocusEffect(useCallback(() => {
+  useScreenFocus(useCallback(() => {
     void load()
     const id = setInterval(() => void load(), 6000)
     return () => clearInterval(id)

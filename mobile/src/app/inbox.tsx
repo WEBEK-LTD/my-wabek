@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { ActivityIndicator, FlatList, Platform, RefreshControl, TextInput, View } from 'react-native'
-import { router, useLocalSearchParams } from 'expo-router'
+import { router, useGlobalSearchParams } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useI18n } from '@/i18n'
 import { useInboxT } from '@/i18n/inbox'
@@ -34,7 +34,7 @@ export default function Inbox() {
   const errText = useErrorText()
   const ai = useInboxAi()
   const [filter, setFilter] = useState<Filter>('open')
-  const p = useLocalSearchParams<{ view?: string }>()
+  const p = useGlobalSearchParams<{ view?: string }>()
   const [view, setView] = useState<View2>(p.view === 'awaiting' ? 'awaiting' : 'any')
   const [search, setSearch] = useState('')
   const [q, setQ] = useState('')

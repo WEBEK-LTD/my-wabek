@@ -11,6 +11,7 @@ import { type Conversation, type DashboardStats, type Instance, instanceName, is
 import { Avatar, Card, DeepBg, ErrorView, IconBtn, Ltr, SectionTitle, T } from '@/components/ui'
 import { Icon, type IconName } from '@/components/Icon'
 import { PulseDot } from '@/components/Floating'
+import { Cols } from '@/components/Cols'
 import { TabBar, TAB_BAR_SPACE } from '@/components/TabBar'
 import { ConversationRow } from '@/components/ConversationRow'
 import { SavingsWidget } from '@/components/SavingsWidget' // M3 growth
@@ -142,6 +143,8 @@ export default function Home() {
           )}
         </View>
 
+        <Cols>
+        <>
         {numbers.length === 0 && inst.data && !inst.data.limited ? (
           <Pressable accessibilityRole="button" onPress={() => router.push('/numbers/add')} style={{ marginTop: 14, marginHorizontal: 16 }}>
             <LinearGradient colors={[C.teal, C.deep2]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ padding: 16, borderRadius: 22, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -213,6 +216,7 @@ export default function Home() {
 
         {/* M3 growth: "WABEK saved you" — renders only with plan allow_savings_widget + member section apps */}
         <SavingsWidget />
+        </>
 
         <View style={{ marginHorizontal: 16 }}>
           <SectionTitle action={{ label: waitingTotal ? `${t('see_all')} (${fmtNumber(waitingTotal)})` : t('see_all'), onPress: () => router.replace({ pathname: '/inbox', params: { view: 'awaiting' } }) }}>{t('waiting_reply')}</SectionTitle>
@@ -229,6 +233,7 @@ export default function Home() {
             )}
           </Card>
         </View>
+        </Cols>
       </ScrollView>
       <TabBar active="home" badges={{ inbox: s?.open_conversations || 0 }} />
     </View>

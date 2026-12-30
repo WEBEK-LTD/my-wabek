@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useFocusEffect } from 'expo-router'
+import { useScreenFocus } from '@/lib/layout'
 import { api, ApiError } from './api'
 import { useI18n, type Key } from '@/i18n'
 import { codeText, statusText } from '@/i18n/errors'
@@ -49,7 +49,7 @@ export function useApi<T>(
   // Coming back to a screen (a customer was just edited, a chat read) asks again, quietly;
   // `pollMs` also asks again while the screen is in front.
   const focusedKey = useRef<string | null>(null)
-  useFocusEffect(
+  useScreenFocus(
     useCallback(() => {
       // Same request as last focus → this is a return to the screen (a new key already loads itself).
       if (focusedKey.current === key) void load('silent')

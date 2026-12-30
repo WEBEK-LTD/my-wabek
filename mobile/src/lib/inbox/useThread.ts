@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useFocusEffect } from 'expo-router'
+import { useScreenFocus } from '@/lib/layout'
 import { applyLatest, applyOlder, olderCursor, type Page, type Thread, type ThreadRow } from './thread'
 
 /**
@@ -38,7 +38,7 @@ export function useThread<T extends ThreadRow>(key: string, fetchPage: ((before?
 
   const ready = !!fetchPage
   useEffect(() => { if (ready) void reload() }, [ready, key, reload])
-  useFocusEffect(useCallback(() => {
+  useScreenFocus(useCallback(() => {
     const id = setInterval(() => void reload(), pollMs)
     return () => clearInterval(id)
   }, [reload, pollMs]))

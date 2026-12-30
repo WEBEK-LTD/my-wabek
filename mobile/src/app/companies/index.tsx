@@ -1,7 +1,7 @@
 // Companies (B2B): GET /api/crm/companies?search&page&limit (b2b section, allow_companies).
 import React, { useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, View } from 'react-native'
-import { router } from 'expo-router'
+import { openRow } from '@/lib/layout'
 import { useI18n } from '@/i18n'
 import { usePaged } from '@/lib/paged'
 import { C } from '@/lib/theme'
@@ -31,7 +31,7 @@ export default function Companies() {
           ListFooterComponent={list.loadingMore ? <ActivityIndicator color={C.teal} /> : undefined}
           ListEmptyComponent={<Empty icon="building" title={search ? st('no_results') : st('co_empty')} />}
           renderItem={({ item: c }) => (
-            <Pressable accessibilityRole="button" accessibilityLabel={c.name} onPress={() => router.push({ pathname: '/companies/[id]', params: { id: c.id } })}
+            <Pressable accessibilityRole="button" accessibilityLabel={c.name} onPress={() => openRow({ pathname: '/companies/[id]', params: { id: c.id } })}
               style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, minHeight: 64, borderBottomWidth: 1, borderBottomColor: C.lineSoft, backgroundColor: C.surface }, pressed && { backgroundColor: C.surface2 }]}>
               <Avatar name={c.name} size={42} square />
               <View style={{ flex: 1, minWidth: 0 }}>
