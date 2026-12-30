@@ -5,6 +5,8 @@
 // New York, BR → São Paulo, RU → Moscow, AU → Sydney, ID → Jakarta, MX →
 // Mexico City). NANP (+1) numbers are read as US.
 
+import { isHiddenNumber, waUserId } from '../channels/types'
+
 type Region = 'NA' | 'LATAM' | 'WE' | 'CEE' | 'AF' | 'ME' | 'APAC'
 type Row = [code: string, iso2: string, tz: string, region: Region]
 
@@ -95,17 +97,22 @@ export function digitsOnly(phone: unknown): string {
   return String(phone || '').split('@')[0].replace(/\D/g, '')
 }
 
+function countryOf([code, iso2, tz, region]: (typeof ROWS)[number]): PhoneCountry {
+  return { iso2, tz, market: (NAMED_MARKETS as readonly string[]).includes(iso2) ? iso2 : REGION_MARKET[region], code }
+}
+
 /** Longest calling-code match (up to 3 digits). null when unknown. */
 export function countryOfPhone(phone: unknown): PhoneCountry | null {
+  // A hidden number has no calling code. Meta's own id starts with the country ("TR.1234…@lid").
+  if (isHiddenNumber(phone)) {
+    const row = ROWS.find(r => r[1] === waUserId(phone)?.slice(0, 2))
+    return row ? countryOf(row) : null
+  }
   const d = digitsOnly(phone)
   if (d.length < 7) return null
   for (let len = 3; len >= 1; len--) {
     const row = BY_CODE.get(d.slice(0, len))
-    if (row) {
-      const iso2 = row[1]
-      const market = (NAMED_MARKETS as readonly string[]).includes(iso2) ? iso2 : REGION_MARKET[row[3]]
-      return { iso2, tz: row[2], market, code: row[0] }
-    }
+    if (row) return countryOf(row)
   }
   return null
 }

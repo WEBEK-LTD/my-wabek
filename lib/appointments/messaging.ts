@@ -12,12 +12,13 @@ import { symbolOrder } from '@/lib/symbol-order'
 import axios from 'axios'
 import { supabaseAdmin } from '@/lib/supabase'
 import { smartSend, smartSendWAWeb, smartSendMedia, resolveProvider, checkSendAllowed, emitMessageSent, isInWindow } from '@/lib/wa-smart-send'
-import { GRAPH_BASE_URL } from '@/lib/whatsapp'
+import { GRAPH_BASE_URL, metaRecipient } from '@/lib/whatsapp'
 import { insertMessage } from '@/lib/message-insert'
 import type { KindMessage } from '@/lib/wa-message-kinds'
 import { appBaseUrl } from '@/lib/email'
 import { WA_TEXT, type WaKey } from '@/locales/dashboard/appointments/whatsapp'
 import { wellFormedBody } from '@/lib/well-formed'
+import { waAddress } from '@/lib/channels/types'
 
 type DB = ReturnType<typeof supabaseAdmin>
 export type Lang = 'en' | 'ar' | 'fr' | 'tr'
@@ -98,7 +99,7 @@ export async function sendCustomerText(p: {
 }): Promise<SendResult> {
   const inst = p.instance
   if (!inst) return { ok: false, error: 'no_instance' }
-  const to = p.phone.replace(/[^0-9]/g, '')
+  const to = waAddress(p.phone)
   if (to.length < 7) return { ok: false, error: 'invalid_phone' }
   try {
     if (resolveProvider(inst) === 'wa_web') {
@@ -135,7 +136,7 @@ export async function sendCustomerMenu(p: {
 }): Promise<SendResult> {
   const inst = p.instance
   if (!inst) return { ok: false, error: 'no_instance' }
-  const to = p.phone.replace(/[^0-9]/g, '')
+  const to = waAddress(p.phone)
   const numbered = `${p.header}\n\n${p.options.map((o, i) => `${i + 1}. ${o.title}${o.description ? ` — ${o.description}` : ''}`).join('\n')}${p.footer ? `\n\n${p.footer}` : ''}`
   if (resolveProvider(inst) === 'wa_web' || p.options.length > 10 || !inst.phone_number_id || !inst.access_token) {
     return sendCustomerText({ db: p.db, userId: p.userId, instance: inst, phone: to, text: numbered, contactId: p.contactId })
@@ -149,7 +150,7 @@ export async function sendCustomerMenu(p: {
     const { data } = await axios.post(`${GRAPH_BASE_URL}/${inst.phone_number_id}/messages`, {
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
-      to,
+      ...metaRecipient(to),
       type: 'interactive',
       interactive: {
         type: 'list',

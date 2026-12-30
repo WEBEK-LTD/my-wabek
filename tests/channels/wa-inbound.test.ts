@@ -106,6 +106,67 @@ test('QR: a hidden id becomes the phone number as soon as WhatsApp shares it', a
   assert.equal(contents().includes('hello'), false)
 })
 
+const USER = 'TR.1234567890123456'
+/** A webhook as Meta sends it for somebody with a WhatsApp username: `phone` null = the number is left out. */
+async function username(phone: string | null, m: Row, profile: Row = { name: 'Sara', username: 'sara.k' }) {
+  const who = { user_id: USER, profile, ...(phone ? { wa_id: phone } : {}) }
+  const value = { metadata: { phone_number_id: 'pn1' }, contacts: [who], messages: [{ from_user_id: USER, timestamp: String(ago(0)), type: 'text', ...(phone ? { from: phone } : {}), ...m }] }
+  const res = reply()
+  await cloud(Object.assign(Readable.from([Buffer.from(JSON.stringify({ entry: [{ id: 'w1', changes: [{ field: 'messages', value }] }] }))]), { method: 'POST', headers: {} }), res)
+  return res.statusCode
+}
+
+test('Cloud API: a customer whose number WhatsApp hides gets a contact, a conversation and an answer', async () => {
+  assert.equal(await username(null, { id: 'n1', text: { body: 'hi' } }, { username: 'sara.k' }), 200)
+  const c = contact(`${USER}@lid`)!
+  assert.deepEqual([c.name, c.wa_user_id], ['@sara.k', USER])
+  assert.deepEqual(tables.messages.map(m => m.contact_id), [c.id])
+  assert.deepEqual(tables.conversation_assignments.map(a => a.contact_id), [c.id])
+  assert.deepEqual(bots, [{ from: `${USER}@lid`, message: 'hi' }])
+
+  // The number arrives later: the same contact gets it.
+  await username(PHONE, { id: 'n2', text: { body: 'me again' } })
+  assert.deepEqual(tables.contacts.map(x => [x.id, x.phone]), [[c.id, PHONE]])
+  // And when it is left out again, the message still belongs to them, and is answered on the number.
+  await username(null, { id: 'n3', text: { body: 'third' } })
+  await username(null, { id: 'n4', type: 'edit', edit: { original_message_id: 'n3', message: { type: 'text', text: { body: 'third, edited' } } } })
+  assert.deepEqual([tables.contacts.length, contents(), bots.map(b => b.from)], [1, ['hi', 'me again', 'third, edited'], [`${USER}@lid`, PHONE, PHONE]])
+})
+
+test('Cloud API: a known customer who takes a username stays the same contact, also with a new id', async () => {
+  tables.contacts.push({ id: 'known', user_id: 'u1', phone: PHONE, name: 'Sara', is_blocked: false }, { id: 'other', user_id: 'u2', phone: '1', wa_user_id: USER })
+  await username(PHONE, { id: 'k1', text: { body: 'one' } })
+  await username(null, { id: 'k2', text: { body: 'two' } })
+  assert.deepEqual(tables.messages.map(m => m.contact_id), ['known', 'known'])
+  await username(null, { id: 'k3', type: 'system', system: { type: 'user_changed_user_id', user_id: 'TR.99', previous_user_id: USER, body: 'x' } })
+  assert.deepEqual([tables.messages.length, tables.contacts[0].wa_user_id, tables.contacts[1].wa_user_id], [2, 'TR.99', USER])
+  // Blocked stays blocked without the number.
+  tables.contacts[0].wa_user_id = USER; tables.contacts[0].is_blocked = true
+  await username(null, { id: 'k4', text: { body: 'three' } })
+  assert.equal(tables.messages.length, 2)
+})
+
+test('a message to a hidden customer goes to the id Meta gave, never to its digits', async () => {
+  const { metaRecipient, parseWebhookPayload } = await import('../../lib/whatsapp')
+  assert.deepEqual([metaRecipient(`${USER}@lid`), metaRecipient('+20 100 000 0001')], [{ recipient: USER }, { to: PHONE }])
+  assert.throws(() => metaRecipient(LID))
+  const { phoneVariants, isInWindow } = await import('../../lib/wa-smart-send')
+  assert.deepEqual(phoneVariants(`${USER}@lid`), [`${USER}@lid`])
+  tables.contacts.push({ id: 'h', user_id: 'u1', phone: `${USER}@lid` })
+  tables.messages.push({ id: 'm', user_id: 'u1', contact_id: 'h', instance_id: CLOUD, direction: 'inbound', created_at: new Date().toISOString() })
+  assert.deepEqual([await isInWindow('u1', `${USER}@lid`, CLOUD), await isInWindow('u1', USER.slice(3), CLOUD)], [true, false])
+  const { countryOfPhone } = await import('../../lib/number-health/countries')
+  assert.deepEqual([countryOfPhone(`${USER}@lid`)?.market, countryOfPhone(LID), countryOfPhone(PHONE)?.iso2], ['TR', null, 'EG'])
+  const { normalizePhone } = await import('../../lib/integrations/util')
+  assert.equal(normalizePhone('TR.123456789012@lid'), '')
+  const { mergeInto } = await import('../../lib/channels/server')
+  tables.contacts.push({ id: 'h2', user_id: 'u1', phone: 'TR.7@lid', wa_user_id: 'TR.7' }, { id: 'n2', user_id: 'u1', phone: '201000000009' })
+  await mergeInto((await import('../../lib/supabase')).supabaseAdmin(), 'u1', 'n2', 'h2')
+  assert.equal(tables.contacts.find(c => c.id === 'n2')!.wa_user_id, 'TR.7')
+  const status = (s: Row) => parseWebhookPayload({ entry: [{ changes: [{ field: 'messages', value: { statuses: [s] } }] }] }).statuses[0].recipientId
+  assert.deepEqual([status({ recipient_user_id: USER }), status({ recipient_id: PHONE, recipient_user_id: USER })], [`${USER}@lid`, PHONE])
+})
+
 test('a message that waited keeps its time, counts as unread and gets no late answer', async () => {
   await event({ messageId: 'd0', text: 'first' })
   const conv = tables.conversation_assignments[0]

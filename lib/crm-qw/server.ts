@@ -9,7 +9,7 @@ import { requireAuth, type JWTPayload } from '@/lib/auth'
 import { effectivePermissions, levelAllows, type PermGroup } from '@/lib/team-permissions'
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
 import { encryptSecret, decryptSecret } from '@/lib/secret-box'
-import { GRAPH_BASE_URL } from '@/lib/whatsapp'
+import { GRAPH_BASE_URL, metaRecipient } from '@/lib/whatsapp'
 import { checkSendAllowed, emitMessageSent, isInWindow, resolveProvider, sendTemplateWithFallback, smartSendWAWeb } from '@/lib/wa-smart-send'
 import { insertMessage } from '@/lib/message-insert'
 import { isMetaAuthError, markCloudInstanceAuthFailed } from '@/lib/instance-health'
@@ -387,14 +387,14 @@ export async function sendBotMessage(p: {
       const client = axios.create({ baseURL: GRAPH_BASE_URL, headers: { Authorization: `Bearer ${instance.access_token}` }, transformRequest: wellFormedBody, timeout: 15000 })
       const body = p.buttons?.length
         ? {
-            messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'interactive',
+            messaging_product: 'whatsapp', recipient_type: 'individual', ...metaRecipient(to), type: 'interactive',
             interactive: {
               type: 'button',
               body: { text: p.text.slice(0, 1024) },
               action: { buttons: p.buttons.slice(0, 3).map(b => ({ type: 'reply', reply: { id: b.id.slice(0, 256), title: b.title.slice(0, 20) } })) },
             },
           }
-        : { messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'text', text: { preview_url: false, body: p.text } }
+        : { messaging_product: 'whatsapp', recipient_type: 'individual', ...metaRecipient(to), type: 'text', text: { preview_url: false, body: p.text } }
       const { data } = await client.post(`/${instance.phone_number_id}/messages`, body)
       messageId = data?.messages?.[0]?.id || null
       method = p.buttons?.length ? 'buttons' : 'text'

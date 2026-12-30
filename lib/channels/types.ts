@@ -66,6 +66,15 @@ export const isPlaceholderPhone = (phone: unknown): boolean => typeof phone === 
 /** WhatsApp hides this customer's number: `phone` holds WhatsApp's own id ("…@lid"), which can only be answered. */
 export const isHiddenNumber = (phone: unknown): boolean => typeof phone === 'string' && phone.endsWith('@lid')
 
+/**
+ * Meta's id of a customer with a WhatsApp username, whose number it does not
+ * tell ("TR.1234…": the country, then an id only this business knows). Stored
+ * as a hidden number ("TR.1234…@lid"). Null for a number and for the hidden
+ * ids of QR numbers (digits only), which Meta does not know.
+ */
+export const waUserId = (phone: unknown): string | null => (typeof phone === 'string' && /^([A-Z]{2}\.[A-Za-z0-9.]{1,140})@lid$/.exec(phone)?.[1]) || null
+export const hiddenPhone = (userId: string): string => `${userId}@lid`
+
 /** Where WhatsApp delivers: the digits of a number, the id of a hidden number as it is (its digits are nobody's number). */
 export const waAddress = (phone: unknown): string => (isHiddenNumber(phone) ? String(phone) : String(phone || '').replace(/\D/g, ''))
 

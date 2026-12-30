@@ -20,6 +20,8 @@ import { flowText } from './texts'
 import { loadCustomDefs, type FlowRow } from './server'
 import { sanitizeQuoteSettings, type BuiltMap } from './types'
 import { countBotRun } from '@/lib/bot-jobs'
+import { waAddress } from '@/lib/channels/types'
+import { phoneText } from '@/lib/channels/phone-display'
 
 type DB = ReturnType<typeof supabaseAdmin>
 
@@ -65,7 +67,7 @@ export async function handleFlowReply(p: FlowReplyInput): Promise<boolean> {
     return true
   }
   const answers = mapAnswers(built, parsed.values)
-  const phone = String(p.from || send.phone).replace(/[^0-9]/g, '')
+  const phone = waAddress(p.from || send.phone)
   const instance = p.instance as Instance
   let contactId: string | null = p.contactId || send.contact_id || null
 
@@ -166,7 +168,7 @@ async function quoteFromAnswers(db: DB, flow: FlowRow, a: MappedAnswers, phone: 
   const defs = await loadCustomDefs(db, flow.user_id)
   const labels = Object.fromEntries(defs.map(d => [d.key, d.label]))
   const summary = quoteSummary(a, lang, s.currency, labels)
-  const title = quoteDealTitle(a, flow.name) || phone
+  const title = quoteDealTitle(a, flow.name) || phoneText(phone)
   const out: Record<string, unknown> = {}
   try {
     const { createDeal, assertCrmEnabled } = await import('@/lib/crm/deals')

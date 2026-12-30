@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { isUuidLike, mergePlan, type MergeableContact } from '@/lib/crm/core'
 import { crmDbError, requireCrm } from '@/lib/crm/server'
 import { applyAccess, recordAccess } from '@/lib/governance/scope'
+import { keepWaUserId } from '@/lib/wa-inbound/contact'
 
 /**
  * POST /api/crm/duplicates/merge (Pro) { primary_id, merge_ids: uuid[] (≤ 10) }
@@ -35,6 +36,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const patch = mergePlan(primary, other)
       const { error: mErr } = await db.rpc('crm_merge_contacts', { p_owner: ownerId, p_primary: primaryId, p_other: otherId, p_by: ctx.actorId, p_patch: patch })
       if (mErr) return crmDbError(res, mErr, 'merge')
+      await keepWaUserId(db, ownerId, primary, other)
       merged++
     }
     const { data: contact } = await db.from('contacts').select('*').eq('id', primaryId).eq('user_id', ownerId).maybeSingle()

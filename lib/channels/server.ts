@@ -20,6 +20,7 @@ import { notifyNewMessage } from '@/lib/notifications'
 import { emitWebhookEvent, NO_AWAIT_WEBHOOK_SOURCES } from '@/lib/outgoing-webhooks'
 import { recordContactSource } from '@/lib/crm/source'
 import { mergePlan, type MergeableContact } from '@/lib/crm/core'
+import { keepWaUserId } from '@/lib/wa-inbound/contact'
 import { touchConversation } from '@/lib/inbox-access'
 import { markConversationRead } from '@/lib/inbox-unread'
 import { contentMatchesMime, sanitizeDisplayFilename, uploadMediaBuffer } from '@/lib/media-storage'
@@ -146,6 +147,7 @@ export async function mergeInto(db: DB, ownerId: string, primaryId: string, othe
   if (!primary || !other) return false
   const { error } = await db.rpc('crm_merge_contacts', { p_owner: ownerId, p_primary: primaryId, p_other: otherId, p_by: null, p_patch: mergePlan(primary, other) })
   if (error) { console.error('[channels] identity merge failed:', error.message); return false }
+  await keepWaUserId(db, ownerId, primary, other)
   return true
 }
 

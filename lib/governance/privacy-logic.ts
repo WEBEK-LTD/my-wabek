@@ -74,6 +74,7 @@ export function anonymisedContactPatch(contactId: string): Record<string, unknow
     name: null,
     email: null,
     phone: anonPhone(contactId),
+    wa_user_id: null,
     tags: [],
     variables: {},
     notes: null,

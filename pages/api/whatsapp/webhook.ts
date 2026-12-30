@@ -20,7 +20,7 @@ import { handleRecentSchedulingReply } from '@/lib/appointments/wa-inbound'
 import { handleQuickWinsInbound } from '@/lib/crm-qw/inbound'
 import { queuePhoto } from '@/lib/insights/photo'
 import { recordInboundSource } from '@/lib/crm-qw/attribution'
-import { inboundContact } from '@/lib/wa-inbound/contact'
+import { inboundContact, renameWaUser } from '@/lib/wa-inbound/contact'
 import { arrival, editMessage, isAnswerable, isNotice, lateColumns, markUnreadFrom } from '@/lib/wa-inbound/message'
 import { answerOpenQuestion } from '@/lib/wa-inbound/open-questions'
 import { endWatchOf } from '@/lib/crm-automation/noreply'
@@ -90,13 +90,18 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
   // Ignore broadcast/newsletter senders
   if (msg.from && (msg.from.includes('@broadcast') || msg.from.includes('@newsletter') || msg.from === 'status@broadcast')) return
   if (!msg.messageId) return
+  if (msg.newWaUserId) {
+    const own = await findInstance(instances, msg.phoneNumberId)
+    if (own) await renameWaUser(db, own.inst.user_id, msg.newWaUserId)
+    return
+  }
   // A reaction, a deleted or pinned message, a changed number …: nothing to save and nothing to answer.
   if (isNotice(msg.unsupportedKind || msg.type) && !msg.edit?.text) return
 
   const resolved = await findInstance(instances, msg.phoneNumberId)
   if (!resolved) return
   const instance = resolved.inst
-  if (msg.edit?.text) return editMessage(db, { userId: instance.user_id, instanceIds: resolved.ids, from: [msg.from], messageId: msg.edit.messageId, text: msg.edit.text })
+  if (msg.edit?.text) return editMessage(db, { userId: instance.user_id, instanceIds: resolved.ids, from: [msg.from], waUserId: msg.waUserId, messageId: msg.edit.messageId, text: msg.edit.text })
 
   // Dedupe: Meta redelivers on timeouts — never process a message twice
   const { data: seen, error: seenErr } = await db
@@ -114,7 +119,9 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
 
   let contactId: string | null = null
   if (msg.from) {
-    const { contact, created } = await inboundContact(db, instance.user_id, { phone: msg.from, name: msg.contactName })
+    const { contact, created } = await inboundContact(db, instance.user_id, { phone: msg.from, name: msg.contactName, waUserId: msg.waUserId })
+    // Meta left out a number that is known here: the steps below answer to the number.
+    msg.from = contact.phone
     // Blocked by this tenant (chat → Block contact / Report spam): drop silently.
     if (contact.is_blocked) {
       console.log(`[WEBHOOK] message from a blocked contact — dropped`)

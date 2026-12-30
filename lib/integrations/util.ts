@@ -3,6 +3,7 @@ import type { HttpClient, HttpRequest, HttpResponse, NormalizedCustomer, OrderSt
 import { ConnectorError } from './types'
 import { toLatinDigits } from '../bot-text'
 import { CALLING_CODES } from '../number-health/countries'
+import { isHiddenNumber } from '../channels/types'
 
 /** fetch-based HTTP client with a timeout, JSON / form bodies and query params. */
 export const fetchHttp: HttpClient = async <T,>(req: HttpRequest): Promise<HttpResponse<T>> => {
@@ -62,7 +63,7 @@ export function isExcelNumber(raw: unknown): boolean {
 
 /** Digits only; 00 prefix and "(0)" dropped; a local number gets `defaultCc` when given. '' when it cannot be a phone number. */
 export function normalizePhone(raw: unknown, defaultCc?: string): string {
-  if (raw === null || raw === undefined || isExcelNumber(raw)) return ''
+  if (raw === null || raw === undefined || isExcelNumber(raw) || isHiddenNumber(raw)) return ''
   const text = toLatinDigits(String(raw))
   const intl = /^\D*(\+|00)/.test(text)
   let s = (intl ? text.replace('(0)', '') : text).replace(/\D/g, '').replace(/^00/, '')

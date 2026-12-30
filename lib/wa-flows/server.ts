@@ -24,6 +24,7 @@ import { flowText, defaultMessage } from './texts'
 import type { BookingInitialData } from './endpoint'
 import { stableJson } from '@/lib/stable-json'
 import { toLatinDigits } from '@/lib/bot-text'
+import { waUserId } from '@/lib/channels/types'
 import { underLimit } from '@/lib/onboarding/plan'
 import {
   createFlow, deprecateFlow, getFlowStatus, publishFlow, sendFlowMessage, updateFlowMetadata, uploadBusinessPublicKey, uploadFlowJson,
@@ -406,8 +407,9 @@ export async function sendFlow(db: DB, p: { flow: FlowRow; contactId?: string | 
     contact = data as ContactRef | null
     if (!contact) return fail(404, 'contact_not_found', 'Contact not found')
   }
-  const phone = digitsOnly(contact?.phone || p.phone)
-  if (phone.length < 7 || phone.length > 15) return fail(400, 'invalid_phone', 'A valid WhatsApp number is required')
+  const known = contact?.phone || p.phone
+  const phone = waUserId(known) ? String(known) : digitsOnly(known)
+  if (!waUserId(phone) && (phone.length < 7 || phone.length > 15)) return fail(400, 'invalid_phone', 'A valid WhatsApp number is required')
   if (!contact) {
     const { data } = await db.from('contacts').select('id, phone, is_sample').eq('user_id', flow.user_id).in('phone', [phone, `+${phone}`]).limit(5)
     const rows = (data || []) as { id: string; phone: string; is_sample?: boolean | null }[]
