@@ -17,7 +17,7 @@ on:
       platform:
         description: Store
         type: choice
-        options: [both, google-play, app-store, app-store-subscriptions, show, apple-check, apple-submit, google-submit, google-submit-wear]
+        options: [both, google-play, app-store, app-store-subscriptions, show, apple-check, apple-submit, google-submit, google-submit-wear, google-wear-try]
         default: both
 
 permissions:
@@ -188,3 +188,25 @@ jobs:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           ACTION: ${{ inputs.platform == 'google-submit' && 'promote' || inputs.platform == 'google-submit-wear' && 'promote-wear' || 'show' }}
         run: VERSION=$(jq -r .expo.version mobile/app.json) node scripts/play-release.mjs
+
+  google-wear-try:
+    if: inputs.platform == 'google-wear-try'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v5
+        with:
+          name: wabek-android-16
+          run-id: 52673119935
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/build
+      - env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: AAB=$(find "$RUNNER_TEMP/build" -name wabek-wear.aab) node scripts/play-wear.mjs
