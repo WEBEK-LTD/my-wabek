@@ -18,7 +18,7 @@ import { C } from '@/lib/theme'
 import { type DashboardStats, type Instance, instanceName } from '@/lib/types'
 import { Btn, Empty, ErrorView, Field, Loader, Ltr, Screen, T, TopBar, useToast } from '@/components/ui'
 import { ActionBar, GateView, InfoRow, SearchBox, useDebounced, usePrompt } from '@/components/CrmKit'
-import { Guard, Notice, OptionChips, Panel, Sheet } from '@/components/GrowthKit'
+import { Guard, Notice, OptionChips, Panel, Sheet, useCanEdit } from '@/components/GrowthKit'
 import { Icon } from '@/components/Icon'
 import { Bubble, useStartText } from '@/components/work/Campaign'
 
@@ -34,7 +34,9 @@ export default function NewCampaign() {
   const wt = useWT()
   const inst = useApi<{ instances: Instance[] }>('/api/whatsapp/instances')
   const numbers = (inst.data?.instances || []).filter(i => i.status === 'connected')
-  if (inst.data && numbers.length) return <Screen><Guard perm="campaigns" need="edit" area={wt('wk_cp_title')}><Wizard numbers={numbers} /></Guard></Screen>
+  const canEdit = useCanEdit('campaigns')
+  if (!canEdit) return <Screen><TopBar title={wt('wk_cp_new')} /><Guard perm="campaigns" need="edit" area={wt('wk_cp_title')}>{null}</Guard></Screen>
+  if (inst.data && numbers.length) return <Screen><Wizard numbers={numbers} /></Screen>
   return (
     <Screen>
       <TopBar title={wt('wk_cp_new')} />

@@ -32,7 +32,9 @@ const LISTS: Record<PaneKey, { List: React.ComponentType; icon: IconName; text: 
 }
 
 /** Screens drawn on white: what is left and right of the column is white too. */
-const WHITE = new Set(['tasks', 'contacts'])
+const WHITE = new Set(['tasks', 'contacts', 'groups/index'])
+/** … and the dark admin panel. */
+const DARK = new Set(['admin/index'])
 
 export function SidePane({ pane }: { pane: PaneKey }) {
   const { List } = LISTS[pane]
@@ -55,7 +57,7 @@ export function Frame({ name, children }: { name: string; children: React.ReactE
   }
   if (WIDE_ROUTES.has(name)) return children
   return (
-    <View style={{ flex: 1, alignItems: 'center', backgroundColor: WHITE.has(name) ? C.surface : C.bg }}>
+    <View style={{ flex: 1, alignItems: 'center', backgroundColor: WHITE.has(name) ? C.surface : DARK.has(name) ? C.deep : C.bg }}>
       <View style={{ flex: 1, width: '100%', maxWidth: 820 }}>{children}</View>
     </View>
   )

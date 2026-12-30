@@ -9,6 +9,7 @@ import { useWT, type WorkKey } from '@/i18n/work'
 import { api } from '@/lib/api'
 import { usePaged } from '@/lib/paged'
 import { useApi } from '@/lib/useApi'
+import { useFeatures } from '@/lib/features'
 import { usePhone } from '@/lib/usePhone'
 import { CAMPAIGN_TONE, campaignActions, campaignFigures, campaignState, campaignTrouble, isActive, type Campaign } from '@/lib/work/core'
 import { C } from '@/lib/theme'
@@ -21,7 +22,9 @@ import { Bubble, DeliveryBar, useStartText, useTroubleText } from '@/components/
 
 export default function CampaignScreen() {
   const wt = useWT()
-  return <Screen><Guard perm="campaigns" area={wt('wk_cp_title')}><Body /></Guard></Screen>
+  const { allowed } = useFeatures()
+  if (allowed('campaigns')) return <Screen><Body /></Screen>
+  return <Screen><TopBar title={wt('wk_cp_title')} /><Guard perm="campaigns" area={wt('wk_cp_title')}>{null}</Guard></Screen>
 }
 
 interface Summary { counts: Record<'total' | 'pending' | 'sent' | 'delivered' | 'read' | 'failed', number>; reasons: { reason: string | null; code: string | null; count: number; key?: string }[] }
