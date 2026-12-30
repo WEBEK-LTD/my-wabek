@@ -148,7 +148,7 @@ struct ThreadView: View {
               Label(store.t(.reply), systemImage: "arrowshape.turn.up.left.fill").frame(maxWidth: .infinity)
             } onSubmit: { send($0) }
               .buttonStyle(.borderedProminent).tint(Brand.teal).disabled(sending != nil).padding(.top, 6).frame(maxWidth: .infinity).id("reply")
-            Text(store.t(.quick)).font(.caption2).foregroundStyle(.secondary).padding(.top, 4)
+            Text(store.t(.quick)).font(.caption2).foregroundStyle(.secondary).padding(.top, 4).padding(.horizontal, 10)
             ForEach(Text_.quickReplies, id: \.self) { q in
               Button { send(store.t(q)) } label: { Text(store.t(q)).frame(maxWidth: .infinity) }.disabled(sending != nil).frame(maxWidth: .infinity)
             }
