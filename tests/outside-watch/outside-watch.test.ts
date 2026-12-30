@@ -13,12 +13,17 @@ import { BlobsServer } from '@netlify/blobs/server'
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 require.extensions['.mts'] = require.extensions['.ts']
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const watch = require('../../netlify/functions/outside-watch.mts') as typeof import('../../netlify/functions/outside-watch.mts')
+const watch = require('../../netlify/functions/outside-watch.mts') as {
+  default(): Promise<void>
+  step(state: State, ok: Record<string, boolean>, now: number): { state: State; notices: { part: string; back: boolean; minutes: number }[] }
+  textOf(n: { part: string; back: boolean; minutes: number }, lang?: string): { title: string; body: string }
+}
+interface State { down: Record<string, unknown>; people: unknown[] }
 
 const MIN = 60_000, T = Date.parse('2027-01-01T00:00:00Z')
 
 test('one failed check says nothing, the second does, then a reminder after 6 hours, then "back"', () => {
-  let s: Parameters<typeof watch.step>[0] = { down: {}, people: [] }
+  let s: State = { down: {}, people: [] }
   const at = (m: number, database: boolean) => { const r = watch.step(s, { database, qr: true, site: true }, T + m * MIN); s = r.state; return r.notices }
   assert.deepEqual(at(0, true), [])
   assert.deepEqual(at(5, false), [])
@@ -128,4 +133,4 @@ test('the whole run: people are noted while all is well and told when the databa
   assert.equal(pushes.length, 2)
   assert.match(pushes[1].notification.title, /رجع/)
   assert.match(mails[1], /The database is back/)
-}, )
+})
