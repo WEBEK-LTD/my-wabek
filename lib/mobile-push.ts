@@ -281,7 +281,13 @@ export function isDevicePushToken(t: unknown, provider: unknown): t is string {
 }
 
 interface TokenRow { token: string; provider: string | null; locale: string | null; prefs: Record<string, unknown> | null; actual_user_id?: string | null; session_id?: string | null }
-interface Msg { title: string; body: string; channel: string; data: Record<string, string> }
+interface Msg {
+  title: string; body: string; channel: string; data: Record<string, string>
+  /** The buttons the app has registered under this name (mobile/src/lib/push.ts); only builds that know them. */
+  category?: string
+  /** Notifications of one chat are stacked. */
+  group?: string
+}
 
 // ── Apple (APNs, token-based auth with the .p8 key) ─────────────────────────
 
@@ -312,7 +318,7 @@ async function sendApns(tokens: { token: string; msg: Msg }[]): Promise<Delivere
   try {
     await Promise.all(tokens.map(({ token, msg }) => new Promise<void>(resolve => {
       const payload = wellFormedJson(JSON.stringify({
-        aps: { alert: { title: msg.title, body: msg.body }, sound: 'default', 'thread-id': msg.channel },
+        aps: { alert: { title: msg.title, body: msg.body }, sound: 'default', 'thread-id': msg.group || msg.channel, ...(msg.category ? { category: msg.category } : {}) },
         ...msg.data,
         body: msg.data, // read by expo-notifications as the notification's data
       }))
@@ -382,9 +388,15 @@ async function sendFcm(tokens: { token: string; msg: Msg }[]): Promise<Delivered
         body: JSON.stringify({
           message: {
             token,
-            notification: { title: msg.title, body: msg.body },
-            data: { ...msg.data, body: JSON.stringify(msg.data) },
-            android: { priority: 'HIGH', notification: { channel_id: msg.channel, sound: 'default' } },
+            // Google's own notification cannot have a reply button: with one, the app draws it from the data.
+            ...(msg.category ? {
+              data: { ...msg.data, title: msg.title, message: msg.body, channelId: msg.channel, categoryId: msg.category, ...(msg.group ? { threadIdentifier: msg.group } : {}), body: JSON.stringify(msg.data) },
+              android: { priority: 'HIGH' },
+            } : {
+              notification: { title: msg.title, body: msg.body },
+              data: { ...msg.data, body: JSON.stringify(msg.data) },
+              android: { priority: 'HIGH', notification: { channel_id: msg.channel, sound: 'default' } },
+            }),
           },
         }),
         signal: AbortSignal.timeout(4000),
@@ -459,6 +471,7 @@ export async function sendMobilePush(
         body: fill(t.body, vars).slice(0, 240),
         channel: kind === 'message' ? 'messages' : 'alerts',
         data: { route: ROUTE[kind], kind, ...extra },
+        ...(kind === 'message' && extra.contact_id ? { group: `chat.${extra.contact_id}`, ...(r.prefs?.reply === true ? { category: 'message' } : {}) } : {}),
       }
       return { token: r.token, msg }
     }

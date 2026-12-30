@@ -44,7 +44,7 @@ export async function notifyNewMessage(userId: string, from: string, preview: st
     link: contactId ? `/dashboard/chat?contact=${contactId}` : '/dashboard/chat',
   }, about)
   await sendMobilePush(userId, 'message', { from, preview: preview.slice(0, 160) }, {
-    ...(instanceId ? { instance_id: instanceId } : {}), ...(contactId ? { contact_id: contactId } : {}),
+    ...(instanceId ? { instance_id: instanceId } : {}), ...(contactId ? { contact_id: contactId } : {}), ...(channelAccountId ? { channel_account_id: channelAccountId } : {}),
   }, { instanceId: instanceId || NO_NUMBER, about })
 }
 
