@@ -2,7 +2,7 @@
 # feature graphic and icon — to Google Play and the App Store with fastlane.
 # GitHub → Actions → "Mobile app — store listing" → Run workflow.
 #
-# Texts:  mobile/store/listing/{en,ar}/*.txt
+# Texts:  mobile/store/listing/{en,ar}/*.txt ({{PLANS}} in description.txt = plans_apple.txt or plans_google.txt)
 # Images: mobile/store-assets/**
 # Uses the same secrets as "Mobile app — build & publish":
 #   PLAY_SERVICE_ACCOUNT_JSON (Google Play) · ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (App Store Connect)
@@ -43,7 +43,8 @@ jobs:
             mkdir -p "$d/images/phoneScreenshots" "$d/images/sevenInchScreenshots" "$d/images/tenInchScreenshots"
             cp "$L/$src/title.txt" "$d/title.txt"
             cp "$L/$src/short_description.txt" "$d/short_description.txt"
-            cp "$L/$src/description.txt" "$d/full_description.txt"
+            python3 -c 'import sys; d,p=(open(x).read() for x in sys.argv[1:]); print(d.replace("{{PLANS}}", p.strip()).strip())' "$L/$src/description.txt" "$L/$src/plans_google.txt" > "$d/full_description.txt"
+            mkdir -p "$d/images/wearScreenshots" && cp "$A/google-play-wear-os/$src/"*.jpg "$d/images/wearScreenshots/"
             cp "$A/google-play-phone/$src/"*.png "$d/images/phoneScreenshots/"
             cp "$A/google-play-tablet/$src/"*.jpg "$d/images/sevenInchScreenshots/"
             cp "$A/google-play-tablet/$src/"*.jpg "$d/images/tenInchScreenshots/"
@@ -86,7 +87,7 @@ jobs:
             mkdir -p "$d" "$S/$loc"
             cp "$L/$src/title.txt" "$d/name.txt"
             cp "$L/$src/subtitle.txt" "$d/subtitle.txt"
-            cp "$L/$src/description.txt" "$d/description.txt"
+            python3 -c 'import sys; d,p=(open(x).read() for x in sys.argv[1:]); print(d.replace("{{PLANS}}", p.strip()).strip())' "$L/$src/description.txt" "$L/$src/plans_apple.txt" > "$d/description.txt"
             cp "$L/$src/keywords.txt" "$d/keywords.txt"
             cp "$L/$src/promotional_text.txt" "$d/promotional_text.txt"
             get support > "$d/support_url.txt"

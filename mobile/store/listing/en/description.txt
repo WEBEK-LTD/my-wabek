@@ -65,6 +65,6 @@ Rules, sequences, journeys, emails and other settings are built on the web dashb
 
 The app is available in English and Arabic.
 
-A WABEK account is required. Features depend on your plan. Plans are managed on waabek.com, or on iPhone with an in-app subscription.
+{{PLANS}}
 
 WABEK is an independent product by WEBEK LTD and is not affiliated with WhatsApp or Meta.

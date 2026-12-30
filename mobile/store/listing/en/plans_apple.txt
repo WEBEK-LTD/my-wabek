@@ -1,0 +1,5 @@
+PLANS AND SUBSCRIPTIONS
+A WABEK account is required. Features depend on your plan. Plans are auto-renewable subscriptions bought in the app, monthly or yearly, and each plan starts with a 3-day free trial. Payment is charged to your Apple ID. A subscription renews automatically unless it is cancelled at least 24 hours before the end of the current period. Manage or cancel it in your Apple ID settings.
+
+Terms of Use (EULA): https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
+Privacy Policy: https://waabek.com/privacy
