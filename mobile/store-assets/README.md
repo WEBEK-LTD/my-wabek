@@ -6,6 +6,8 @@
 | `google-play-phone/en`, `ar` | 1080 × 1920 | Play Console → Main store listing → Phone screenshots |
 | `apple-ipad-13/en`, `ar` | 2752 × 2064 | App Store Connect → iPad 13" Display |
 | `google-play-tablet/en`, `ar` | 2560 × 1440 | Play Console → 7-inch and 10-inch tablet screenshots |
+| `apple-watch-ultra/en`, `ar` | 422 × 514 | App Store Connect → Apple Watch |
+| `google-play-wear-os/en`, `ar` | 454 × 454 | Play Console → Wear OS screenshots |
 | `google-play-feature-graphic` | 1024 × 500 | Play Console → Feature graphic |
 | `google-play-icon` | 512 × 512 | Play Console → App icon |
 
