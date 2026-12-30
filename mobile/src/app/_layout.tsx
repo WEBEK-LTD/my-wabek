@@ -37,6 +37,7 @@ const TAB_SCREENS = ['home', 'inbox', 'tasks', 'contacts', 'analytics', 'numbers
 
 /** A tapped notification: its screen waits in lib/pendingRoute until it may open. */
 function onTap(r: Notifications.NotificationResponse) {
+  if (r.actionIdentifier === 'reply') return // sent by modules/wabek-link
   offerRoute(r.notification.request.identifier, routeForNotification(r.notification.request.content.data as Record<string, unknown>))
 }
 

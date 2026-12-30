@@ -60,6 +60,8 @@ test('one chat: small messages, oldest first, only of its own number', async () 
   const r = await call('GET', OWNER, { query: { id: CHAT_A } })
   assert.equal(r.status, 200)
   assert.deepEqual(r.body.messages.map((m: Row) => [m.text, m.kind, m.mine, m.failed]), [['hello 3', null, false, false], ['hello 2', null, true, true], ['', 'image', false, false]])
+  const tapped = await call('GET', OWNER, { query: { contact_id: CONTACT, instance_id: B } })
+  assert.deepEqual([tapped.body.id, tapped.body.messages[0].text], [CHAT_B, 'secret of B'], 'a tapped notification knows the contact and the number')
   assert.ok(tables.conversation_assignments.find(c => c.id === CHAT_A)!.last_read_at, 'opening it on the watch marks it read')
 })
 

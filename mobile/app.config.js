@@ -13,6 +13,6 @@ module.exports = ({ config }) => {
     ...config,
     ios: { ...config.ios, buildNumber: String(build) },
     android: { ...config.android, versionCode: build, ...(googleServices ? { googleServicesFile: googleServices } : {}) },
-    plugins: [...(config.plugins || []), './plugins/withAndroidSigning', './plugins/withTabletRotation'],
+    plugins: [...(config.plugins || []), './plugins/withAndroidSigning', './plugins/withTabletRotation', './plugins/withAppleWatch'],
   }
 }

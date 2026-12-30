@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["WabekLinkModule"], "appDelegateSubscribers": ["WabekLinkAppDelegate"] },
+  "android": { "modules": ["com.webek.wabek.link.WabekLinkModule"] }
+}

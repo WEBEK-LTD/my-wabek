@@ -43,3 +43,9 @@ yarn-error.*
 # Firebase config for Android push (kept out of git; added on EAS as a file env var)
 google-services.json
 GoogleService-Info.plist
+
+# the Wear OS app (watch/wear)
+watch/wear/build/
+watch/wear/.gradle/
+watch/wear/local.properties
+modules/*/android/build/

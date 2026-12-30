@@ -10,7 +10,7 @@ import channelSend from '../channels/send'
 
 // The chats for a watch, and the reply typed or spoken into a notification (phone or watch).
 //   GET                 → { chats: [{ id, name, preview, at, unread, mine }] }        open chats, newest first
-//   GET ?id=            → { id, messages: [{ id, text, at, mine }] }            the last 20, oldest first; marks it read
+//   GET ?id= | ?contact_id=&instance_id=  → { id, messages: [{ id, text, at, mine }] }            the last 20, oldest first; marks it read
 //   POST { id | contact_id + instance_id / channel_account_id, text } → { success }   or { code } (lib/watch-chats.ts)
 // The inbox endpoints do the work and the permission checks; here is only the small answer.
 export const config = { maxDuration: 26 }
@@ -37,7 +37,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   res.setHeader('Cache-Control', 'no-store')
 
-  if (req.method === 'GET' && req.query.id === undefined) {
+  if (req.method === 'GET' && req.query.id === undefined && req.query.contact_id === undefined) {
     const r = await ask(inbox, req, res, { method: 'GET', query: { status: 'open', limit: '30' } })
     if (r.status !== 200) return res.status(r.status).json(r.body)
     return res.status(200).json({ chats: (r.body.conversations as Json[] || []).map(compactChat) })
@@ -45,8 +45,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const user = await requireMemberAccess(req, res, 'inbox')
   if (!user) return
-  const b = (req.body || {}) as Json
-  const id = uuid(req.method === 'GET' ? req.query.id : b.id)
+  const b = (req.method === 'GET' ? req.query : req.body || {}) as Json
+  const id = uuid(b.id)
   const contact = uuid(b.contact_id)
   if (!id && !contact) return res.status(400).json({ error: 'Chat not found', code: 'not_found' })
   let q = supabaseAdmin().from('conversation_assignments')
