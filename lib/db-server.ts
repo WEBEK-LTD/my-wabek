@@ -2,8 +2,8 @@
 // (docs/database-server.md); without both, the Supabase project of the other variables is
 // used. Taking the two away and deploying again is the way back.
 //
-// Sign-in with Google, Facebook and GitHub stays with the Supabase project either way
-// (pages/api/auth/oauth reads NEXT_PUBLIC_SUPABASE_DATABASE_URL itself).
+// Sign-in with Google, Facebook and GitHub is separate: lib/social-login.ts, or the Supabase
+// project for a provider whose keys are not saved in /admin/platform-keys.
 import { wellFormedFetch } from './well-formed'
 
 export interface DbServer { url: string; key: string; own: boolean }

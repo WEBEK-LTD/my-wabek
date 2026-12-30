@@ -1,14 +1,50 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { createClient } from '@supabase/supabase-js'
-import { findOrCreateOAuthUser } from '@/lib/auth'
+import { ALLOWED_OAUTH_PROVIDERS, findOrCreateOAuthUser, type OAuthProvider, type SupabaseOAuthUser } from '@/lib/auth'
+import { finishSocialLogin, sameState, socialClient } from '@/lib/social-login'
 import { onSignup } from '@/lib/platform-growth/hooks'
 import { applyInvite, findInvite } from '@/lib/reseller-invites'
 import { pickLang } from '@/lib/impersonation/policy'
 import { knownTimeZone } from '@/lib/timezones'
 import { supabaseAdmin } from '@/lib/supabase'
-import { OAUTH_STORAGE_KEY, completeSignIn, memoryAuthStorage, requireSecondFactor, setSecondFactorTicket, takeOAuthStateCookie } from '@/lib/auth-flows'
+import { OAUTH_STORAGE_KEY, completeSignIn, memoryAuthStorage, requireSecondFactor, setSecondFactorTicket, takeOAuthStateCookie, type OAuthState } from '@/lib/auth-flows'
 
-// GET /api/auth/oauth/callback?code=… — finishes the PKCE sign-in started by
+/** Signed in by the site itself: the state must be the one this browser was given. */
+async function fromProvider(appUrl: string, state: OAuthState, code: string, back: unknown): Promise<SupabaseOAuthUser | null> {
+  if (!sameState(state.s, back) || !(ALLOWED_OAUTH_PROVIDERS as readonly string[]).includes(state.p)) return null
+  const client = await socialClient(state.p as OAuthProvider, appUrl)
+  if (!client) return null
+  try { return await finishSocialLogin(client, code, state.v) } catch (e) {
+    console.error('[oauth/callback]', state.p, (e as Error)?.message)
+    return null
+  }
+}
+
+async function fromSupabase(verifier: string, code: string): Promise<SupabaseOAuthUser | null> {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_DATABASE_URL
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  if (!supabaseUrl || !anonKey) return null
+
+  const mem = memoryAuthStorage({ [`${OAUTH_STORAGE_KEY}-code-verifier`]: verifier })
+  const supabase = createClient(supabaseUrl, anonKey, {
+    auth: {
+      flowType: 'pkce',
+      storageKey: OAUTH_STORAGE_KEY,
+      storage: mem.storage,
+      persistSession: true,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  })
+  const { data, error: exchangeError } = await supabase.auth.exchangeCodeForSession(code)
+  if (exchangeError || !data?.user) {
+    console.error('[oauth/callback] code exchange failed:', exchangeError?.message)
+    return null
+  }
+  return data.user
+}
+
+// GET /api/auth/oauth/callback?code=… — finishes the sign-in started by
 // /api/auth/oauth/<provider> in THIS browser (the verifier is in its cookie).
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://waabek.com'
@@ -22,31 +58,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!state) return fail('oauth_state')
 
   try {
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_DATABASE_URL
-    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-    if (!supabaseUrl || !anonKey) return fail('server_error')
-
-    const mem = memoryAuthStorage({ [`${OAUTH_STORAGE_KEY}-code-verifier`]: state.v })
-    const supabase = createClient(supabaseUrl, anonKey, {
-      auth: {
-        flowType: 'pkce',
-        storageKey: OAUTH_STORAGE_KEY,
-        storage: mem.storage,
-        persistSession: true,
-        autoRefreshToken: false,
-        detectSessionInUrl: false,
-      },
-    })
-    const { data, error: exchangeError } = await supabase.auth.exchangeCodeForSession(code)
-    if (exchangeError || !data?.user) {
-      console.error('[oauth/callback] code exchange failed:', exchangeError?.message)
-      return fail('oauth_failed')
-    }
+    const who = state.s ? await fromProvider(appUrl, state, code, req.query.state) : await fromSupabase(state.v, code)
+    if (!who) return fail('oauth_failed')
 
     // Only a new account uses the invitation it was opened with.
     const db = supabaseAdmin()
     const { invite } = state.i ? await findInvite(db, state.i) : { invite: null }
-    const result = await findOrCreateOAuthUser(data.user, {
+    const result = await findOrCreateOAuthUser(who, {
       referredBy: invite?.reseller_id || null,
       language: pickLang(req.cookies?.wabek_lang, req.headers['accept-language']),
       timezone: knownTimeZone(state.z),

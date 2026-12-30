@@ -5,7 +5,8 @@
 //   POST  { provider }           cheap live check of the active credentials
 // Plain values never leave the server; audit-log entries carry key names only.
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { requireAdmin } from '@/lib/auth'
+import { requireAdmin, type OAuthProvider } from '@/lib/auth'
+import { socialClient } from '@/lib/social-login'
 import { logAction, getClientIp } from '@/lib/middleware'
 import { appBaseUrl } from '@/lib/email'
 import { secretsKey } from '@/lib/secret-box'
@@ -40,6 +41,25 @@ async function testGoogleClient(clientId: string, clientSecret: string, redirect
   return { ok: false, code: r.ok ? 'unexpected' : `http_${r.status}` }
 }
 
+async function testMetaApp(id: string, secret: string): Promise<{ ok: boolean; name: string }> {
+  const r = await fetch(`https://graph.facebook.com/${WA_API_VERSION}/${encodeURIComponent(id)}?fields=id,name&access_token=${encodeURIComponent(`${id}|${secret}`)}`, { signal: AbortSignal.timeout(TIMEOUT) })
+  const j = await safeJson(r)
+  return r.ok && String(j?.id) === id ? { ok: true, name: String(j?.name || '') } : { ok: false, name: '' }
+}
+
+/** GitHub answers a made-up code with bad_verification_code when it knows the app and its secret. */
+async function testGitHubClient(id: string, secret: string, redirectUri: string): Promise<TestResult> {
+  if (!id || !secret) return { ok: false, code: 'missing_keys' }
+  const r = await fetch('https://github.com/login/oauth/access_token', {
+    method: 'POST', signal: AbortSignal.timeout(TIMEOUT), headers: { Accept: 'application/json' },
+    body: new URLSearchParams({ client_id: id, client_secret: secret, code: 'wabek-platform-key-check', redirect_uri: redirectUri }),
+  })
+  const err = String((await safeJson(r))?.error || '')
+  if (err === 'bad_verification_code') return { ok: true, code: 'login_ok' }
+  if (err === 'redirect_uri_mismatch') return { ok: false, code: 'redirect_mismatch' }
+  return { ok: false, code: err === 'incorrect_client_credentials' || r.status === 404 ? 'rejected' : r.ok ? 'unexpected' : `http_${r.status}` }
+}
+
 async function testBearerList(url: string, headers: Record<string, string>): Promise<TestResult> {
   const r = await fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT) })
   if (r.status === 401 || r.status === 403) return { ok: false, code: 'rejected' }
@@ -55,15 +75,10 @@ async function runTest(provider: PlatformProviderId): Promise<TestResult> {
     case 'meta': {
       const k = await platformKeys(['META_APP_ID', 'META_APP_SECRET', 'META_CHANNELS_APP_ID', 'META_CHANNELS_APP_SECRET'] as const)
       if (!k.META_APP_ID || !k.META_APP_SECRET) return { ok: false, code: 'missing_keys' }
-      const check = async (id: string, secret: string) => {
-        const r = await fetch(`https://graph.facebook.com/${WA_API_VERSION}/${encodeURIComponent(id)}?fields=id,name&access_token=${encodeURIComponent(`${id}|${secret}`)}`, { signal: AbortSignal.timeout(TIMEOUT) })
-        const j = await safeJson(r)
-        return r.ok && String(j?.id) === id ? { ok: true, name: String(j?.name || '') } : { ok: false, name: '' }
-      }
-      const main = await check(k.META_APP_ID, k.META_APP_SECRET)
+      const main = await testMetaApp(k.META_APP_ID, k.META_APP_SECRET)
       if (!main.ok) return { ok: false, code: 'rejected' }
       if (k.META_CHANNELS_APP_ID && k.META_CHANNELS_APP_SECRET && k.META_CHANNELS_APP_ID !== k.META_APP_ID) {
-        const ch = await check(k.META_CHANNELS_APP_ID, k.META_CHANNELS_APP_SECRET)
+        const ch = await testMetaApp(k.META_CHANNELS_APP_ID, k.META_CHANNELS_APP_SECRET)
         if (!ch.ok) return { ok: false, code: 'channels_rejected', detail: main.name }
       }
       return { ok: true, code: 'app_ok', detail: main.name }
@@ -72,6 +87,14 @@ async function runTest(provider: PlatformProviderId): Promise<TestResult> {
       const prefix = provider === 'google_business' ? 'GOOGLE_BUSINESS' : provider === 'google_calendar' ? 'GOOGLE_CALENDAR' : 'GOOGLE_SHEETS'
       const k = await platformKeys([`${prefix}_CLIENT_ID`, `${prefix}_CLIENT_SECRET`])
       return testGoogleClient(k[`${prefix}_CLIENT_ID`], k[`${prefix}_CLIENT_SECRET`], providerUrls(provider, base)[0].value)
+    }
+    case 'login_google': case 'login_facebook': case 'login_github': {
+      const c = await socialClient(provider.slice(6) as OAuthProvider, base)
+      if (!c) return { ok: false, code: 'missing_keys' }
+      if (c.provider === 'google') return testGoogleClient(c.id, c.secret, c.redirectUri)
+      if (c.provider === 'github') return testGitHubClient(c.id, c.secret, c.redirectUri)
+      const app = await testMetaApp(c.id, c.secret)
+      return app.ok ? { ok: true, code: 'app_ok', detail: app.name } : { ok: false, code: 'rejected' }
     }
     case 'openai': {
       const key = (await platformKeys(['OPENAI_API_KEY'] as const)).OPENAI_API_KEY
