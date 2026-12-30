@@ -17,7 +17,7 @@ on:
       platform:
         description: Store
         type: choice
-        options: [both, google-play, app-store, app-store-subscriptions]
+        options: [both, google-play, app-store, app-store-subscriptions, show]
         default: both
 
 permissions:
@@ -154,3 +154,35 @@ jobs:
           jq -n --arg id "$ASC_KEY_ID" --arg iss "$ASC_ISSUER_ID" --arg key "$ASC_KEY_P8" \
             '{key_id:$id, issuer_id:$iss, key:$key, in_house:false}' > "$RUNNER_TEMP/asc.json"
           ASC_JSON="$RUNNER_TEMP/asc.json" ruby .github/scripts/asc-subscriptions.rb
+
+  show-apple:
+    if: inputs.platform == 'show'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - run: gem install fastlane --no-document
+      - env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          jq -n --arg id "$ASC_KEY_ID" --arg iss "$ASC_ISSUER_ID" --arg key "$ASC_KEY_P8" '{key_id:$id, issuer_id:$iss, key:$key, in_house:false}' > "$RUNNER_TEMP/asc.json"
+          ASC_JSON="$RUNNER_TEMP/asc.json" ruby .github/scripts/asc-diagnose.rb
+
+  show-google:
+    if: inputs.platform == 'show'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          ACTION: show
+        run: node scripts/play-release.mjs
