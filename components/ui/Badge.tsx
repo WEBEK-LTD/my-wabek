@@ -36,7 +36,7 @@ export function Badge({ tone = 'neutral', size = 'md', dot, pulse, icon: Icon, c
         </span>
       )}
       {Icon && <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
-      <span className="truncate">{children}</span>
+      <span className="-my-1 truncate py-1">{children}</span>
     </span>
   )
 }

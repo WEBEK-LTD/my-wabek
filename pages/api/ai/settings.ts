@@ -14,6 +14,7 @@ const settingsSchema = z.object({
   max_tokens: z.coerce.number().optional(),
   temperature: z.coerce.number().optional(),
   escalation_keywords: z.string().max(1000).nullable().optional(),
+  staff_wait_minutes: z.number().int().min(0).max(1440).optional(),
 })
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -47,7 +48,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!parsed.success) return res.status(400).json({ error: 'Invalid data', details: parsed.error.errors })
     const {
       instance_id, is_enabled, system_prompt, company_name,
-      max_tokens, temperature, escalation_keywords,
+      max_tokens, temperature, escalation_keywords, staff_wait_minutes,
     } = parsed.data
 
     // Premium feature gate (Wix review requirement): AI Agents are a Pro+
@@ -87,6 +88,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       max_tokens: clampMaxTokens(max_tokens, AI_DEFAULT_MAX_TOKENS),
       temperature: clampTemperature(temperature),
       escalation_keywords: escalation_keywords ?? DEFAULT_ESCALATION_KEYWORDS, // '' = no words
+      ...(staff_wait_minutes === undefined ? {} : { staff_wait_minutes }),
       updated_at: new Date().toISOString(),
     }, { onConflict: 'user_id,instance_id' }).select().single()
 

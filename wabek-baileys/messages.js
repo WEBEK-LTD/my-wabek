@@ -6,6 +6,7 @@
  */
 
 const MAX_AGE_MS = 48 * 60 * 60 * 1000
+const OWN_SETTLE_MS = 8000
 // About 10 minutes in all: longer than a deploy or a short outage of WABEK.
 const RETRY_DELAYS_MS = [2, 5, 15, 30, 60, 120, 180, 180].map(s => s * 1000)
 // Waiting events are kept in memory (one can hold a whole photo).
@@ -169,14 +170,38 @@ function senderOf(key) {
  * decides by `timestamp` what is too old for an automatic answer.
  *   notify(event, data)    hands an event to WABEK
  *   loadMedia(msg, type)   → { mediaUrl, mimeType, filename } | null
+ *   sentByUs(id)           whether this server sent the message itself
+ *
+ * What somebody writes on the phone (or another linked device) goes to WABEK
+ * as 'message_from_phone': the team answered there. Our own messages come back
+ * here too, sometimes before the send has returned their id, so these wait a
+ * moment (`settle`) and do not hold up what customers write. Files stay on the
+ * phone: most of these chats can be private ones.
  */
-function createInboundHandler({ instanceId, notify, loadMedia, now = Date.now }) {
+function createInboundHandler({ instanceId, notify, loadMedia, sentByUs = (_id) => true, now = Date.now, settle = () => new Promise(r => setTimeout(r, OWN_SETTLE_MS)) }) {
   // Hidden id → phone number: a message fetched again through the phone comes without the number.
   const phones = new Map()
+
+  const fromPhone = async (msg) => {
+    try {
+      const sender = senderOf(msg.key)
+      if (!sender || sender.isGroup) return
+      const read = readMessage(msg)
+      if (!read || read.edit) return
+      await settle()
+      if (sentByUs(msg.key.id)) return
+      if (sender.from === sender.lid) sender.from = phones.get(sender.lid) || sender.lid
+      const timestamp = Number(String(msg.messageTimestamp || 0)) || Math.floor(now() / 1000)
+      if (now() - timestamp * 1000 > MAX_AGE_MS) return
+      await notify('message_from_phone', { ...sender, timestamp, messageId: msg.key.id, type: read.type, text: read.text })
+    } catch (e) { console.error(`[${instanceId}] message from the phone ${msg?.key?.id} failed:`, e.message) }
+  }
+
   return async ({ messages }) => {
     for (const msg of messages || []) {
       try {
-        if (!msg?.key || msg.key.fromMe) continue
+        if (!msg?.key) continue
+        if (msg.key.fromMe) { void fromPhone(msg); continue }
         const sender = senderOf(msg.key)
         if (!sender) continue
         if (sender.lid && sender.from !== sender.lid) phones.set(sender.lid, sender.from)

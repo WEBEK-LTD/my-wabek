@@ -57,6 +57,7 @@ async function runJob(job: JobRow, deadline: number): Promise<string> {
       contactId: (payload.contact_id as string | null) || null, contactName: (payload.contact_name as string | null) || undefined,
       planCheck, allowQueue: false, deadline, settings, agentMode: mode,
       repliedSinceSkip: typeof payload.queued_at === 'string' ? payload.queued_at : undefined,
+      afterStaff: payload.after_staff === true,
     })
     return ok ? 'sent' : 'done'
   }
@@ -72,6 +73,7 @@ async function runJob(job: JobRow, deadline: number): Promise<string> {
       contactName: (payload.contact_name as string | null) || undefined,
       planCheck, allowQueue: false, deadline,
       repliedSinceSkip: typeof payload.queued_at === 'string' ? payload.queued_at : undefined,
+      afterStaff: payload.after_staff === true,
     })
     return ok ? 'sent' : 'done'
   }

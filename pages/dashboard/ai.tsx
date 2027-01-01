@@ -4,13 +4,13 @@ import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
   AdjustmentsHorizontalIcon, BoltIcon, BookOpenIcon, ChatBubbleLeftRightIcon, ClockIcon, CpuChipIcon,
-  DevicePhoneMobileIcon, ExclamationTriangleIcon, HandRaisedIcon, InboxArrowDownIcon, SparklesIcon, PlusIcon,
+  DevicePhoneMobileIcon, ExclamationTriangleIcon, HandRaisedIcon, InboxArrowDownIcon, SparklesIcon, PlusIcon, UserGroupIcon,
   CheckCircleIcon, ArrowLeftIcon,
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
 import {
-  Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Field, Input, PageHeader, ProgressBar, Skeleton, StatCard, Switch, Textarea, cn,
+  Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Field, Input, PageHeader, ProgressBar, Select, Skeleton, StatCard, Switch, Textarea, cn,
 } from '@/components/ui'
 import { ChatPreview, ChatMessage } from '@/components/automation/ChatPreview'
 import { KeywordInput } from '@/components/automation/KeywordInput'
@@ -19,6 +19,7 @@ import { apiError } from '@/components/analytics/format'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/ai'
 import { keywordMatches, splitList } from '@/lib/bot-text'
+import { useWaitLabel } from '@/components/ai-crm/shared'
 import { ConnectNumberButton } from '@/components/numbers/ConnectNumberButton'
 
 type Key = keyof typeof messages.en
@@ -30,18 +31,21 @@ const MAX_TOKENS_CAP = 500
 interface Instance { id: string; display_name: string | null; phone_number: string | null; status: string; instance_type?: string; type?: string }
 interface AISetting {
   instance_id: string; is_enabled: boolean; company_name: string | null; system_prompt: string | null; model: string | null
-  max_tokens: number | null; temperature: number | null; escalation_keywords: string | null
+  max_tokens: number | null; temperature: number | null; escalation_keywords: string | null; staff_wait_minutes?: number | null
 }
 interface AIStats { total_replies?: number; replies_this_month?: number; limit?: number; used?: number; allowed?: boolean }
 interface FormState {
-  is_enabled: boolean; company_name: string; system_prompt: string; model: string; max_tokens: number; temperature: number; escalation_keywords: string
+  is_enabled: boolean; company_name: string; system_prompt: string; model: string; max_tokens: number; temperature: number; escalation_keywords: string; staff_wait_minutes: number
 }
 
 /** Default settings for a number without any; the escalation words follow the UI language. */
 const defaultForm = (t: T): FormState => ({
   is_enabled: false, company_name: '', system_prompt: '', model: 'WABEK AI-v4-flash',
-  max_tokens: 300, temperature: 0.7, escalation_keywords: t('default_escalation'),
+  max_tokens: 300, temperature: 0.7, escalation_keywords: t('default_escalation'), staff_wait_minutes: 60,
 })
+
+/** How long a customer waits for the team before the assistant answers again; 0: until the conversation is resolved. */
+const STAFF_WAITS = [15, 30, 60, 120, 240, 480, 720, 0] // WhatsApp takes free answers for 24 hours only
 
 const SNIPPETS: Array<{ label: Key; text: Key }> = [
   { label: 'sn_products', text: 'sn_products_text' },
@@ -79,6 +83,7 @@ export default function AISettingsPage() {
   const { t, fmtNumber, locale } = useT(messages)
   const formatNumber = (n: number) => fmtNumber(Number(n) || 0)
   const DAYS = dayNames(locale)
+  const waitLabel = useWaitLabel()
   const qc = useQueryClient()
   const [selectedInstance, setSelectedInstance] = useState('')
   const [form, setForm] = useState<FormState>(() => defaultForm(t))
@@ -120,6 +125,7 @@ export default function AISettingsPage() {
         max_tokens: Math.min(existing.max_tokens || 300, MAX_TOKENS_CAP),
         temperature: existing.temperature ?? 0.7,
         escalation_keywords: existing.escalation_keywords ?? t('default_escalation'),
+        staff_wait_minutes: existing.staff_wait_minutes ?? 60,
       })
     } else {
       setForm(defaultForm(t))
@@ -357,6 +363,14 @@ export default function AISettingsPage() {
                   <KeywordInput value={escalationWords} onChange={v => set('escalation_keywords', v.join(','))} placeholder={t('escalation_ph')} />
                 </Field>
                 {!escalationWords.length && <p className="text-xs text-warning">{t('escalation_empty')}</p>}
+              </SectionCard>
+
+              <SectionCard icon={UserGroupIcon} title={t('staff_title')} subtitle={t('staff_sub')}>
+                <Field label={t('staff_label')} hint={t('staff_hint')}>
+                  <Select value={String(form.staff_wait_minutes)} onChange={e => set('staff_wait_minutes', Number(e.target.value))} className="sm:max-w-xs">
+                    {Array.from(new Set([...STAFF_WAITS, form.staff_wait_minutes])).map(m => <option key={m} value={m}>{m ? waitLabel(m) : t('staff_resolved')}</option>)}
+                  </Select>
+                </Field>
               </SectionCard>
 
               {canEdit && <div className="sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-3 rounded-card border border-line bg-surface/95 px-4 py-3 shadow-dropdown backdrop-blur">

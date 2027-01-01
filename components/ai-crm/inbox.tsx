@@ -11,7 +11,7 @@ import { useT } from '@/lib/i18n-local'
 import type { AiPause } from '@/lib/ai-crm/pause'
 import { useTranslation } from '@/hooks/useTranslation'
 import common from '@/locales/dashboard/ai-crm/common'
-import { IntentBadge, SentimentBadge, aiErrorCode, aiOn, useAiSettings, usePauseReason } from './shared'
+import { IntentBadge, SentimentBadge, aiErrorCode, aiOn, useAiSettings, usePauseReason, useWaitLabel } from './shared'
 
 export interface Annotation {
   message_id: string; transcript: string | null; transcript_lang: string | null; transcript_status: string | null; audio_seconds: number | null
@@ -33,7 +33,7 @@ function useLangName() {
   }, [lang])
 }
 
-export function useInboxAi(p: { contactId: string | null | undefined; messages: Msg[]; conversations: { contact_id?: string | null; status?: string | null }[]; canEdit: boolean }) {
+export function useInboxAi(p: { contactId: string | null | undefined; conversationId: string | null | undefined; messages: Msg[]; conversations: { contact_id?: string | null; status?: string | null }[]; canEdit: boolean }) {
   const { t } = useT(common)
   const { lang } = useTranslation()
   const langName = useLangName()
@@ -93,13 +93,17 @@ export function useInboxAi(p: { contactId: string | null | undefined; messages: 
 
   // AI paused for this customer (hand-off, or switched off by the team). Resolving the conversation can end it.
   const status = p.conversations.filter(c => c.contact_id && c.contact_id === p.contactId).map(c => c.status).join()
-  const pause = useQuery<AiPause>(['ai-pause', p.contactId, status],
-    () => axios.get('/api/ai/opt-out', { params: { contact_id: p.contactId } }).then(r => r.data),
+  const pauseKey = ['ai-pause', p.contactId, p.conversationId, status]
+  const pause = useQuery<AiPause>(pauseKey,
+    () => axios.get('/api/ai/opt-out', { params: { contact_id: p.contactId, conversation_id: p.conversationId } }).then(r => r.data),
     { enabled: !!p.contactId, retry: false, refetchInterval: 30_000 })
+  // An answer of the team stops the AI, its own answer after the wait brings it back: shown at once.
+  const lastOut = [...p.messages].reverse().find(m => m.direction === 'outbound' && UUID.test(String(m.id)))?.id
+  useEffect(() => { if (lastOut) qc.invalidateQueries(['ai-pause', p.contactId]) }, [lastOut]) // eslint-disable-line react-hooks/exhaustive-deps
   const resumeAi = async () => {
     try {
-      await axios.post('/api/ai/opt-out', { contact_id: p.contactId, opted_out: false })
-      qc.setQueryData<AiPause>(['ai-pause', p.contactId, status], { opted_out: false, reason: null, until_resolved: false })
+      await axios.post('/api/ai/opt-out', { contact_id: p.contactId, conversation_id: p.conversationId, opted_out: false })
+      qc.setQueryData<AiPause>(pauseKey, { opted_out: false, reason: null, until_resolved: false, staff: null })
       toast.success(t('ai_resumed'))
     } catch { toast.error(t('failed')) }
   }
@@ -234,12 +238,15 @@ export function TranslateToggle({ ai }: { ai: InboxAi }) {
 export function AiPausedBar({ ai }: { ai: InboxAi }) {
   const { t } = useT(common)
   const reasonText = usePauseReason()
+  const duration = useWaitLabel()
   const [busy, setBusy] = useState(false)
-  if (!ai.pause?.opted_out) return null
+  const staff = ai.pause?.staff
+  if (!ai.pause || (!ai.pause.opted_out && !staff)) return null
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line-soft px-3 py-2 text-xs text-muted sm:px-4">
-      <Badge tone="violet" icon={PauseIcon}>{[t('ai_paused'), reasonText(ai.pause.reason)].filter(Boolean).join(' · ')}</Badge>
+      <Badge tone="violet" icon={PauseIcon}>{[t('ai_paused'), staff ? t('paused_staff') : reasonText(ai.pause.reason)].filter(Boolean).join(' · ')}</Badge>
       {ai.pause.until_resolved && <span>{t('ai_paused_resolve')}</span>}
+      {staff && <span>{staff.wait_minutes ? t('ai_staff_wait', { time: duration(staff.wait_minutes) }) : t('ai_paused_resolve')}</span>}
       {ai.canEdit && (
         <Button size="xs" variant="secondary" loading={busy} onClick={async () => { setBusy(true); await ai.resumeAi(); setBusy(false) }} className="ms-auto">{t('ai_resume')}</Button>
       )}

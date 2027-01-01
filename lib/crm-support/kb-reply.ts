@@ -6,6 +6,7 @@ import { isMediaPlaceholder } from '../bot-text'
 import { botRepliesRateLimited, isWAWebInstance } from '../bot-guard'
 import { smartSend, smartSendWAWeb } from '../wa-smart-send'
 import { bumpArticles, kbDirectAnswer } from './kb'
+import { DEFAULT_STAFF_WAIT, lastStaffReply, threadOf } from '../ai-crm/staff'
 
 const SEND_RESERVE_MS = 1500
 
@@ -28,6 +29,7 @@ export async function kbAutoAnswer(p: {
     if (contactId) {
       const { data: ct } = await supabaseAdmin().from('contacts').select('ai_opted_out').eq('id', contactId).eq('user_id', userId).maybeSingle()
       if (ct?.ai_opted_out) return false
+      if (await lastStaffReply(supabaseAdmin(), threadOf(userId, contactId, instanceId, instance), new Date(Date.now() - DEFAULT_STAFF_WAIT * 60_000).toISOString())) return false
     }
     if (await botRepliesRateLimited(userId, instanceId, contactId, 'chatbot')) return false
 

@@ -915,7 +915,13 @@ export default function ChatPage() {
   }
 
   // ── CRM AI: transcripts, live translation, sentiment / intent badges and filters ─
-  const ai = useInboxAi({ contactId: activeConv?.contact_id, messages, conversations, canEdit })
+  const ai = useInboxAi({ contactId: activeConv?.contact_id, conversationId: activeConv?.id, messages, conversations, canEdit })
+  // The bar above the messages takes their room: the last one stays in view.
+  const aiPaused = !!(ai.pause?.opted_out || ai.pause?.staff)
+  useEffect(() => {
+    const el = scrollRef.current
+    if (el && aiPaused && el.scrollHeight - el.scrollTop - el.clientHeight < 160) el.scrollTop = el.scrollHeight
+  }, [aiPaused])
   const aiFilters = useAiInboxFilters(ai, mood, setMood)
 
   // ── AI reply suggestion (on demand; server builds it from the conversation) ─

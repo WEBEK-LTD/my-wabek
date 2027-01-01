@@ -24,6 +24,7 @@ import { aiInboundObserve } from '@/lib/ai-crm/inbound'
 import { displayPhone } from '@/lib/channels/types'
 import { inboundContact } from '@/lib/wa-inbound/contact'
 import { arrival, editMessage, isAnswerable, lateColumns, markUnreadFrom } from '@/lib/wa-inbound/message'
+import { messageFromPhone } from '@/lib/wa-inbound/from-phone'
 import { answerOpenQuestion } from '@/lib/wa-inbound/open-questions'
 import { endWatchOf } from '@/lib/crm-automation/noreply'
 
@@ -276,6 +277,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           contactName: data.pushName, deadline: startedAt + EVENT_BUDGET_MS, emit,
         })
         console.log(`[wa-web-events] bot reply by ${responder || 'none'}`)
+        break
+      }
+
+      // Somebody of the team answered on the phone itself.
+      case 'message_from_phone': {
+        const { data: instance, error: instErr } = await db.from('whatsapp_instances').select('id, user_id, phone_number').eq('id', instanceId).maybeSingle()
+        if (instErr) throw instErr
+        // "Message yourself" is a note, not a conversation.
+        if (!instance || data.from === String(instance.phone_number || '').replace(/\D/g, '')) break
+        const saved = await messageFromPhone(db, instance, data)
+        console.log(`[wa-web-events] message_from_phone instanceId=${instanceId} saved=${saved}`)
         break
       }
 

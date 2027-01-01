@@ -26,6 +26,7 @@ The **AI Auto-Reply** page turns on an assistant that replies to customers autom
 | Maximum reply length | Maximum reply length |
 | Creativity | Lower values give more consistent replies, higher values more varied ones |
 | Escalation words | Words that stop the assistant and notify you (default: `agent,human,انسان,موظف,بشري`). If you remove every word, no word hands a chat over |
+| When your team replies | How long a customer waits for your team before the assistant answers again (default: 1 hour) |
 
 4. Save.
 
@@ -48,6 +49,14 @@ When the customer types one of the escalation keywords:
 2. You get a "Customer requested human agent" notification linking to the inbox.
 
 To turn the assistant back on for that customer, press **Turn AI back on** in the conversation, or use the **AI auto-reply** switch on the contact's page. The same switch turns the assistant off for one customer.
+
+## When your team replies
+
+The assistant answers until somebody on your team replies to the customer, and then it stops in that conversation. It answers again only if the customer waits for the time you chose (1 hour by default) without a reply from your team. From then on it keeps answering until your team writes again.
+
+- Replies from the dashboard and from the WABEK app count. On numbers linked with a QR code, replies typed in WhatsApp on the phone count too and appear in the inbox, for customers who are already in your contacts (a photo or file is noted without the file itself).
+- Campaigns, automatic notifications and messages sent through the API do not stop it.
+- While it waits, the inbox shows **AI paused · Your team is replying** above the conversation. Press **Turn AI back on** to let it answer at once. It also answers again once you mark the conversation as resolved.
 
 ## Testing
 

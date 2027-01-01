@@ -42,6 +42,7 @@ import { customerLanguage } from './translate'
 import { channelTargetOf, CHANNEL_AGENT_ACTIONS, messageScopeColumn } from '@/lib/channels/bot-target'
 import { activeGoal, clearGoal, cleanGoal, setGoal } from './goals'
 import { setAiPause } from './pause'
+import { resumeAi, staffHold, staffWaitMinutes, threadOf, withoutCurrent } from './staff'
 import { channelInstance, type ChannelBotTarget } from '@/lib/channels/bot-target'
 import { isPlaceholderPhone, waAddress, type Channel } from '@/lib/channels/types'
 import { inInbox } from '@/lib/governance/scope'
@@ -92,6 +93,8 @@ export async function runAgentTurn(p: {
   userId: string; instanceId: string; instance: Record<string, unknown>; from: string; message: string
   contactId: string | null; contactName?: string; deadline?: number; allowQueue: boolean
   aiSettings: Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
+  /** Somebody of the team answered since the turn began. */
+  staffCameFirst?: () => Promise<boolean>
 }): Promise<AgentTurnResult | null> {
   const db = supabaseAdmin()
   // Channel conversation (lib/channels/bots.ts): the agent configured on the chosen WhatsApp number.
@@ -202,6 +205,8 @@ export async function runAgentTurn(p: {
   if (decision.rejected.length) {
     await log(db, decision.rejected.map(r => ({ ...base, kind: 'blocked', status: 'skipped', payload: r.action, reason: r.reason, confidence: decision.confidence })))
   }
+
+  if (await p.staffCameFirst?.()) return { handled: true, sent: false }
 
   // 5a. Hand-off
   if (decision.handoff) {
@@ -349,12 +354,7 @@ async function loadHistory(db: DB, userId: string, contactId: string, instanceId
     turns.push({ from: r.direction === 'inbound' ? 'customer' : r.meta?.source === 'ai_assistant' ? 'ai' : 'business', text })
   }
   // The message being answered is passed separately.
-  for (let i = turns.length - 1; i >= 0; i--) {
-    if (turns[i].from !== 'customer') continue
-    if (turns[i].text.trim() === current.trim()) turns.splice(i, 1)
-    break
-  }
-  return turns.slice(-12)
+  return withoutCurrent(turns, current, t => (t.from === 'customer' ? t.text : null)).slice(-12)
 }
 
 async function loadProducts(db: DB, userId: string, message: string): Promise<PromptProduct[]> {
@@ -552,6 +552,12 @@ export async function startAgentForContact(p: {
     if (!aiSettings?.is_enabled) return { ok: false, reason: 'ai_off' }
     if (!(await aiConfigured())) return { ok: false, reason: 'ai_off' }
     if (!(await checkAILimit(p.ownerId)).allowed) return { ok: false, reason: 'quota' }
+    // A person is writing with this customer: the journey goes to the team.
+    const thread = threadOf(p.ownerId, c.id, instanceId as string, instance)
+    const held = await staffHold(db, thread)
+    const wait = staffWaitMinutes(aiSettings)
+    if (held && (!wait || Date.now() - Date.parse(held) < wait * 60_000)) return { ok: false, reason: 'ai_opted_out' }
+    const startedAt = new Date()
     const { count: turnsToday } = await db.from('ai_agent_actions').select('id', { count: 'exact', head: true })
       .eq('user_id', p.ownerId).eq('contact_id', c.id).eq('kind', 'reply').gte('created_at', await startOfDay(db, p.ownerId))
     if ((turnsToday || 0) >= cfg.max_turns_per_day) return { ok: false, reason: 'daily_cap' }
@@ -615,6 +621,7 @@ export async function startAgentForContact(p: {
     const sent = await sendAiText({ userId: p.ownerId, instance, to: waAddress(c.phone), text: reply, contactId: c.id })
     await log(db, [{ ...base, kind: 'reply', status: sent.ok ? 'done' : 'failed', reply_text: reply, payload: meta, result: { message_id: sent.messageId }, confidence: decision.confidence, error: sent.error || null }])
     if (!sent.ok) return { ok: false, reason: 'send_failed', error: sent.error }
+    if (held) await resumeAi(db, thread, startedAt) // the agent also answers what the customer writes back
     await incrementAiUsage(p.ownerId, aiSettings.id, aiSettings.replies_this_month)
     return { ok: true, sent: true, pendingReview: false, channel: ch, runId, messageId: sent.messageId }
   } catch (e) {
