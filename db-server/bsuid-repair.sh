@@ -22,7 +22,7 @@ where not exists (select 1 from conversation_assignments a where a.owner_id=w.us
 update conversation_assignments a set last_message_at=x.t, status=case when a.status in ('resolved','pending') then 'open' else a.status end
 from (select user_id,cid,instance_id,max(created_at) t from who group by 1,2,3) x where a.owner_id=x.user_id and a.contact_id=x.cid and a.instance_id=x.instance_id and coalesce(a.last_message_at,'-infinity')<x.t;
 update notifications n set link='/dashboard/chat?contact='||w.cid from who w where n.user_id=w.user_id and n.code='message_new' and n.link='/dashboard/chat' and n.params->>'from'=w.name and n.created_at between w.created_at - interval '3 s' and w.created_at + interval '20 s';
-select 'linked', left(uid,3), count(*), length(max(name)), max(name) like 'Av MeTo%' from who group by 2;
+select 'linked', left(uid,3), count(*), length(max(name)) from who group by 2;
 commit;
 select 'now', left(c.wa_user_id,3), c.phone like '%@lid', c.name is not null, a.status, a.last_message_at, (select count(*) from messages m where m.contact_id=c.id) from contacts c join conversation_assignments a on a.contact_id=c.id where c.wa_user_id is not null;
 select 'link', n.link like '%contact=%' from notifications n where n.id='3c14aa7f-453a-4e76-b2c1-b5b358d39bc8';
