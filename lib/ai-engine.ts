@@ -9,6 +9,7 @@ import { finishKbAnswer, kbForMessage } from './crm-support/kb'
 import { channelTargetOf, messageScopeColumn } from './channels/bot-target'
 import { getAIClient, isTimeoutError } from './ai-client'
 import { setAiPause } from './ai-crm/pause'
+import { lastStaffReply, lookAgain, resumeAi, staffTurn, staffWaitMinutes, threadOf, withoutCurrent } from './ai-crm/staff'
 import { insertCodedNotification } from './notification-codes'
 
 // ── Cost guards ───────────────────────────────────────────────────────────────
@@ -84,13 +85,7 @@ async function getHistory(userId: string, contactId: string | null, phone: strin
         role: (m.direction === 'inbound' ? 'user' : 'assistant') as ChatTurn['role'],
         content: String(m.content || '').slice(0, 2000),
       }))
-    // Drop the stored copy of the current message (the latest user turn).
-    for (let i = turns.length - 1; i >= 0; i--) {
-      if (turns[i].role !== 'user') continue
-      if (turns[i].content.trim() === current.trim().slice(0, 2000)) turns.splice(i, 1)
-      break
-    }
-    return turns.slice(-10)
+    return withoutCurrent(turns, current, t => (t.role === 'user' ? t.content : null)).slice(-10)
   } catch { return [] }
 }
 
@@ -159,6 +154,8 @@ export async function processAIReply(params: {
   allowQueue?: boolean
   /** Scheduled run: skip if someone (agent or bot) already replied after this time. */
   repliedSinceSkip?: string
+  /** Scheduled run after the customer waited for the team (lib/ai-crm/staff.ts): `message` is read from the conversation. */
+  afterStaff?: boolean
   /** Settings already loaded by the caller. */
   settings?: Record<string, any> | null
   /**
@@ -168,7 +165,8 @@ export async function processAIReply(params: {
    */
   agentMode?: 'default' | 'only' | 'skip'
 }): Promise<boolean> {
-  const { userId, instanceId, instance, from, message, contactName, contactId } = params
+  const { userId, instanceId, instance, from, contactName, contactId } = params
+  let message = params.message
   const db = supabaseAdmin()
   const allowQueue = params.allowQueue !== false
   const agentMode = params.agentMode || 'default'
@@ -184,7 +182,7 @@ export async function processAIReply(params: {
   }
 
   // 2. Nothing to answer: a bare media placeholder ("[image]", "[audio]" …)
-  if (isMediaPlaceholder(message) || !message.trim()) {
+  if (!params.afterStaff && (isMediaPlaceholder(message) || !message.trim())) {
     console.log(`[AI] SKIP: media / empty message`)
     return false
   }
@@ -204,6 +202,22 @@ export async function processAIReply(params: {
     if (ct?.ai_opted_out) { console.log(`[AI] SKIP: contact opted out`); return false }
   }
 
+  // 4a. A person of the team has this conversation: quiet, unless the customer waited too long for them.
+  const thread = contactId ? threadOf(userId, contactId, instanceId, instance) : null
+  const startedAt = new Date()
+  let takesOver = false
+  if (thread) {
+    const turn = await staffTurn(db, thread, { minutes: staffWaitMinutes(settings), waited: !!params.afterStaff })
+    if (turn.act === 'wait') await lookAgain(db, thread, { until: turn.until, instance, from, contactName, agentMode: params.agentMode })
+    if (turn.act !== 'answer') { console.log(`[AI] SKIP: the team has this conversation (${turn.act})`); return false }
+    if (turn.text) message = turn.text
+    takesOver = !!turn.held
+  }
+  /** Somebody of the team answered while the AI was writing. */
+  const staffCameFirst = async () => !!thread && !!(await lastStaffReply(db, thread, startedAt.toISOString()))
+  /** The AI answered after the wait: it goes on until the team writes again. */
+  const tookOver = async () => { if (thread && takesOver) await resumeAi(db, thread, startedAt).catch(e => console.error('[AI] take-over not saved:', e?.message)) }
+
   // 4b. CRM AI sales agent (lib/ai-crm/agent.ts): when this number has an
   // enabled agent it REPLACES the plain reply below — one AI per message.
   if (agentMode !== 'skip') {
@@ -216,11 +230,11 @@ export async function processAIReply(params: {
     const { runAgentTurn } = await import('./ai-crm/agent')
     const agent = await runAgentTurn({
       userId, instanceId, instance, from, message, contactId: contactId || null, contactName,
-      deadline: params.deadline, allowQueue, aiSettings: settings,
+      deadline: params.deadline, allowQueue, aiSettings: settings, staffCameFirst,
     })
     if (agent) {
       if (agent.queue) return await queueAIReply(params)
-      if (agent.sent) await incrementAiUsage(userId, settings.id, settings.replies_this_month)
+      if (agent.sent) { await tookOver(); await incrementAiUsage(userId, settings.id, settings.replies_this_month) }
       return agent.sent
     }
     if (agentMode === 'only') { console.log(`[AI] SKIP: agent-only channel and no agent answered`); return false }
@@ -305,6 +319,8 @@ export async function processAIReply(params: {
     if ((count ?? 0) > 0) { console.log(`[AI] SKIP: conversation already answered`); return false }
   }
 
+  if (await staffCameFirst()) { console.log(`[AI] SKIP: the team answered meanwhile`); return false }
+
   // 8. Send via WhatsApp (or the conversation's channel)
   try {
     if (target) {
@@ -330,6 +346,8 @@ export async function processAIReply(params: {
     console.error(`[AI] send error: ${e?.message || String(e)}`)
     return false
   }
+
+  await tookOver()
 
   // 9. Increment counter (atomic)
   await incrementAiUsage(userId, settings.id, settings.replies_this_month)

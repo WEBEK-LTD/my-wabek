@@ -4,6 +4,7 @@ import axios from 'axios'
 import { ClockIcon, FaceFrownIcon, FaceSmileIcon, FireIcon, LockClosedIcon, SparklesIcon } from '@heroicons/react/24/outline'
 import { Badge, Button, Card, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
+import { useTranslation } from '@/hooks/useTranslation'
 import common from '@/locales/dashboard/ai-crm/common'
 import agentText from '@/locales/dashboard/ai-crm/agent'
 
@@ -62,6 +63,15 @@ export function useAiErrorText() {
 }
 
 /** Why the AI is paused for a customer (reasons of lib/ai-crm/pause.ts); empty when unknown. */
+/** "30 minutes", "1 hour" in the reader's language. */
+export function useWaitLabel() {
+  const { lang } = useTranslation()
+  return (minutes: number): string => {
+    const [n, unit] = minutes % 60 ? [minutes, 'minute'] : [minutes / 60, 'hour']
+    try { return new Intl.NumberFormat(lang === 'ar' ? 'ar-u-nu-latn' : lang, { style: 'unit', unit, unitDisplay: 'long' }).format(n) } catch { return `${n} ${unit}` }
+  }
+}
+
 export function usePauseReason() {
   const { t } = useT(common)
   const { t: ta } = useT(agentText)

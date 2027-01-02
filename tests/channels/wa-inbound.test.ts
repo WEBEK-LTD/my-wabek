@@ -83,6 +83,20 @@ test('QR: an empty text (reaction, deleted message, missed call) is neither save
   assert.deepEqual(bots, [{ from: PHONE, message: '[image]' }])
 })
 
+test('QR: an answer typed on the phone is shown; private chats and the greeting of the phone app are not an answer', async () => {
+  const phone = (data: Row) => event({ pushName: undefined, ...data }, 'message_from_phone')
+  assert.equal(await phone({ messageId: 'f0', text: 'dinner at 8?' }), 200)
+  assert.deepEqual([tables.messages.length, tables.contacts.length], [0, 0]) // not a customer
+  await event({ messageId: 'c1', text: 'hello' })
+  await phone({ messageId: 'f1', text: 'Welcome to our shop!' })
+  await phone({ messageId: 'f2', text: 'It is ready', timestamp: ago(-20) })
+  await phone({ messageId: 'f2', text: 'It is ready', timestamp: ago(-20) })
+  await phone({ messageId: 'f3', text: 'note to self', from: '966500000001' })
+  const out = tables.messages.filter(m => m.direction === 'outbound')
+  assert.deepEqual(out.map(m => [m.content, m.meta]), [['Welcome to our shop!', { source: 'channel_echo', automated: true }], ['It is ready', { source: 'channel_echo' }]])
+  assert.equal(bots.length, 1)
+})
+
 test('QR: a group message never becomes a contact or a reply, also on a plan without groups', async () => {
   assert.equal(await event({ messageId: 'g1', from: '120363000000000000@g.us', text: 'hello all', isGroup: true }), 200)
   assert.deepEqual([tables.messages.length, tables.contacts.length, tables.conversation_assignments.length, bots.length], [0, 0, 0, 0])

@@ -506,6 +506,8 @@ async function countUsage(db: ReturnType<typeof supabaseAdmin>, userId: string, 
       .select('id', { count: 'exact', head: true })
       .eq('user_id', userId)
       .eq('direction', 'outbound')
+      // Written on the phone itself or in the channel's own app: not sent by us.
+      .or('meta->>source.is.null,meta->>source.neq.channel_echo')
       .gte('created_at', monthStart)
     if (count === null) throw new Error('message count unavailable')
     // OTP codes sent through the API count as messages too (WhatsApp Web OTPs are never stored as message rows).

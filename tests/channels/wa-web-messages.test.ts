@@ -16,10 +16,11 @@ const msg = (message: any, over: any = {}) => ({
 async function received(messages: any[], type = 'notify'): Promise<Sent[]> {
   const out: Sent[] = []
   await createInboundHandler({
-    instanceId: 'i1', now: () => NOW,
+    instanceId: 'i1', now: () => NOW, settle: async () => {}, sentByUs: (id: string) => id.startsWith('ours'),
     notify: async (event: string, data: any) => { out.push({ event, data }) },
     loadMedia: async (_m: any, t: string) => ({ mediaUrl: `https://files.example/${t}`, mimeType: 'x/y', filename: null }),
   })({ messages, type } as any)
+  await new Promise(r => setImmediate(r))
   return out
 }
 const textOf = (message: any) => { const r: any = readMessage(msg(message)); return r && [r.type, r.text] }
@@ -81,7 +82,21 @@ test('messages that waited while the server was away are delivered with their ti
   assert.equal(one.event, 'message_received')
   assert.equal(one.data.timestamp, NOW / 1000 - 60)
   assert.equal((await received([msg({ conversation: 'old' }, { at: NOW / 1000 - 72 * 3600 })], 'append')).length, 0)
-  assert.equal((await received([msg({ conversation: 'mine' }, { key: { fromMe: true } })], 'append')).length, 0)
+  assert.equal((await received([msg({ conversation: 'mine' }, { key: { fromMe: true, id: 'ours1' } })], 'append')).length, 0)
+})
+
+test('what the team writes on the phone itself is told apart from what this server sent', async () => {
+  const mine = (message: any, key: any = {}) => msg(message, { key: { fromMe: true, id: 'phone1', ...key } })
+  const [one, ...more] = await received([mine({ conversation: 'I will call you' }), mine({ conversation: 'from WABEK' }, { id: 'ours2' })])
+  assert.deepEqual([one.event, one.data.from, one.data.text, one.data.messageId, more.length], ['message_from_phone', PHONE, 'I will call you', 'phone1', 0])
+  assert.equal('pushName' in one.data, false) // that would be our own name
+  // Most chats on a phone are private: no file leaves it.
+  const [photo] = await received([mine({ imageMessage: { caption: 'this one' } })])
+  assert.deepEqual([photo.data.type, photo.data.text, 'mediaUrl' in photo.data], ['image', 'this one', false])
+  // Groups, stories, reactions and edits are nobody's answer.
+  assert.deepEqual(await received([
+    mine({ conversation: 'hi all' }, { remoteJid: '1203@g.us' }), mine({ conversation: 'story' }, { remoteJid: 'status@broadcast' }), mine({ reactionMessage: { text: '👍' } }),
+  ]), [])
 })
 
 test('sender: phone number behind a hidden id, hidden id alone, group, and what is nobody', () => {

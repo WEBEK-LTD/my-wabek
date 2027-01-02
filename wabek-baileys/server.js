@@ -585,6 +585,7 @@ async function openSession(instanceId, replacing) {
     instanceId,
     notify: (event, data) => notifyWabek(event, instanceId, data, { retry: true }),
     loadMedia: (msg, msgType) => loadInboundMedia(instanceId, msg, msgType),
+    sentByUs: (id) => !!sentMessages.get(instanceId, id),
   }))
 
   sock.ev.on('messages.update', async (updates) => {
